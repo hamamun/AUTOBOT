@@ -56,6 +56,8 @@ Rule: no step is built until the user approves it here. Each step = few words, n
 - [x] Mi2 Panel — autotrading section (approved, section below)
 - [x] Mi2 BUILD round 2 — live feedback: header, dual declaration, TrailStop +
       StoplossAtOrder inputs, modify-distance guard (implemented)
+- [ ] UPG-1 — double-red early exit (approved, NEXT WORK - see phase section)
+- [ ] UPG-2 — trading timer: placement pause window on PC time (design in discussion)
 - [ ] BUILD: Mi2 autotrading (brain untouched, hands added; +1R = OPTION A
       decided: bank half + BE + structure trail, ratchet never backward)
 - [ ] Step 5 — History exam (replay approved rules, honest stats; must also report
@@ -551,3 +553,37 @@ Implementation decisions (all within the approved contract):
   plan price (user rule 3, straddle case). Confirmed working on the same
   symbol: seconds later the chase path filled MARKET SELL 0.30 @ 10605.91
   with SL/TP attached.
+
+---
+
+# PHASE: UPGRADATION AND ADDITION
+
+## UPG-1 — DOUBLE-RED EARLY EXIT (approved, next work)
+
+User watched a live trade rot from profit to big loss while the plan stayed
+alive on weakened candles. Rule (human sentence: "the market told me twice the
+reason is gone - I leave now with what is left"):
+
+- 1st red candle (health = weakening) -> unchanged: tighten the living TP,
+  give the move one candle to recover (single-signal exits = noise trading).
+- 2nd CONSECUTIVE red candle -> the plan retires IMMEDIATELY: outcome
+  "closed early - weakened twice"; the hands close the position at market
+  (banks what remains if in profit, caps the damage early if slightly
+  negative). The SL stays as the catastrophe net (gap between closes).
+- ALWAYS-ON, no input (core exit discipline, not a walking style).
+  Fills the real gap: between entry and +1R there is currently zero profit
+  protection (lock arms only at +1R). After +1R the lock/trail dominates.
+- Timing honest: exit fires at the CLOSE of the 2nd red candle (closed-candle
+  law unchanged - never intrabar). Big win = stopping the slow bleeds.
+- Placement in the contract: brain = Step 4 health check amendment; hands =
+  Mi2 Part 3 closing factor (existing pathway, new retirement reason).
+- NOT under TrailStop (user asked): TrailStop gates only ladder step 3 and
+  only after +1R; this rule must work before +1R and with TrailStop OFF.
+
+## UPG-2 — TRADING TIMER (draft - design points with the user)
+
+Input Timer (true/false, default false). When ON and Autotrading ON: during
+the set window NEW order placements pause (PC/local time window); trail stop,
+caretaker, closings, bridges STAY ACTIVE (the LAW: existing orders/positions
+keep obeying their plans). Draft pending user confirmations: window format,
+resting-order handling during the window, events/panel, input count.
