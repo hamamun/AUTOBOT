@@ -670,8 +670,22 @@ sections had half-swapped their data. As built:
 - Two rows instead of cramming 8 numbers into one line (that needed ~640px);
   width stays 500. Version 2.42.
 
-UPG-4d (user: "make width dynamic to fit all text perfectly" + approved
-ladder-status proposal):
+UPG-4e (user screenshot BTCUSDm 14:05 findings, width part fixed):
+- FINDING 1 (confirmed, fixed): dynamic width did NOT engage on the user's
+  terminal - TextGetSize per-string silently returned 0 -> panel stuck at the
+  500 minimum and rows clipped at the edge. Root cause: trusting a single
+  runtime measurement. Fix: Consolas is MONOSPACE -> measure per-char px ONCE
+  with a 20-char probe; if the probe also returns 0, fall back to
+  8.3px x TERMINAL_SCREEN_DPI/96 arithmetic. Width = chars x per-char px,
+  cap raised 900 -> 1000. Version 2.44.
+- FINDING 2 (reported, awaiting user decision): the M15 plan declared 07:45
+  showed 'left 8/8' at 14:05 - six hours / ~26 M15 candles later. Cause: the
+  terminal was hard-closed ~08:00 (last plans-file save at order placement,
+  barsAge=0) and the plan clock counts only AWAKE candles - candles closed
+  while the PC was off do not exist for it. The position itself stayed
+  protected (broker SL/TP). DECISION PENDING: (a) honest wall-clock - sync
+  barsAge on restore, plans can die while away (recommended); or (b) keep
+  awake-clock - runway continues when the user returns.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.

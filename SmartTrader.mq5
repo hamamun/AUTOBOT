@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.43"
+#property version     "2.44"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define MAIN_MAXW    900    // UPG-4d: dynamic width upper bound
+#define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
 
@@ -2555,12 +2555,19 @@ void AddRow(string &rows[], color &cols[], int &n, string s, color c)
    rows[n] = s; cols[n] = c; n++;
   }
 
-int TextPx(string s)                                 // UPG-4d: true pixel width
+double g_charPx = 0;                                 // UPG-4e: measured once
+
+int TextPx(string s)                                 // monospace: chars x per-char px
   {
-   TextSetFont("Consolas", PANEL_FONT, 0, 0);
-   uint w = 0, h = 0;
-   TextGetSize(s, w, h);
-   return((int)w);
+   if(g_charPx <= 0)
+     {
+      TextSetFont("Consolas", PANEL_FONT, 0, 0);
+      uint w = 0, h = 0;
+      TextGetSize("NNNNNNNNNNNNNNNNNNNN", w, h);     // 20-char probe
+      g_charPx = (w > 0 ? (double)w / 20.0
+                        : 8.3 * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 96.0);
+     }
+   return((int)(StringLen(s) * g_charPx));
   }
 
 void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &cols[], int n)
