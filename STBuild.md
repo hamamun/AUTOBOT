@@ -726,6 +726,8 @@ header / check all events line i think there is some truncate across panel"):
   panel can now grow past 512px -> overlap. PaintPanel records the main
   panel's actual painted width (g_effWMain); the details panel hangs off it.
   Version 2.46.
+- CONSISTENCY CATCH: the F1 out-of-range notice (wrong chart TF) still said
+  lowercase "SmartTrader" -> now "SMARTTRADER v2.46" from the same STR_VER.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.

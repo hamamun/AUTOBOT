@@ -3001,7 +3001,7 @@ void RenderAll()
 void PaintOutOfRange()
   {
    string rows[4]; color cols[4]; int n = 0;
-   AddRow(rows, cols, n, "SmartTrader", CLR_HEAD);
+   AddRow(rows, cols, n, "SMARTTRADER v" + STR_VER, CLR_HEAD);   // UPG-4g: same caps + version as the main title
    AddRow(rows, cols, n, "OUT OF RANGE - chart TF is " +
           StringSubstr(EnumToString(_Period), 7), CLR_ATT);
    AddRow(rows, cols, n, "return to M5 or M15", CLR_ATT);
