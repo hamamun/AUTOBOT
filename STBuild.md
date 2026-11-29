@@ -683,9 +683,28 @@ UPG-4e (user screenshot BTCUSDm 14:05 findings, width part fixed):
   terminal was hard-closed ~08:00 (last plans-file save at order placement,
   barsAge=0) and the plan clock counts only AWAKE candles - candles closed
   while the PC was off do not exist for it. The position itself stayed
-  protected (broker SL/TP). DECISION PENDING: (a) honest wall-clock - sync
-  barsAge on restore, plans can die while away (recommended); or (b) keep
-  awake-clock - runway continues when the user returns.
+  protected (broker SL/TP). DECISION: user chose (a) honest wall-clock -
+  implemented in UPG-4f below.
+
+UPG-4f (user approved decision (a) "like always i will go with your
+recommendation"): HONEST WALL-CLOCK for plan deadlines.
+- The plan clock now re-derives its age from the declaration stamp on EVERY
+  closed-candle evaluation: born = iBarShift(_Symbol, tf, decl.tDeclare);
+  honest age = born - 2 (the stamp is r[1] of the birth bar, the age counts
+  closed candles AFTER it); if that exceeds the saved age the age is
+  upgraded - never downgraded (a live plan keeps exactly the runway it
+  earned; an outage adds none). Zero new state, zero new persistence: the
+  stamp was already saved since persistence v2. After a restart a stale
+  plan times out on the FIRST post-restart closed candle ("timed out -
+  time-left spent") and the hands close its position at market
+  ("position closed - timed out") - the broker SL/TP covered it the whole
+  time away.
+- DISCLOSED BOUNDARIES (accepted): away candles are history, not relived -
+  SL/TP/candle-health events that happened while away are covered by the
+  broker-side SL/TP + the existing external-close detection, not replayed
+  by the brain; the UPG-1 redRun counter still counts awake candles only
+  (a red candle while away + a red candle back = the 2nd - the close still
+  fires). Version 2.45 (init log line un-staled: v2.30 text -> v2.45).
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
