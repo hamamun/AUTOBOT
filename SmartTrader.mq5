@@ -1256,8 +1256,8 @@ public:
          decl.sl = decl.beLevel;               // the stop line IS the lock from now on
          AddEvent("[" + tfName + "] +1R reached - " +
                   (split ? "half banked (" + DoubleToString(decl.remLots,2) + " of " +
-                           DoubleToString(decl.lots,2) + "), stop to BE+"
-                         : "min lot, no split - stop to BE+, whole rides"));
+                           DoubleToString(decl.lots,2) + " lots), stop moved to the lock line"
+                         : "lot too small to split, stop moved to the lock line - the whole position rides"));
         }
 
       //--- Option A ladder step 3: trail the stop under the newest rest step
@@ -1284,7 +1284,7 @@ public:
                decl.sl = cand;
                decl.trailSteps++;
                AddEvent("[" + tfName + "] SL trailed to " + DoubleToString(decl.sl,_Digits) +
-                        " (under the newest rest step, +" + DoubleToString(lockR,1) + "R locked)");
+                        " - under the newest rest step (+" + DoubleToString(lockR,1) + "R now locked)");
                Journal(slot, "TRAIL", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                        "active", 0, 0, "stop stepped under the newest rest step -> " +
                        DoubleToString(decl.sl,_Digits) + " (+" + DoubleToString(lockR,1) + "R locked)",
@@ -1392,7 +1392,7 @@ public:
               OutcomeText(outcome) + " - see the plan's earlier rows for its story");
       StatEnd(slot, rExit);
       PushMemory(decl, note + " (" + tfName + " " + TimeToString(TimeCurrent(), TIME_MINUTES) + ")");
-      OnDeclared("declaration " + note);
+      OnDeclared("[" + tfName + "] plan ended - " + note);   // UPG-6b: tagged - lands in the TF event stream
      }
 
    //------------------------------------------------------------------
@@ -1498,7 +1498,7 @@ public:
       if(d < 0 && r[1].high + 0.1*a > sl) sl = r[1].high + 0.1*a;
       double slDist = MathAbs(entry - sl);
       if(slDist < 2.0 * (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point)
-        { OnDeclared("selector rejected: stop tighter than 2x spread"); return; }
+        { OnDeclared("[" + tfName + "] selector rejected: the stop would sit tighter than twice the spread"); return; }
 
       //--- single LIVING target, planned the HUMAN WAY.
       //    At planning a trader states the PORTION the move should travel -
@@ -1573,7 +1573,7 @@ public:
       // suggested lot from risk (F5 computation, no user tuning)
       double lot = SuggestLot(slDist);
       if(lot <= 0)
-        { OnDeclared("selector rejected: lot could not be computed"); return; }
+        { OnDeclared("[" + tfName + "] selector rejected: position size could not be computed"); return; }
 
       // branch linkage for naming
       string bname = "event-driven";
@@ -1869,8 +1869,8 @@ void HandsPlace(int s)
         {
          OnDeclared("[" + g_tf[s].tfName + "] order placed: MARKET " + (dir>0?"BUY ":"SELL ") +
                     DoubleToString(useLot,2) +
-                    (atEntry ? " (price at plan entry - broker min distance)"
-                             : " (chase in the 25% band)") +
+                    (atEntry ? " (price already at the entry - filled at market)"
+                             : " (price crossed the entry - filled at market to keep the trade)") +
                     (InpSLAtOrder ? " - SL/TP attached from birth" : " - TP attached, SL VIRTUAL (bot-managed)"));
          SetTradeEv(s, "order placed: MARKET " + (dir>0?"BUY ":"SELL ") + DoubleToString(useLot,2));
         }
