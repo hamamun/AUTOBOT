@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.30"
+#property version     "2.40"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -55,20 +55,24 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
-#define MAIN_W       420
+#define MAIN_W       440
 #define BARS_WANT    420
 #define BARS_MIN     260
 
-// colors
-#define CLR_HEAD     clrGold
-#define CLR_UP       clrLime
-#define CLR_DN       clrTomato
-#define CLR_ATT      clrGold
-#define CLR_NEUT     clrSilver
-#define CLR_DIM      clrDarkGray
-#define CLR_ENTRY    clrWhite
-#define CLR_BG       C'15,19,28'
-#define CLR_BORDER   clrDimGray
+// colors - UPG-4 "Midnight Slate" eye-friendly system (desaturated, equal luminance)
+#define CLR_HEAD     C'224,168,82'   // warm amber  - section labels & attention
+#define CLR_UP       C'72,187,133'   // soft jade   - up / long / profit
+#define CLR_DN       C'231,111,92'   // soft coral  - down / short / loss
+#define CLR_ATT      C'224,168,82'   // amber       - needs eyes
+#define CLR_NEUT     C'203,213,225'  // soft off-white - primary text
+#define CLR_DIM      C'122,132,146'  // gray        - labels, idle
+#define CLR_ENTRY    C'203,213,225'  // primary     - declaration values
+#define CLR_INFO     C'110,168,220'  // steel blue  - info
+#define CLR_TITLE    C'224,168,82'   // brand title
+#define CLR_BG       C'16,20,28'     // midnight slate body
+#define CLR_TITLEBG  C'26,32,42'     // title strip
+#define CLR_BORDER   C'54,62,76'     // subtle border
+#define CLR_DIV      C'44,52,64'     // section divider lines
 
 // symbol types
 #define SYM_FOREX    0
@@ -1616,12 +1620,25 @@ SDecl    g_mem[6];                // declaration memory (both TFs)
 string   g_memNote[6];
 int      g_memN = 0;
 
+string   g_lastBrain[2];              // UPG-4: last brain event per TF (decl stream)
+string   g_lastTrade[2];              // UPG-4: last trade action per TF (hands stream)
+
 void AddEvent(string s)
   {
    for(int i=MathMin(g_eventN,7); i>0; i--) g_events[i] = g_events[i-1];
    g_events[0] = TimeToString(TimeCurrent(), TIME_MINUTES) + "  " + s;
    if(g_eventN < 8) g_eventN++;
+   string cap = g_events[0];                        // UPG-4: brain-stream capture
+   if(StringFind(s, "[M5]") >= 0)  { StringReplace(cap, "[M5] ",  ""); g_lastBrain[0] = cap; }
+   if(StringFind(s, "[M15]") >= 0) { StringReplace(cap, "[M15] ", ""); g_lastBrain[1] = cap; }
    Print("SmartTrader: ", s);
+  }
+
+void SetTradeEv(int s, string msg)                 // UPG-4: trade-stream capture
+  {
+   string t = TimeToString(TimeCurrent(), TIME_MINUTES) + "  " + msg;
+   StringReplace(t, (s == 0 ? "[M5] " : "[M15] "), "");
+   g_lastTrade[s] = t;
   }
 
 void OnDeclared(string s)          { AddEvent(s); if(InpAlertPopup) Alert("SmartTrader: ", s); }
@@ -1813,6 +1830,7 @@ void HandsPlace(int s)
                     (atEntry ? " (price at plan entry - broker min distance)"
                              : " (chase in the 25% band)") +
                     (InpSLAtOrder ? " - SL/TP attached from birth" : " - TP attached, SL VIRTUAL (bot-managed)"));
+         SetTradeEv(s, "order placed: MARKET " + (dir>0?"BUY ":"SELL ") + DoubleToString(useLot,2));
      }
    else
      {
@@ -1830,6 +1848,7 @@ void HandsPlace(int s)
                     (dir>0 ? (px<=entry ? "BUY STOP " : "BUY LIMIT ") : (px>=entry ? "SELL STOP " : "SELL LIMIT ")) +
                     DoubleToString(useLot,2) + " @ " + DoubleToString(entry,_Digits) +
                     (InpSLAtOrder ? " - SL/TP attached (waiting)" : " - TP attached, SL VIRTUAL (waiting)"));
+         SetTradeEv(s, "resting order placed @ " + DoubleToString(entry,_Digits) + " (waiting)");
      }
 
    if(ok)
@@ -1889,6 +1908,7 @@ void CheckPending(int s)
       g_hand[s].sentLot     = PositionGetDouble(POSITION_VOLUME);
       g_hand[s].virtSL      = (g_hand[s].sentSL <= 0);
       OnDeclared("[" + g_tf[s].tfName + "] entry order FILLED - caretaker took over (SL/TP rode on it from birth)");
+      SetTradeEv(s, "entry FILLED - caretaker took over");
       Journal(s, "FILLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl, g_tf[s].decl.tp1,
               g_hand[s].sentLot, "position", 0, 0,
               "resting order filled - now a tracked position",
@@ -1971,6 +1991,7 @@ void CheckPosition(int s)
      {
       g_hand[s].userClosed = true;                          // brain still records the ending
       OnDeclared("[" + g_tf[s].tfName + "] bot position closed externally (SL/TP line or by user) - bot stands down");
+      SetTradeEv(s, "position closed externally - bot stands down");
       Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
               g_tf[s].decl.tp1, g_hand[s].sentLot, "closed externally", 0, money,
               "position closed outside the bot",
@@ -1999,6 +2020,7 @@ void Caretake(int s)
      {
       g_hand[s].userOverride = true;
       OnDeclared("[" + g_tf[s].tfName + "] manual override - SL/TP changed by user, bot steps aside (watches only)");
+      SetTradeEv(s, "manual override - bot watches only");
       SavePlans();
       return;
      }
@@ -2023,6 +2045,7 @@ void Caretake(int s)
             g_hand[s].sentLot     = vol - bankVol;
             OnDeclared("[" + g_tf[s].tfName + "] +1R banked for real: " + DoubleToString(bankVol,2) +
                        " lot closed, stop at the lock line");
+            SetTradeEv(s, "+1R banked: " + DoubleToString(bankVol,2) + " lot closed");
             Journal(s, "BANKED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, bankVol, "partial", 0, 0,
                     DoubleToString(bankVol,2) + " lot closed at +1R, stop at the lock line",
@@ -2083,6 +2106,7 @@ void HandsOnPlanEnd(int s, string reason)
          if(g_trade.OrderDelete(g_hand[s].orderTicket))
            {
             OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled - plan " + reason);
+            SetTradeEv(s, "resting order cancelled - " + reason);
             Journal(s, "CANCELLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0, 0,
                     "resting order cancelled unfilled",
@@ -2105,6 +2129,7 @@ void HandsOnPlanEnd(int s, string reason)
          if(g_trade.PositionClose(g_hand[s].posTicket))
            {
             OnDeclared("[" + g_tf[s].tfName + "] position closed at market - plan " + reason);
+            SetTradeEv(s, "position closed - " + reason);
             long pid = PositionGetInteger(POSITION_IDENTIFIER);
             Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0,
@@ -2306,6 +2331,7 @@ void HandsThink()
                g_hand[s].virtClosed = true;
                g_hand[s].posTicket  = 0;   // brain records the exact ending at candle close
                OnDeclared("[" + g_tf[s].tfName + "] virtual stop crossed - position closed at market");
+               SetTradeEv(s, "virtual stop crossed - closed at market");
                Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                        g_tf[s].decl.tp1, g_hand[s].sentLot, "virtual stop", 0, ClosedMoneyFor(vpid),
                        "virtual stop crossed - closed at market",
@@ -2502,6 +2528,13 @@ void LoadStats()
 //  PANELS                                                            //
 //====================================================================//
 
+string Spaces(int n)
+  {
+   string s = "";
+   for(int i=0; i<n; i++) s += " ";
+   return(s);
+  }
+
 void AddRow(string &rows[], color &cols[], int &n, string s, color c)
   {
    int cap = ArraySize(rows);
@@ -2530,14 +2563,55 @@ void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &co
    ObjectSetInteger(0, bg, OBJPROP_XSIZE, width);
    ObjectSetInteger(0, bg, OBJPROP_YSIZE, height);
 
+   //--- title strip (UPG-4: sits behind row 0)
+   string tb = pfx + "TBG";
+   if(ObjectFind(0, tb) < 0)
+     {
+      ObjectCreate(0, tb, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, tb, OBJPROP_BGCOLOR, CLR_TITLEBG);
+      ObjectSetInteger(0, tb, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, tb, OBJPROP_COLOR, CLR_TITLEBG);
+      ObjectSetInteger(0, tb, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, tb, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, tb, OBJPROP_BACK, false);
+     }
+   ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
+   ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, y0);
+   ObjectSetInteger(0, tb, OBJPROP_XSIZE, width);
+   ObjectSetInteger(0, tb, OBJPROP_YSIZE, 8 + rowH + 4);
+
    for(int i=0; i<64; i++)
      {
       string nm = pfx + "R" + IntegerToString(i);
+      string dv = pfx + "DV" + IntegerToString(i);
       if(i >= n)
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
+         if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
          continue;
         }
+      if(rows[i] == "-----")                        // divider line (UPG-4)
+        {
+         if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
+         if(ObjectFind(0, dv) < 0)
+           {
+            ObjectCreate(0, dv, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+            ObjectSetInteger(0, dv, OBJPROP_BGCOLOR, CLR_DIV);
+            ObjectSetInteger(0, dv, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+            ObjectSetInteger(0, dv, OBJPROP_COLOR, CLR_DIV);
+            ObjectSetInteger(0, dv, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, dv, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, dv, OBJPROP_BACK, false);
+           }
+         ObjectSetInteger(0, dv, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+         ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, x0 + 10);
+         ObjectSetInteger(0, dv, OBJPROP_YDISTANCE, y0 + 8 + i*rowH + rowH/2);
+         ObjectSetInteger(0, dv, OBJPROP_XSIZE, width - 20);
+         ObjectSetInteger(0, dv, OBJPROP_YSIZE, 1);
+         continue;
+        }
+      if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
       if(ObjectFind(0, nm) < 0)
         {
          ObjectCreate(0, nm, OBJ_LABEL, 0, 0, 0);
@@ -2598,21 +2672,25 @@ void RenderAll()
    string mr[]; color mc[]; int mn=0;
    ArrayResize(mr, 60); ArrayResize(mc, 60);
 
-   AddRow(mr, mc, mn, "SmartTrader", CLR_HEAD);
+   //================ UPG-4: TITLE + CONTEXT ================
+   MqlDateTime tdt;
+   TimeLocal(tdt);
+   string tTitle = "▌ SmartTrader";
+   string tClock = StringFormat("%02d:%02d:%02d", tdt.hour, tdt.min, tdt.sec);
+   int    tPad   = 50 - StringLen(tTitle) - StringLen(tClock);
+   AddRow(mr, mc, mn, tTitle + Spaces((tPad < 1 ? 1 : tPad)) + tClock, CLR_TITLE);
 
    bool connOK = (TerminalInfoInteger(TERMINAL_CONNECTED) != 0);
-   string symType = g_pr.typeName;
    AddRow(mr, mc, mn,
-          _Symbol + " [" + symType + "]  " + MarketStateText() +
-          (connOK ? "" : "  NO CONNECTION") +
-          "  spread " + IntegerToString((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD)) + " pts",
-          (g_msState==MS_OPEN ? (connOK ? CLR_NEUT : CLR_DN) : CLR_ATT));
+          _Symbol + " · " + g_pr.typeName + " · " + MarketStateText() +
+          " · spread " + IntegerToString((int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD)) +
+          (connOK ? "" : " · NO CONNECTION"),
+          (!connOK ? CLR_DN : (g_msState==MS_OPEN ? CLR_DIM : CLR_ATT)));
+   AddRow(mr, mc, mn, "-----", CLR_DIV);
 
    if(g_msState != MS_OPEN)
      {
-      if(g_msState==MS_CLOSED && g_msNote != "")
-         AddRow(mr, mc, mn, g_msNote, CLR_ATT);
-      if(g_msState==MS_HOLD && g_msNote != "")
+      if(g_msNote != "")
          AddRow(mr, mc, mn, g_msNote, CLR_ATT);
       AddRow(mr, mc, mn, "forecasting paused - market not open", CLR_DIM);
       PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
@@ -2620,132 +2698,151 @@ void RenderAll()
       return;
      }
 
-   // countdown (chart timeframe)
-   datetime cb = iTime(_Symbol, _Period, 0);
-   long left = (long)(cb + PeriodSeconds(_Period) - TimeCurrent());
-   if(left < 0) left = 0;
-   AddRow(mr, mc, mn, "chart TF " + StringSubstr(EnumToString(_Period),7) +
-          "  |  bar closes in " + IntegerToString((int)(left/60)) + ":" +
-          (left%60<10 ? "0" : "") + IntegerToString((int)(left%60)) +
-          "  |  risk " + DoubleToString(InpRiskPercent,1) + "%/trade", CLR_DIM);
-
-   // trend read (both timeframes, F2)
-   for(int s=0; s<2; s++)
-     {
-      string ln = g_tf[s].tfName + ": " + (g_tf[s].ready ? g_tf[s].trendLine : "warming up...");
-      color lc = (g_tf[s].tDir>0 ? CLR_UP : (g_tf[s].tDir<0 ? CLR_DN : CLR_NEUT));
-      AddRow(mr, mc, mn, ln, lc);
-     }
-
-   // declaration (BOTH timeframes - none hidden, user rule)
-   AddRow(mr, mc, mn, "DECLARATION", CLR_HEAD);
-   for(int s=0; s<2; s++)
-     {
-      if(g_tf[s].decl.active)
-        {
-         string dl = DeclLine(g_tf[s].decl, false);
-         bool firstLine = true;
-         int start=0;
-         while(start < StringLen(dl))
-           {
-            int p = StringFind(dl, "\n", start);
-            string part = (p<0 ? StringSubstr(dl, start) : StringSubstr(dl, start, p-start));
-            AddRow(mr, mc, mn, part, (firstLine ? CLR_ENTRY : CLR_NEUT));
-            firstLine = false;
-            if(p<0) break;
-            start = p+1;
-           }
-        }
-      else
-        {
-         string lastTxt = "";
-         for(int i=0; i<g_memN; i++)
-            if(g_mem[i].tfSlot == s)
-              { lastTxt = (g_mem[i].dir>0?"BUY ":"SELL ") + g_mem[i].branch + " -> " + g_memNote[i]; break; }
-         AddRow(mr, mc, mn, "[" + g_tf[s].tfName + "] no active declaration" +
-                (lastTxt != "" ? " - last: " + lastTxt : " - waiting"), CLR_DIM);
-        }
-     }
-
-   // memory line (compact)
-   if(g_memN > 0)
-     {
-      string mem = "memory: ";
-      for(int i=0; i<MathMin(g_memN,3); i++)
-        {
-         if(i>0) mem += " | ";
-         mem += (g_mem[i].dir>0?"BUY ":"SELL ") + OutcomeText(g_mem[i].outcome);
-        }
-      AddRow(mr, mc, mn, mem, CLR_DIM);
-     }
-
-   // event line (section 6)
-   AddRow(mr, mc, mn, "event: " + (g_eventN>0 ? g_events[0] : "none yet"), CLR_ATT);
-
-   //--- autotrading section (Mi2 panel contract: below the event line)
+   //================ SETTINGS (input status) ================
+   AddRow(mr, mc, mn, "S E T T I N G S", CLR_HEAD);
+   bool m5on  = (InpAutoMode != AUTO_M15_ONLY);
+   bool m15on = (InpAutoMode != AUTO_M5_ONLY);
+   AddRow(mr, mc, mn,
+          "AUTO " + (InpAutoTrade ? "ON" : "OFF") + " · M5 " + (m5on ? "ON" : "OFF") +
+          " · M15 " + (m15on ? "ON" : "OFF") + " · TRAIL " + (InpTrailStop ? "ON" : "OFF") +
+          " · SL@ORD " + (InpSLAtOrder ? "ON" : "OFF"), CLR_NEUT);
+   if(!TradeAllowed())
+      AddRow(mr, mc, mn, "ALGO TRADING BLOCKED - enable the toolbar button", CLR_DN);
    {
-    string modeTxt = (InpAutoMode==AUTO_BOTH ? "both" :
-                      (InpAutoMode==AUTO_M5_ONLY ? "M5 only" : "M15 only"));
-    string hdr = (!InpAutoTrade ? "AUTOTRADING OFF - forecast only"
-                 : "AUTOTRADING ON (" + modeTxt + ") [" + (g_hedging ? "hedging" : "netting") + "] " +
-                   g_accCur + (TradeAllowed() ? "" : "  BLOCKED - enable Algo Trading"));
-    int tuMin = 0;
-    if(InpAutoTrade && TimerPaused(tuMin))
-       hdr += " - PAUSED by timer until " + MinToHHMM(tuMin);
-    AddRow(mr, mc, mn, hdr, CLR_ATT);
-    AddRow(mr, mc, mn,
-           "today: " + IntegerToString(g_stats[0].tsig + g_stats[1].tsig) + " signals | " +
-           IntegerToString(g_stats[0].tw + g_stats[1].tw) + "W " +
-           IntegerToString(g_stats[0].tl + g_stats[1].tl) + "L " +
-           IntegerToString(g_stats[0].tbe + g_stats[1].tbe) + "BE    all-time: " +
-           IntegerToString(g_stats[0].sig + g_stats[1].sig) + " signals | " +
-           IntegerToString(g_stats[0].w + g_stats[1].w) + "W " +
-           IntegerToString(g_stats[0].l + g_stats[1].l) + "L " +
-           IntegerToString(g_stats[0].be + g_stats[1].be) + "BE", CLR_DIM);
-    for(int s=0; s<2; s++)
+    int tuMin2 = 0;
+    bool tpz = TimerPaused(tuMin2);
+    if(!InpTimer)
+       AddRow(mr, mc, mn, "TIMER OFF", CLR_DIM);
+    else if(g_tStart < 0)
+       AddRow(mr, mc, mn, "TIMER ON - bad window (use HH:MM-HH:MM)", CLR_ATT);
+    else
       {
-       SDecl d = g_tf[s].decl;
-       string tf = g_tf[s].tfName;
-       if(!d.active || (!g_hand[s].linked && !g_hand[s].wasLinked))
+       string win = MinToHHMM(g_tStart) + "-" + MinToHHMM(g_tEnd);
+       MqlDateTime nt;
+       TimeLocal(nt);
+       int nowM = nt.hour*60 + nt.min;
+       if(tpz)
          {
-          AddRow(mr, mc, mn, tf + "  -- entry --   lot --", CLR_DIM);
-          AddRow(mr, mc, mn, "     sl --   tp --   p/l --", CLR_DIM);
-          continue;
-         }
-       bool havePos = (g_hand[s].posTicket > 0 && PositionSelectByTicket(g_hand[s].posTicket));
-       bool pend    = (g_hand[s].orderTicket > 0);
-       if(pend && !havePos)
-         {
-          double msm = MoneyFor(d.sl    - d.entry, d.remLots)*d.dir;
-          double mtp = MoneyFor(d.tp1   - d.entry, d.remLots)*d.dir;
-          AddRow(mr, mc, mn, tf + "  LIMIT " + (d.dir>0?"BUY ":"SELL ") +
-                 DoubleToString(d.remLots,2) + " @ " + DoubleToString(d.entry,_Digits) + " (waiting)", CLR_ATT);
-          AddRow(mr, mc, mn, "     SL " + DoubleToString(d.sl,_Digits) + " (" + MSM(msm) + ")  TP " +
-                 DoubleToString(d.tp1,_Digits) + " (" + MSM(mtp) + ")  P/L --", CLR_NEUT);
-         }
-       else if(havePos)
-         {
-          double vol = PositionGetDouble(POSITION_VOLUME);
-          double op  = PositionGetDouble(POSITION_PRICE_OPEN);
-          double slp = PositionGetDouble(POSITION_SL);
-          double tpp = PositionGetDouble(POSITION_TP);
-          double pl  = PositionGetDouble(POSITION_PROFIT);
-          AddRow(mr, mc, mn, tf + "  " + (d.dir>0?"BUY ":"SELL ") + DoubleToString(vol,2) +
-                 "  entry " + DoubleToString(op,_Digits), (pl>=0 ? CLR_UP : CLR_DN));
-          double slShow = (slp > 0 ? slp : d.sl);          // virtual stop: show the plan's line
-          double msm = MoneyFor(slShow - op, vol)*d.dir;
-          double mtp = MoneyFor(tpp - op, vol)*d.dir;
-          AddRow(mr, mc, mn, "     SL " + DoubleToString(slShow,_Digits) + " (" + MSM(msm) +
-                 (slp > 0 ? ")" : ") virt") + "  TP " +
-                 DoubleToString(tpp,_Digits) + " (" + MSM(mtp) + ")  P/L " + MSM(pl), CLR_NEUT);
+          int remain = (g_tEnd >= nowM ? g_tEnd - nowM : 1440 - nowM + g_tEnd);
+          AddRow(mr, mc, mn, "TIMER ON " + win + " · paused · resumes in " +
+                 IntegerToString(remain/60) + ":" + (remain%60<10 ? "0" : "") +
+                 IntegerToString(remain%60), CLR_ATT);
          }
        else
          {
-          AddRow(mr, mc, mn, tf + "  (bot stood aside - order/position closed externally)", CLR_DIM);
-          AddRow(mr, mc, mn, "     sl --   tp --   p/l --", CLR_DIM);
+          int starts = (g_tStart >= nowM ? g_tStart - nowM : 1440 - nowM + g_tStart);
+          AddRow(mr, mc, mn, "TIMER ON " + win + " · starts in " +
+                 IntegerToString(starts/60) + ":" + (starts%60<10 ? "0" : "") +
+                 IntegerToString(starts%60), CLR_INFO);
          }
       }
    }
+   AddRow(mr, mc, mn, "-----", CLR_DIV);
+
+   //================ TREND ================
+   AddRow(mr, mc, mn, "T R E N D", CLR_HEAD);
+   for(int s=0; s<2; s++)
+     {
+      if(!g_tf[s].ready)
+        { AddRow(mr, mc, mn, g_tf[s].tfName + "  warming up...", CLR_DIM); continue; }
+      string ar = (g_tf[s].tDir>0 ? "▲" : (g_tf[s].tDir<0 ? "▼" : "-"));
+      string dw = (g_tf[s].tDir>0 ? "UP" : (g_tf[s].tDir<0 ? "DOWN" : "SIDE"));
+      string cw = (g_tf[s].tConf==TC_STRONG ? "strong" : (g_tf[s].tConf==TC_MOD ? "mod" : "weak"));
+      string aw = (g_tf[s].tAge==TA_YOUNG ? "young" : (g_tf[s].tAge==TA_MATURE ? "mature" : "old"));
+      AddRow(mr, mc, mn,
+             g_tf[s].tfName + " " + ar + " " + dw + " " + cw + "·" + aw +
+             " ch" + IntegerToString((int)MathRound(g_tf[s].chop)),
+             (g_tf[s].tDir>0 ? CLR_UP : (g_tf[s].tDir<0 ? CLR_DN : CLR_DIM)));
+     }
+   AddRow(mr, mc, mn, "-----", CLR_DIV);
+
+   // shared chart-bar countdown (lives inside the declaration rows now)
+   datetime cb = iTime(_Symbol, _Period, 0);
+   long left = (long)(cb + PeriodSeconds(_Period) - TimeCurrent());
+   if(left < 0) left = 0;
+   string barTxt = IntegerToString((int)(left/60)) + ":" +
+                   (left%60<10 ? "0" : "") + IntegerToString((int)(left%60));
+
+   //================ DECLARATION (both TFs + per-TF brain event) ================
+   AddRow(mr, mc, mn, "D E C L A R A T I O N", CLR_HEAD);
+   for(int s=0; s<2; s++)
+     {
+      SDecl d = g_tf[s].decl;
+      if(d.active)
+        {
+         string br = d.branch;
+         StringReplace(br, "base: ", "");
+         StringReplace(br, "alt: ",  "");
+         StringReplace(br, "stall: ", "");
+         string ar = (d.dir>0 ? "▲" : "▼");
+         AddRow(mr, mc, mn, ar + " " + g_tf[s].tfName + " " + (d.dir>0 ? "BUY" : "SELL") +
+                " · " + br + " · " + TimeToString(d.tDeclare, TIME_MINUTES),
+                (d.dir>0 ? CLR_UP : CLR_DN));
+         string upd = (d.tpUpdates>0 ? IntegerToString(d.tpUpdates) + "x " : "");
+         AddRow(mr, mc, mn,
+                "E " + DoubleToString(d.entry,_Digits) + " L" + DoubleToString(d.remLots,2) +
+                " SL" + DoubleToString(d.sl,_Digits) + " TP" + DoubleToString(d.tp1,_Digits) +
+                " " + upd + IntegerToString(MathMax(d.durBars - d.barsAge, 0)) + "/" +
+                IntegerToString(d.durBars) + " · " + barTxt, CLR_ENTRY);
+        }
+      else
+         AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? g_lastBrain[s] : "-"), CLR_DIM);
+     }
+   AddRow(mr, mc, mn, "-----", CLR_DIV);
+
+   //================ AUTOTRADING (header + history beside it) ================
+   string modeTxt = (InpAutoMode==AUTO_BOTH ? "both" : (InpAutoMode==AUTO_M5_ONLY ? "M5" : "M15"));
+   int  tuMin = 0;
+   bool tpz   = TimerPaused(tuMin);
+   color autoClr = (!InpAutoTrade ? CLR_DIM : (tpz ? CLR_ATT : CLR_UP));
+   string autoHdr = "AUTO " + (InpAutoTrade ? (tpz ? "◑ PAUSED" : "● ON") : "○ OFF") +
+                    "(" + modeTxt + ") · t:" + IntegerToString(g_stats[0].tsig + g_stats[1].tsig) + "s " +
+                    IntegerToString(g_stats[0].tw + g_stats[1].tw) + "W" +
+                    IntegerToString(g_stats[0].tl + g_stats[1].tl) + "L" +
+                    IntegerToString(g_stats[0].tbe + g_stats[1].tbe) + "BE · a:" +
+                    IntegerToString(g_stats[0].sig + g_stats[1].sig) + "s " +
+                    IntegerToString(g_stats[0].w + g_stats[1].w) + "W" +
+                    IntegerToString(g_stats[0].l + g_stats[1].l) + "L" +
+                    IntegerToString(g_stats[0].be + g_stats[1].be) + "BE";
+   AddRow(mr, mc, mn, autoHdr, autoClr);
+   for(int s=0; s<2; s++)
+     {
+      SDecl d = g_tf[s].decl;
+      string tf = g_tf[s].tfName;
+      bool havePos = (g_hand[s].posTicket > 0 && PositionSelectByTicket(g_hand[s].posTicket));
+      bool pend    = (g_hand[s].orderTicket > 0);
+      if(havePos)
+        {
+         double vol = PositionGetDouble(POSITION_VOLUME);
+         double slp = PositionGetDouble(POSITION_SL);
+         double tpp = PositionGetDouble(POSITION_TP);
+         double pl  = PositionGetDouble(POSITION_PROFIT);
+         double exitPx = (d.dir>0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                  : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
+         double slShow = (slp > 0 ? slp : d.sl);
+         double msm = MoneyFor(slShow - d.entry, vol)*d.dir;
+         double mtp = MoneyFor(tpp - d.entry, vol)*d.dir;
+         AddRow(mr, mc, mn,
+                tf + " " + (d.dir>0 ? "BUY " : "SELL ") + DoubleToString(vol,2) +
+                " SL" + MSM(msm) + " TP" + MSM(mtp) + " PL" + MSM(pl) +
+                " @" + DoubleToString(exitPx,_Digits) + (slp <= 0 ? " virt" : ""),
+                (pl >= 0 ? CLR_UP : CLR_DN));
+        }
+      else if(pend)
+        {
+         double msm = MoneyFor(d.sl  - d.entry, d.remLots)*d.dir;
+         double mtp = MoneyFor(d.tp1 - d.entry, d.remLots)*d.dir;
+         AddRow(mr, mc, mn, tf + " PEND " + (d.dir>0 ? "BUY " : "SELL ") +
+                DoubleToString(d.remLots,2) + " @" + DoubleToString(d.entry,_Digits) +
+                " SL" + MSM(msm) + " TP" + MSM(mtp), CLR_ATT);
+        }
+      else
+         AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? g_lastTrade[s] : "-"), CLR_DIM);
+     }
+   AddRow(mr, mc, mn, "-----", CLR_DIV);
+   AddRow(mr, mc, mn, g_eventN>0 ? g_events[0] : "no events yet", CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 

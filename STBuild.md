@@ -59,7 +59,7 @@ Rule: no step is built until the user approves it here. Each step = few words, n
 - [x] UPG-1 — double-red early exit (implemented)
 - [x] UPG-2 — trading timer: placement pause window on PC time (implemented)
 - [x] UPG-3 — CSV signal/trade journal + today/all-time scoreboard (implemented)
-- [ ] UPG-4 — panel style modification (NEXT, after UPG-1..3 complete - user)
+- [x] UPG-4 — panel style "Midnight Slate" (designed with user, implemented)
 - [ ] BUILD: Mi2 autotrading (brain untouched, hands added; +1R = OPTION A
       decided: bank half + BE + structure trail, ratchet never backward)
 - [ ] Step 5 — History exam (replay approved rules, honest stats; must also report
@@ -619,10 +619,39 @@ All recommendations accepted by the user. As built:
   Per-TF breakdown to the details panel deferred to UPG-4 (panel style).
 - Inputs now NINE: + Timer (false), TimerWindow ("HH:MM-HH:MM" PC time).
 
-## UPG-4 — PANEL STYLE MODIFICATION (planned, NEXT)
+## UPG-4 — PANEL STYLE "MIDNIGHT SLATE" (APPROVED, IMPLEMENTED)
 
-User's own upcoming item: panel style rework, to be designed together after
-UPG-1..3 are verified live. Placeholder - details from the user when we start.
+User designed the structure line-by-line; palette/width/clock from my
+recommendations (all confirmed: "rest you said i am agree").
+
+PALETTE (desaturated, equal luminance - eye-friendly for long sessions):
+- body C'16,20,28' midnight slate; title strip C'26,32,42'; border C'54,62,76'
+- primary text C'203,213,225' soft off-white (never pure white); dim C'122,132,146'
+- up/profit C'72,187,133' jade; down/loss C'231,111,92' coral
+- attention/labels C'224,168,82' amber; info C'110,168,220' steel blue
+- section labels spaced amber caps (T R E N D ...); real 1px divider lines
+  C'44,52,64' between sections; title strip behind row 0
+
+STRUCTURE (user's order):
+1. Title: "▌ SmartTrader" + live PC clock HH:MM:SS (440px width now)
+2. Context: symbol · type · state · spread (+ NO CONNECTION) - NO bar time
+3. S E T T I N G S: AUTO/M5/M15/TRAIL/SL@ORD states; TIMER row: OFF, or ON
+   window + paused "resumes in M:SS" / "starts in M:SS" (PC clock)
+4. T R E N D: "M5 ▲ UP strong·young ch46" per TF (arrows, dir-colored)
+5. D E C L A R A T I O N per TF: header row (arrow dir branch time);
+   ONE data line "E ... L... SL... TP... 1x 2/4 · bar M:SS" (bar time lives
+   HERE per user); "ev:" = last BRAIN event (tighten/extend/trail/endings);
+   idle TF: "no active declaration - waiting · bar M:SS" + its ev row
+6. A U T O T R A D I N G: header + HISTORY BESIDE IT (user):
+   "AUTO ● ON(both) · t:6s 3W1L2BE · a:47s 28W11L8BE" (● jade/amber-paused/○-off)
+   per TF ONE row: "M5 SELL 0.15 SL-3.77 TP+3.01 PL+0.79 @bid/ask virt"
+   (realtime exit-side quote; PEND row for waiting orders); "ev:" = last
+   TRADE event (placed/filled/banked/closed/override - second stream, user
+   structure has event rows in both sections; no duplication)
+7. bottom: rolling latest event (contract section 6 kept)
+
+Engine: PaintPanel draws title strip + divider rects ("-----" marker rows);
+stale dividers cleaned. Width 420 -> 440 (user approved). Version 2.40.
 
 ## PHASE BUILD NOTE
 
