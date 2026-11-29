@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.48"
+#property version     "2.49"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.48"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.49"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -971,8 +971,14 @@ public:
    int EstBars(double dist)
      {
       double sp = (speed > 0 ? speed : atr[1]*0.25);
+      // UPG-6 FIX-B: honest clocks - ranges do not WALK to the target, they
+      // wander (energy spent oscillating), so progress per bar is discounted;
+      // and a range plan that has not paid within ONE stall window is not
+      // going to - the clock caps there instead of granting 3 windows.
+      bool ranging = (tDir == 0 || tRegime != TRG_TREND);
+      if(ranging) sp *= 0.6;
       int b = (int)MathCeil(dist / MathMax(sp, _Point));
-      int cap = 3*StallBars();
+      int cap = (ranging ? StallBars() : 3*StallBars());
       if(b < 2)   b = 2;
       if(b > cap) b = cap;
       return(b);
@@ -1440,6 +1446,29 @@ public:
         }
 
       if(bestZone < 0) return;                          // noise filter: nothing declared
+
+      // UPG-6 FIX-A: regime-honest triggers - the entry must agree with the
+      // market's own read. Ranges do not follow breaks (the trap that lost 4
+      // of the first 5 live trades: early profit, then the range snapped
+      // back through the entry); nobody fades a strong trend. Break/flip
+      // (follow) triggers need a REAL trend in AGREEMENT (chop <= 38.2 +
+      // same direction). A blocked selector returns quietly - an alive plan
+      // is NOT superseded by an idea the regime itself disbelieves.
+      bool follow = (bestEvent == 3 || bestEvent == 2); // break / flip claim the move
+      bool fade   = (bestEvent == 1 || bestEvent == 4); // rejection / trap fade back
+      if(follow && (tDir == 0 || tRegime != TRG_TREND || bestDir != tDir))
+        {
+         AddEvent("[" + tfName + "] selector passed: " +
+                  (tDir == 0 || tRegime != TRG_TREND ?
+                   "no real trend - ranges do not follow breaks" :
+                   "break against the trend - never chase it"));
+         return;
+        }
+      if(fade && tDir != 0 && bestDir != tDir && tConf == TC_STRONG)
+        {
+         AddEvent("[" + tfName + "] selector passed: never fade a strong trend");
+         return;
+        }
 
       // one idea at a time per timeframe
       if(decl.active)

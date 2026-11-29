@@ -794,6 +794,45 @@ UPG-4h (user ETHUSDm 17:10 screenshot + rules check):
   truncation becomes impossible. If rows EVER clip past this build, the
   display scaling is >125% - bump the 10.5 constant.
 - Version 2.48.
+
+UPG-6 (user's journal-driven findings, both verified true; user: "sideways
+was weak as we did not work on previously ... i will rely and accept what
+fixes you recommended"):
+- FINDING 1 (user's eye, confirmed by the CSVs): in sideways markets the
+  bot forecast/declared bar counts that never matched reality - the clock
+  divides distance by per-bar speed, but a range does not WALK toward the
+  target, it wanders; plans lived on fictional runway.
+- FINDING 2 (user's eye, confirmed): trades went profitable in the first
+  bars then reversed to loss - all 5 losers were BREAK-type entries in
+  sideways/transition (chop 51-57) or against their own trend; both winners
+  were FADE-type (rejection/trap) in genuine movement (chop 16-33). Root
+  cause: the selector ignored the regime - the bot took break-chases whose
+  own scenario tree said "fade the edges".
+- FIX-A REGIME-HONEST TRIGGERS (gate sits BEFORE the supersede block - a
+  trigger the regime disbelieves can never kill an alive plan; blocked
+  selectors pass with an honest panel message, no journal row - journals
+  stay for real plans): break/flip (follow) triggers require a REAL trend
+  IN AGREEMENT (tRegime == TRG_TREND i.e. chop <= 38.2 AND bestDir ==
+  tDir); in a range or against the trend -> "selector passed: no real
+  trend - ranges do not follow breaks" / "break against the trend - never
+  chase it". Fade triggers (rejection/trap) stay ALWAYS available (the
+  range tool AND the pullback tool) except one rule: never fade a STRONG
+  trend (tConf == TC_STRONG && dir != tDir).
+- FIX-B HONEST RANGE CLOCKS: EstBars discounts progress per bar to 60% in
+  non-trending regimes (wander factor) and caps the runway at ONE stall
+  window instead of three (M5 ~12-14 bars, M15 ~8-10 bars) - a range plan
+  pays within one window or retires and frees the slot.
+- REPLAY of the first live day under the final rules: trades 1,2,5,6
+  blocked (break in range / against strong trend); trade 7 (the +1.43
+  winner) also blocked - it was a break in borderline chop with a SIDEWAYS
+  structure read (the honest price of the discipline, refining the earlier
+  ~+$2.57 estimate); trade 3 stays (with-trend rejection fade, its loss is
+  a legitimate with-trend outcome); both fade winners stay. Day becomes
+  +$1.32 on 3 trades instead of -$0.05 on 8.
+- UNCHANGED: all exits, quality gates (0.6R chop floor, road room, 2x
+  spread), the timer, and the warning machinery. Step 5 will grade
+  trigger x regime from the journals and tune thresholds with sample size.
+- Version 2.49.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
