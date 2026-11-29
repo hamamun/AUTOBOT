@@ -534,6 +534,14 @@ Implementation decisions (all within the approved contract):
     set - the bridge keeps the CURRENT valid line for that side and lets
     the other side update; protection is never lost (ratchet grace), retry
     next candle. Applies to the position bridge and the pending bridge.
+  - RESTART CLOCK (user question answered + fixed): recovery already resumes
+    the trail (persisted decl.sl/beArmed/risk0/barsAge + broker-side trailed
+    SL + magic reconcile, partialDone restored -> no double banking). One
+    imprecision found and fixed: lastThink (the once-per-closed-candle gate)
+    was RAM-only -> the restart-spanning candle was processed twice ->
+    time-left one bar short per restart. Persistence layout v4 stores
+    lastThink; loader accepts v2/v3/v4 files (upgrading never orphans a
+    live position).
 - **At-entry proximity (LIVE CASE, UK100m 26 Nov):** a stop/limit order must
   sit at least SYMBOL_TRADE_STOPS_LEVEL from the current price; when price
   HUGS the declared entry (the natural straddle) the resting order at entry

@@ -2106,7 +2106,7 @@ void SavePlans()
   {
    int f = FileOpen(TRADES_FILE, FILE_WRITE|FILE_BIN);
    if(f == INVALID_HANDLE) return;
-   FileWriteInteger(f, 3);                                  // layout version
+   FileWriteInteger(f, 4);                                  // layout version
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
@@ -2134,6 +2134,7 @@ void SavePlans()
       FileWriteDouble(f, g_hand[s].sentSL);
       FileWriteDouble(f, g_hand[s].sentTP);
       FileWriteDouble(f, g_hand[s].sentLot);
+      FileWriteLong(f, (long)g_tf[s].lastThink);   // v4: candle clock survives restarts
      }
    FileClose(f);
   }
@@ -2143,7 +2144,8 @@ void LoadPlans()
    if(!FileIsExist(TRADES_FILE)) return;
    int f = FileOpen(TRADES_FILE, FILE_READ|FILE_BIN);
    if(f == INVALID_HANDLE) return;
-   if(FileReadInteger(f) != 3) { FileClose(f); return; }    // unknown layout: start clean
+   int ver = FileReadInteger(f);
+   if(ver < 2 || ver > 4) { FileClose(f); return; }         // unknown layout: start clean
    for(int s=0; s<2; s++)
      {
       SDecl d;
@@ -2173,11 +2175,16 @@ void LoadPlans()
       g_hand[s].partialDone = (FileReadInteger(f) != 0);
       g_hand[s].userClosed  = (FileReadInteger(f) != 0);
       g_hand[s].userOverride    = (FileReadInteger(f) != 0);
-      g_hand[s].virtSL      = (FileReadInteger(f) != 0);
-      g_hand[s].virtClosed  = (FileReadInteger(f) != 0);
       g_hand[s].sentSL      = FileReadDouble(f);
       g_hand[s].sentTP      = FileReadDouble(f);
       g_hand[s].sentLot     = FileReadDouble(f);
+      if(ver >= 3)
+        {
+         g_hand[s].virtSL     = (FileReadInteger(f) != 0);
+         g_hand[s].virtClosed = (FileReadInteger(f) != 0);
+        }
+      if(ver >= 4)
+         g_tf[s].lastThink = (datetime)FileReadLong(f);
       if(d.active)
          AddEvent("[" + g_tf[s].tfName + "] plan restored from disk" +
                   (d.beArmed ? " (+1R armed)" : ""));
