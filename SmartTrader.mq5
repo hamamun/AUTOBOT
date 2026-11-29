@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.20"
+#property version     "2.30"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -46,6 +46,8 @@ input bool      InpAutoTrade = false;      // AUTOTRADING master switch
 input EAutoMode InpAutoMode  = AUTO_BOTH;  // AUTOTRADING scope
 input bool      InpTrailStop = false;      // TRAIL STOP: walk stop under rest steps after +1R
 input bool      InpSLAtOrder = true;       // SL attached at order (false = bot-managed virtual stop)
+input bool      InpTimer     = false;      // TIMER: pause placements during the window
+input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:MM
 
 //====================================================================//
 //  CONSTANTS                                                         //
@@ -384,6 +386,7 @@ struct SDecl
    bool              beArmed;
    double            beLevel;       // +1R lock line: entry +/- 5% of risk (room), else entry
    double            risk0;         // ORIGINAL risk distance (entry->SL at birth) - trail/lock/R math
+   int               redRun;        // UPG-1: consecutive red (weakening) candles
   };
 
 //====================================================================//
@@ -472,7 +475,7 @@ public:
       decl.active=false; decl.tfSlot=slot; decl.dir=0; decl.tDeclare=0;
       decl.branch=""; decl.entry=0; decl.sl=0; decl.tp1=0;
       decl.lots=0; decl.remLots=0; decl.bestFav=0; decl.tpUpdates=0;
-      decl.durBars=0; decl.risk0=0;
+      decl.durBars=0; decl.risk0=0; decl.redRun=0;
       decl.outcome=DO_ACTIVE; decl.barsAge=0; decl.beArmed=false; decl.beLevel=0;
      }
 
@@ -1261,6 +1264,10 @@ public:
                decl.sl = cand;
                AddEvent("[" + tfName + "] SL trailed to " + DoubleToString(decl.sl,_Digits) +
                         " (under the newest rest step, +" + DoubleToString(lockR,1) + "R locked)");
+               Journal(slot, "TRAIL", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
+                       "active", 0, 0, "stop stepped under the newest rest step -> " +
+                       DoubleToString(decl.sl,_Digits) + " (+" + DoubleToString(lockR,1) + "R locked)",
+                       "structure trail: >=0.3R improvement, ratchet never backward");
               }
            }
         }
@@ -1286,6 +1293,13 @@ public:
       if(retrFrac >= 0.5) warnings++;
       if(regimeAgainst)   warnings++;
       bool red = (retrFrac >= 0.618) || (regimeAgainst && retrFrac >= 0.3);
+
+      // UPG-1: two CONSECUTIVE red candles = the market said twice the reason
+      // is gone -> retire NOW (bank what is left), not after full collapse
+      if(red) decl.redRun++;
+      else    decl.redRun = 0;
+      if(decl.redRun >= 2)
+        { FinishDecl(DO_CLOSED, "closed early - weakened twice"); return; }
 
       double distTP = (decl.dir > 0 ? decl.tp1 - r[1].close : r[1].close - decl.tp1);
 
@@ -1314,6 +1328,9 @@ public:
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
             OnDeclared("[" + tfName + "] TP tightened to " + DoubleToString(decl.tp1,_Digits) + " (weakening)");
+            Journal(slot, "TP_TIGHTEN", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
+                    "active", 0, 0, "living TP pulled closer to " + DoubleToString(decl.tp1,_Digits),
+                    "red candle - move weakening, take what the market gives");
            }
          return;
         }
@@ -1334,6 +1351,9 @@ public:
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
             OnDeclared("[" + tfName + "] TP extended to " + DoubleToString(decl.tp1,_Digits) + " (move healthy)");
+            Journal(slot, "TP_EXTEND", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
+                    "active", 0, 0, "living TP pushed on to " + DoubleToString(decl.tp1,_Digits),
+                    "move healthy near the old target - let it run");
            }
         }
      }
@@ -1342,6 +1362,14 @@ public:
      {
       decl.outcome = outcome;
       decl.active  = false;
+      double risk0 = (decl.risk0 > 0 ? decl.risk0 : MathAbs(decl.entry - decl.sl));
+      double rExit = (risk0 > 0 ? (decl.dir > 0 ? r[1].close - decl.entry
+                                                : decl.entry - r[1].close) / risk0 : 0);
+      Journal(slot, "SIGNAL_END", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
+              OutcomeText(outcome), rExit, 0,
+              "plan retired: " + note + " | last close " + DoubleToString(r[1].close, _Digits),
+              OutcomeText(outcome) + " - see the plan's earlier rows for its story");
+      StatEnd(slot, rExit);
       PushMemory(decl, note + " (" + tfName + " " + TimeToString(TimeCurrent(), TIME_MINUTES) + ")");
       OnDeclared("declaration " + note);
      }
@@ -1509,6 +1537,7 @@ public:
       decl.entry = entry;
       decl.sl = sl;
       decl.risk0 = slDist;             // original risk: lock/trail/R math never drifts
+      decl.redRun = 0;
       decl.tp1 = tp;
       decl.lots = lot;
       decl.remLots = lot;
@@ -1529,6 +1558,11 @@ public:
                  " TP " + DoubleToString(decl.tp1,_Digits) + " (living)" +
                  " lot " + DoubleToString(decl.lots,2) +
                  " ~" + IntegerToString(decl.durBars) + " bars");
+      Journal(slot, "SIGNAL", d, entry, sl, tp, lot, "active", 0, 0,
+              evTxt + " at zone " + DoubleToString(z.price, _Digits) + " [" + z.tagStr +
+              " s" + DoubleToString(z.strength, 0) + "]",
+              bname + " | " + trendLine);
+      StatSignal(slot);
      }
 
    double SuggestLot(double slDist)   { return(SuggestLotG(slDist)); }
@@ -1802,6 +1836,13 @@ void HandsPlace(int s)
       g_hand[s].virtSL    = !InpSLAtOrder;
       g_hand[s].tries     = 0;
       if(!chase) g_hand[s].orderTicket = g_trade.ResultOrder();
+      Journal(s, "PLACED", dir, entry, sl, tp, useLot, "working", 0, 0,
+              (chase ? "MARKET fill" : "resting order at plan entry") + " " +
+              DoubleToString(useLot,2) + " lot, SL " + DoubleToString(sl,_Digits) +
+              " TP " + DoubleToString(tp,_Digits) + (InpSLAtOrder ? "" : " (virtual)"),
+              (chase ? (atEntry ? "price at plan entry - broker min distance: instant fill IS the plan price"
+                                : "fast market crossed entry within the 25% band - do not lose the bar's trade")
+                     : "price offers the entry ahead - resting order waits for it"));
       SavePlans();
      }
    else
@@ -1841,6 +1882,10 @@ void CheckPending(int s)
       g_hand[s].sentLot     = PositionGetDouble(POSITION_VOLUME);
       g_hand[s].virtSL      = (g_hand[s].sentSL <= 0);
       OnDeclared("[" + g_tf[s].tfName + "] entry order FILLED - caretaker took over (SL/TP rode on it from birth)");
+      Journal(s, "FILLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl, g_tf[s].decl.tp1,
+              g_hand[s].sentLot, "position", 0, 0,
+              "resting order filled - now a tracked position",
+              "late fill handover: SL/TP rode on the order from birth");
       SavePlans();
      }
    else
@@ -1911,12 +1956,18 @@ void CheckPosition(int s)
    if(PositionSelectByTicket(g_hand[s].posTicket)) return;
    ulong pt = FindBotPosition(s);
    if(pt > 0) { g_hand[s].posTicket = pt; return; }         // ticket morph (netting)
+   ulong  gone  = g_hand[s].posTicket;
+   double money = ClosedMoneyFor(gone);
    g_hand[s].posTicket = 0;
    g_hand[s].linked    = false;
    if(g_tf[s].decl.active)
      {
       g_hand[s].userClosed = true;                          // brain still records the ending
       OnDeclared("[" + g_tf[s].tfName + "] bot position closed externally (SL/TP line or by user) - bot stands down");
+      Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
+              g_tf[s].decl.tp1, g_hand[s].sentLot, "closed externally", 0, money,
+              "position closed outside the bot",
+              "broker line fired or user closed it - one captain per ship");
       SavePlans();
      }
   }
@@ -1965,6 +2016,10 @@ void Caretake(int s)
             g_hand[s].sentLot     = vol - bankVol;
             OnDeclared("[" + g_tf[s].tfName + "] +1R banked for real: " + DoubleToString(bankVol,2) +
                        " lot closed, stop at the lock line");
+            Journal(s, "BANKED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
+                    g_tf[s].decl.tp1, bankVol, "partial", 0, 0,
+                    DoubleToString(bankVol,2) + " lot closed at +1R, stop at the lock line",
+                    "Option A: cash secured, the tail rides risk-free");
             SavePlans();
            }
          else
@@ -2019,7 +2074,13 @@ void HandsOnPlanEnd(int s, string reason)
       if(OrderSelect(g_hand[s].orderTicket))
         {
          if(g_trade.OrderDelete(g_hand[s].orderTicket))
+           {
             OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled - plan " + reason);
+            Journal(s, "CANCELLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
+                    g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0, 0,
+                    "resting order cancelled unfilled",
+                    "the plan died - no fills into dead stories");
+           }
          else
            {
             AddEvent("[" + g_tf[s].tfName + "] order cancel refused (" +
@@ -2035,7 +2096,14 @@ void HandsOnPlanEnd(int s, string reason)
       if(PositionSelectByTicket(g_hand[s].posTicket))
         {
          if(g_trade.PositionClose(g_hand[s].posTicket))
+           {
             OnDeclared("[" + g_tf[s].tfName + "] position closed at market - plan " + reason);
+            Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
+                    g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0,
+                    ClosedMoneyFor(g_hand[s].posTicket),
+                    "position closed at market",
+                    "LAW: the position ends with the plan (" + reason + ")");
+           }
          else
            {
             AddEvent("[" + g_tf[s].tfName + "] close refused (" +
@@ -2106,7 +2174,7 @@ void SavePlans()
   {
    int f = FileOpen(TRADES_FILE, FILE_WRITE|FILE_BIN);
    if(f == INVALID_HANDLE) return;
-   FileWriteInteger(f, 4);                                  // layout version
+   FileWriteInteger(f, 5);                                  // layout version
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
@@ -2135,6 +2203,7 @@ void SavePlans()
       FileWriteDouble(f, g_hand[s].sentTP);
       FileWriteDouble(f, g_hand[s].sentLot);
       FileWriteLong(f, (long)g_tf[s].lastThink);   // v4: candle clock survives restarts
+      FileWriteInteger(f, d.redRun);               // v5: double-red counter
      }
    FileClose(f);
   }
@@ -2145,7 +2214,7 @@ void LoadPlans()
    int f = FileOpen(TRADES_FILE, FILE_READ|FILE_BIN);
    if(f == INVALID_HANDLE) return;
    int ver = FileReadInteger(f);
-   if(ver < 2 || ver > 4) { FileClose(f); return; }         // unknown layout: start clean
+   if(ver < 2 || ver > 5) { FileClose(f); return; }         // unknown layout: start clean
    for(int s=0; s<2; s++)
      {
       SDecl d;
@@ -2185,6 +2254,8 @@ void LoadPlans()
         }
       if(ver >= 4)
          g_tf[s].lastThink = (datetime)FileReadLong(f);
+      if(ver >= 5)
+         g_tf[s].decl.redRun = FileReadInteger(f);
       if(d.active)
          AddEvent("[" + g_tf[s].tfName + "] plan restored from disk" +
                   (d.beArmed ? " (+1R armed)" : ""));
@@ -2198,6 +2269,15 @@ void LoadPlans()
 void HandsThink()
   {
    if(!g_tfOK) return;
+   int  untilMin = 0;
+   bool tPaused  = TimerPaused(untilMin);
+   if(tPaused != g_timerWasPaused)
+     {
+      if(InpAutoTrade)
+         OnDeclared(tPaused ? "timer: order placement PAUSED until " + MinToHHMM(untilMin) + " (PC time)"
+                            : "timer window ended - order placement RESUMED (PC time)");
+      g_timerWasPaused = tPaused;
+     }
    for(int s=0; s<2; s++)
      {
       if(g_hand[s].orderTicket > 0) CheckPending(s);
@@ -2211,11 +2291,16 @@ void HandsThink()
             double pxv = (g_tf[s].decl.dir > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
                                                : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
             bool hit = (g_tf[s].decl.dir > 0 ? pxv <= g_tf[s].decl.sl : pxv >= g_tf[s].decl.sl);
-            if(hit && g_trade.PositionClose(g_hand[s].posTicket))
+            ulong vt = g_hand[s].posTicket;
+            if(hit && g_trade.PositionClose(vt))
               {
                g_hand[s].virtClosed = true;
                g_hand[s].posTicket  = 0;   // brain records the exact ending at candle close
                OnDeclared("[" + g_tf[s].tfName + "] virtual stop crossed - position closed at market");
+               Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
+                       g_tf[s].decl.tp1, g_hand[s].sentLot, "virtual stop", 0, ClosedMoneyFor(vt),
+                       "virtual stop crossed - closed at market",
+                       "StoplossAtOrder=false - the bot itself is the stop");
                SavePlans();
               }
            }
@@ -2241,7 +2326,7 @@ void HandsThink()
       // order/position keeps obeying its plan (the LAW: same ending, same second)
       if(!g_hand[s].linked)
         {
-         if(InpAutoTrade && ModeAllows(s) && g_msState == MS_OPEN &&
+         if(InpAutoTrade && ModeAllows(s) && g_msState == MS_OPEN && !tPaused &&
             !g_hand[s].userClosed && !g_hand[s].suspended && !g_hand[s].wasLinked)
             HandsPlace(s);
          continue;
@@ -2260,6 +2345,147 @@ void HandsThink()
            }
         }
       if(g_hand[s].posTicket > 0) Caretake(s);
+     }
+  }
+
+//====================================================================//
+//  UPG-2: TRADING TIMER (PC local time) - placement gate ONLY        //
+//====================================================================//
+int  g_tStart = -1, g_tEnd = -1;
+bool g_timerWasPaused = false;
+
+void ParseTimerWin()
+  {
+   g_tStart = -1; g_tEnd = -1;
+   string s = InpTimerWin;
+   StringTrimLeft(s); StringTrimRight(s);
+   int dash = StringFind(s, "-");
+   if(dash <= 0) return;
+   string a = StringSubstr(s, 0, dash);
+   string b = StringSubstr(s, dash + 1);
+   int c1 = StringFind(a, ":"), c2 = StringFind(b, ":");
+   if(c1 <= 0 || c2 <= 0) return;
+   int h1 = (int)StringToInteger(StringSubstr(a, 0, c1));
+   int m1 = (int)StringToInteger(StringSubstr(a, c1 + 1));
+   int h2 = (int)StringToInteger(StringSubstr(b, 0, c2));
+   int m2 = (int)StringToInteger(StringSubstr(b, c2 + 1));
+   if(h1 < 0 || h1 > 23 || m1 < 0 || m1 > 59 || h2 < 0 || h2 > 23 || m2 < 0 || m2 > 59) return;
+   g_tStart = h1*60 + m1;
+   g_tEnd   = h2*60 + m2;
+  }
+
+bool TimerPaused(int &untilMin)
+  {
+   untilMin = 0;
+   if(!InpTimer || g_tStart < 0 || g_tStart == g_tEnd) return(false);
+   MqlDateTime dt;
+   TimeLocal(dt);
+   int now = dt.hour*60 + dt.min;
+   bool inWin = (g_tEnd > g_tStart ? (now >= g_tStart && now < g_tEnd)
+                                   : (now >= g_tStart || now < g_tEnd));
+   if(inWin) untilMin = g_tEnd;
+   return(inWin);
+  }
+
+string MinToHHMM(int m)
+  {
+   if(m < 0) m = 0;
+   return(StringFormat("%02d:%02d", (m/60) % 24, m % 60));
+  }
+
+//====================================================================//
+//  UPG-3: CSV JOURNAL (per symbol per TF, Common Files) + SCOREBOARD //
+//====================================================================//
+struct SStats
+  {
+   int sig, w, l, be;      // all-time
+   int tsig, tw, tl, tbe;  // today (PC date)
+  };
+SStats g_stats[2];
+string g_statDay = "";
+
+string CsvEsc(string s)
+  {
+   StringReplace(s, "\"", "\"\"");
+   return("\"" + s + "\"");
+  }
+
+void StatSignal(int s)     { g_stats[s].sig++; g_stats[s].tsig++; }
+
+void StatEnd(int s, double r)
+  {
+   if(r > 0.1)       { g_stats[s].w++;  g_stats[s].tw++;  }
+   else if(r < -0.1) { g_stats[s].l++;  g_stats[s].tl++;  }
+   else              { g_stats[s].be++; g_stats[s].tbe++; }
+  }
+
+void Journal(int slot, string event, int dir, double entry, double sl, double tp, double lot,
+             string outcome, double rM, double money, string what, string why)
+  {
+   string fn = "SmartTrader\\" + _Symbol + "_" + g_tf[slot].tfName + ".csv";
+   bool fresh = !FileIsExist(fn, FILE_COMMON);
+   int f = FileOpen(fn, FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
+   if(f == INVALID_HANDLE)
+     { Print("SmartTrader: journal unavailable (" + fn + ")"); return; }
+   if(fresh)
+      FileWriteString(f, "pc_time,server_time,tf,event,dir,entry,sl,tp,lot,outcome,R,money,what,why\n");
+   FileSeek(f, 0, SEEK_END);
+   FileWriteString(f,
+      TimeToString(TimeLocal(), TIME_DATE|TIME_SECONDS) + "," +
+      TimeToString(TimeCurrent(), TIME_DATE|TIME_SECONDS) + "," +
+      g_tf[slot].tfName + "," + event + "," +
+      (dir > 0 ? "BUY" : (dir < 0 ? "SELL" : "-")) + "," +
+      DoubleToString(entry, _Digits) + "," + DoubleToString(sl, _Digits) + "," +
+      DoubleToString(tp, _Digits) + "," + DoubleToString(lot, 2) + "," +
+      outcome + "," + DoubleToString(rM, 2) + "," + DoubleToString(money, 2) + "," +
+      CsvEsc(what) + "," + CsvEsc(why) + "\n");
+   FileClose(f);
+   if(event == "SIGNAL") { g_stats[slot].sig++; g_stats[slot].tsig++; }
+  }
+
+double ClosedMoneyFor(ulong posTicket)
+  {
+   if(posTicket == 0 || !HistorySelectByPosition((long)posTicket)) return(0);
+   double m = 0;
+   for(int i = 0; i < HistoryDealsTotal(); i++)
+     {
+      ulong tk = HistoryDealGetTicket(i);
+      if(tk == 0) continue;
+      m += HistoryDealGetDouble(tk, DEAL_PROFIT)
+         + HistoryDealGetDouble(tk, DEAL_SWAP)
+         + HistoryDealGetDouble(tk, DEAL_COMMISSION);
+     }
+   return(m);
+  }
+
+// rebuild the scoreboard from the journals at startup (survives restarts)
+void LoadStats()
+  {
+   string today = TimeToString(TimeLocal(), TIME_DATE);
+   for(int s = 0; s < 2; s++)
+     {
+      string fn = "SmartTrader\\" + _Symbol + "_" + g_tf[s].tfName + ".csv";
+      if(!FileIsExist(fn, FILE_COMMON)) continue;
+      int f = FileOpen(fn, FILE_READ|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
+      if(f == INVALID_HANDLE) continue;
+      while(!FileIsEnding(f))
+        {
+         string line = FileReadString(f);
+         string parts[];
+         int n = StringSplit(line, ',', parts);
+         if(n < 12) continue;
+         bool todayRow = (StringFind(parts[0], today) == 0);
+         if(parts[3] == "SIGNAL")
+           { g_stats[s].sig++; if(todayRow) g_stats[s].tsig++; }
+         else if(parts[3] == "SIGNAL_END")
+           {
+            double r = StringToDouble(parts[10]);
+            if(r > 0.1)       { g_stats[s].w++;  if(todayRow) g_stats[s].tw++;  }
+            else if(r < -0.1) { g_stats[s].l++;  if(todayRow) g_stats[s].tl++;  }
+            else              { g_stats[s].be++; if(todayRow) g_stats[s].tbe++; }
+           }
+        }
+      FileClose(f);
      }
   }
 
@@ -2361,7 +2587,7 @@ void CleanupDetails()
 void RenderAll()
   {
    string mr[]; color mc[]; int mn=0;
-   ArrayResize(mr, 56); ArrayResize(mc, 56);
+   ArrayResize(mr, 60); ArrayResize(mc, 60);
 
    AddRow(mr, mc, mn, "SmartTrader", CLR_HEAD);
 
@@ -2454,7 +2680,19 @@ void RenderAll()
     string hdr = (!InpAutoTrade ? "AUTOTRADING OFF - forecast only"
                  : "AUTOTRADING ON (" + modeTxt + ") [" + (g_hedging ? "hedging" : "netting") + "] " +
                    g_accCur + (TradeAllowed() ? "" : "  BLOCKED - enable Algo Trading"));
+    int tuMin = 0;
+    if(InpAutoTrade && TimerPaused(tuMin))
+       hdr += " - PAUSED by timer until " + MinToHHMM(tuMin);
     AddRow(mr, mc, mn, hdr, CLR_ATT);
+    AddRow(mr, mc, mn,
+           "today: " + IntegerToString(g_stats[0].tsig + g_stats[1].tsig) + " signals | " +
+           IntegerToString(g_stats[0].tw + g_stats[1].tw) + "W " +
+           IntegerToString(g_stats[0].tl + g_stats[1].tl) + "L " +
+           IntegerToString(g_stats[0].tbe + g_stats[1].tbe) + "BE    all-time: " +
+           IntegerToString(g_stats[0].sig + g_stats[1].sig) + " signals | " +
+           IntegerToString(g_stats[0].w + g_stats[1].w) + "W " +
+           IntegerToString(g_stats[0].l + g_stats[1].l) + "L " +
+           IntegerToString(g_stats[0].be + g_stats[1].be) + "BE", CLR_DIM);
     for(int s=0; s<2; s++)
       {
        SDecl d = g_tf[s].decl;
@@ -2627,10 +2865,13 @@ int OnInit()
    g_trade.SetDeviationInPoints(20);
    LoadPlans();
    HandsReconcile();
+   ParseTimerWin();                          // UPG-2
+   g_statDay = TimeToString(TimeLocal(), TIME_DATE);
+   LoadStats();                              // UPG-3 scoreboard from the journals
 
    EventSetTimer(1);
-   Print("SmartTrader Mi1 started on ", _Symbol, " [", g_pr.typeName, "] chart ",
-         EnumToString(_Period), " - brain only: trend, map, verdict, declarations. No orders.");
+   Print("SmartTrader v2.30 started on ", _Symbol, " [", g_pr.typeName, "] chart ",
+         EnumToString(_Period), " - brain + hands (autotrading by input).");
    RenderAll();
    return(INIT_SUCCEEDED);
   }
@@ -2662,6 +2903,13 @@ void OnTick()
 void OnTimer()
   {
    if(!g_tfOK) { PaintOutOfRange(); return; }
+   string today = TimeToString(TimeLocal(), TIME_DATE);
+   if(today != g_statDay)                    // UPG-3: PC-date rollover
+     {
+      g_statDay = today;
+      for(int s = 0; s < 2; s++)
+        { g_stats[s].tsig = 0; g_stats[s].tw = 0; g_stats[s].tl = 0; g_stats[s].tbe = 0; }
+     }
    UpdateMarketState();
    RenderAll();
   }
