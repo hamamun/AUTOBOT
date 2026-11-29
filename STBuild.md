@@ -653,6 +653,12 @@ STRUCTURE (user's order):
 Engine: PaintPanel draws title strip + divider rects ("-----" marker rows);
 stale dividers cleaned. Width 420 -> 440 (user approved). Version 2.40.
 
+UPG-4b (live feedback, user screenshot BTCUSDm): 440px showed ~52 chars and
+long event/price rows clipped -> width 500 (about 60 chars at Consolas 10) +
+a Fit() text budget (58 chars + "...") as the safety net on the three
+dynamic rows (brain ev, trade ev, rolling event). Width contract: 440 -> 500.
+Version 2.41.
+
 ## PHASE BUILD NOTE
 
 UPG-1 + UPG-2 + UPG-3 were built in ONE code round (one compile for the user),

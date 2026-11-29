@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.40"
+#property version     "2.41"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -55,7 +55,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
-#define MAIN_W       440
+#define MAIN_W       500
 #define BARS_WANT    420
 #define BARS_MIN     260
 
@@ -2528,6 +2528,12 @@ void LoadStats()
 //  PANELS                                                            //
 //====================================================================//
 
+string Fit(string s, int maxCh)                     // UPG-4b: text budget, never clip
+  {
+   if(StringLen(s) <= maxCh) return(s);
+   return(StringSubstr(s, 0, maxCh - 3) + "...");
+  }
+
 string Spaces(int n)
   {
    string s = "";
@@ -2787,7 +2793,7 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? g_lastBrain[s] : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s], 58) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
 
@@ -2839,10 +2845,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? g_lastTrade[s] : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s], 58) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, g_eventN>0 ? g_events[0] : "no events yet", CLR_DIM);
+   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0], 58) : "no events yet", CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 
