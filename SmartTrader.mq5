@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.47"
+#property version     "2.48"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.47"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.48"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -2606,10 +2606,13 @@ int TextPx(string s)                                 // monospace: chars x per-c
       TextSetFont("Consolas", PANEL_FONT, 0, 0);
       uint w = 0, h = 0;
       TextGetSize("NNNNNNNNNNNNNNNNNNNN", w, h);     // 20-char probe
-      g_charPx = (w > 0 ? (double)w / 20.0
-                        : 8.3 * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 96.0);
+      long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+      if(w > 0)          g_charPx = (double)w / 20.0;   // 1st: measured
+      else if(dpi >= 72) g_charPx = 8.3 * dpi / 96.0;   // 2nd: DPI arithmetic
+      else               g_charPx = 10.5;               // 3rd: RDP/VM both dead - safe constant
      }
-   return((int)(StringLen(s) * g_charPx));
+   int px = (int)(StringLen(s) * g_charPx);
+   return(px > 0 ? px : StringLen(s) * 10);          // never zero, ever
   }
 
 void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &cols[], int n)
@@ -2837,18 +2840,17 @@ void RenderAll()
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
 
-   // shared chart-bar countdown (lives inside the declaration rows now)
-   datetime cb = iTime(_Symbol, _Period, 0);
-   long left = (long)(cb + PeriodSeconds(_Period) - TimeCurrent());
-   if(left < 0) left = 0;
-   string barTxt = IntegerToString((int)(left/60)) + ":" +
-                   (left%60<10 ? "0" : "") + IntegerToString((int)(left%60));
-
    //================ DECLARATION (both TFs + per-TF brain event) ================
    AddRow(mr, mc, mn, "D E C L A R A T I O N", CLR_HEAD);
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
+      // per-TF bar clock (UPG-4h): this row's OWN timeframe, not the chart's
+      datetime cb = iTime(_Symbol, g_tf[s].tf, 0);
+      long left = (long)(cb + PeriodSeconds(g_tf[s].tf) - TimeCurrent());
+      if(left < 0) left = 0;
+      string barTxt = IntegerToString((int)(left/60)) + ":" +
+                      (left%60<10 ? "0" : "") + IntegerToString((int)(left%60));
       if(d.active)
         {
          string br = d.branch;

@@ -767,6 +767,33 @@ has been built accordingly ... any logic error or conflict"):
   judges at candle close); DO_TP2 is an unused legacy label; a user-managed
   position after plan-end stays broker-protected but panel-invisible.
   Version 2.47.
+
+UPG-4h (user ETHUSDm 17:10 screenshot + rules check):
+- TRADING RULES VERDICT (user asked whether the open BUY should have closed
+  when a bar closed near the top, the next opened below, and direction turned
+  sell): NO - no close trigger. Gap-open below a close is not an exit; the
+  trend label flipping DOWN never kills a live plan by itself (plans live by
+  candle health; the regime warning counts only the OTHER TF trending against
+  an M5 plan - M15 was SIDE -> zero warnings); intrabar flips are judged at
+  candle CLOSE only (closed-candle cadence law). Giveback was ~27% (< the
+  61.8% red threshold) -> zero warnings, position +$1.04, BE+ locked.
+  Exits remain: SL lock line, TP, timeout (left 4/13), two consecutive
+  qualifying reds, early-close (no shelf past entry), supersede, user close.
+- BUG 1 FIXED - PER-TF BAR CLOCK: the declaration/idle rows showed the CHART
+  TF's bar countdown for BOTH timeframes (M15 row read 'bar 4:42' on an M5
+  chart when the M15 bar was at 9:42) - a leftover from the pre-UPG-4c
+  single-row era. Each row now counts its own timeframe's bar.
+- BUG 2 FIXED - WIDTH STILL DEAD on the user's PC: panel sat at ~500 with
+  event rows cut ('...by use', '...whol') in v2.47 -> root cause: BOTH
+  TextGetSize AND TERMINAL_SCREEN_DPI return 0/unknown on the user's machine
+  (RDP/VPS-class), so the v2.44 DPI fallback computed 8.3*0/96 = 0 and
+  measurement stayed dead (TextPx 0 -> effW stuck 500, Fit never truncates).
+  Fix: third measurement-free fallback - safe per-char constant 10.5px when
+  both probes fail - plus a never-zero guard (px = chars*10). Consequence:
+  at normal 100% DPI the panel may be a little wider than strictly needed;
+  truncation becomes impossible. If rows EVER clip past this build, the
+  display scaling is >125% - bump the 10.5 constant.
+- Version 2.48.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
