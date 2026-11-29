@@ -833,6 +833,29 @@ fixes you recommended"):
   spread), the timer, and the warning machinery. Step 5 will grade
   trigger x regime from the journals and tune thresholds with sample size.
 - Version 2.49.
+
+UPG-6b (user: "all events label could you please check and confirm they are
+honest and correctly showing? will you make events more proper language?"):
+- HONESTY AUDIT: verified every event states what actually happened (the
+  AUDIT-1 refusal fix holds; refusal paths say refused/retrying, stand-downs
+  say so, UPG-6 passes say why). TWO REAL GAPS FOUND AND FIXED: plan-ending
+  events fired as untagged "declaration <note>" and the two selector
+  rejections were untagged - none of them reached the per-TF brain event
+  stream (the [M5]/[M15] capture) and the rolling line did not name the
+  timeframe. All three now tagged: "[M5] plan ended - ...",
+  "[M5] selector rejected: ...".
+- LANGUAGE PASS (14 templates, zero behavior change): chase jargon ->
+  "price already at the entry - filled at market" / "price crossed the
+  entry - filled at market to keep the trade"; the duplicated
+  "position closed - closed early" form -> "position closed (closed
+  early)" / "resting order cancelled (plan ...)"; +1R rows -> "stop moved
+  to the lock line", "lots" plural; trail -> "under the newest rest step
+  (+0.4R now locked)"; rejections -> full sentences; fill -> "entry order
+  filled - position now tracked". OUTCOME VOCABULARY UNCHANGED (target
+  hit / invalidated / timed out / closed early / superseded / stopped at
+  BE / trailed out) so the CSV data and the future Step 5 reader stay
+  stable. Journal what/why texts untouched (they are the exam evidence).
+- Version 2.50.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
