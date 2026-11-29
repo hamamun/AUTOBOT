@@ -56,6 +56,10 @@ Rule: no step is built until the user approves it here. Each step = few words, n
 - [x] Mi2 Panel — autotrading section (approved, section below)
 - [x] Mi2 BUILD round 2 — live feedback: header, dual declaration, TrailStop +
       StoplossAtOrder inputs, modify-distance guard (implemented)
+- [x] UPG-1 — double-red early exit (implemented)
+- [x] UPG-2 — trading timer: placement pause window on PC time (implemented)
+- [x] UPG-3 — CSV signal/trade journal + today/all-time scoreboard (implemented)
+- [ ] UPG-4 — panel style modification (NEXT, after UPG-1..3 complete - user)
 - [ ] BUILD: Mi2 autotrading (brain untouched, hands added; +1R = OPTION A
       decided: bank half + BE + structure trail, ratchet never backward)
 - [ ] Step 5 — History exam (replay approved rules, honest stats; must also report
@@ -551,3 +555,78 @@ Implementation decisions (all within the approved contract):
   plan price (user rule 3, straddle case). Confirmed working on the same
   symbol: seconds later the chase path filled MARKET SELL 0.30 @ 10605.91
   with SL/TP attached.
+
+---
+
+# PHASE: UPGRADATION AND ADDITION
+
+## UPG-1 — DOUBLE-RED EARLY EXIT (APPROVED, IMPLEMENTED)
+
+User watched a live trade rot from profit to big loss while the plan stayed
+alive on weakened candles. Rule (human sentence: "the market told me twice the
+reason is gone - I leave now with what is left"):
+
+- 1st red candle (health = weakening) -> unchanged: tighten the living TP,
+  give the move one candle to recover (single-signal exits = noise trading).
+- 2nd CONSECUTIVE red candle -> the plan retires IMMEDIATELY: outcome
+  "closed early - weakened twice"; the hands close the position at market
+  (banks what remains if in profit, caps the damage early if slightly
+  negative). The SL stays as the catastrophe net (gap between closes).
+- ALWAYS-ON, no input (core exit discipline, not a walking style).
+  Fills the real gap: between entry and +1R there is currently zero profit
+  protection (lock arms only at +1R). After +1R the lock/trail dominates.
+- Timing honest: exit fires at the CLOSE of the 2nd red candle (closed-candle
+  law unchanged - never intrabar). Big win = stopping the slow bleeds.
+- Placement in the contract: brain = Step 4 health check amendment; hands =
+  Mi2 Part 3 closing factor (existing pathway, new retirement reason).
+- NOT under TrailStop (user asked): TrailStop gates only ladder step 3 and
+  only after +1R; this rule must work before +1R and with TrailStop OFF.
+
+## UPG-2 — TRADING TIMER (APPROVED, IMPLEMENTED)
+
+- Inputs (UI -> 9): Timer (true/false, default false) + TimerWindow text
+  ("HH:MM-HH:MM", daily repeating, PC local clock via TimeLocal read fresh;
+  may cross midnight; bad format -> behaves OFF + one warning event).
+- While Timer ON && Autotrading ON && inside the window: NEW placements
+  pause only. Resting orders STAY ALIVE (a 09:25 order may still fill at
+  09:40 and gets full caretaking); trail/caretaker/closings/bridges all
+  stay active (the LAW). Never closes/modifies anything existing.
+- Visibility: status line "AUTOTRADING ON (mode) [acct] CUR - PLACEMENT
+  PAUSED until HH:MM"; one popup at pause start and one at resume; pause
+  messages always quote PC time (panel event stamps remain server time).
+- Market closed during window: moot (F3 already gates).
+
+## UPG-3 — CSV SIGNAL/TRADE JOURNAL + TODAY/ALL-TIME SCOREBOARD (APPROVED, IMPLEMENTED)
+
+All recommendations accepted by the user. As built:
+- Files: Common Files -> Files\SmartTrader\<SYMBOL>_<TF>.csv, one per TF,
+  appended forever (fresh files get a header row). Columns: pc_time,
+  server_time, tf, event, dir, entry, sl, tp, lot, outcome, R, money,
+  what (quoted), why (quoted). Text fields CSV-escaped.
+- Rows: SIGNAL (declare, what=selector event/zone/strength, why=branch+trend),
+  SIGNAL_END (plan retired, R = exit-close based vs original risk),
+  PLACED / FILLED / BANKED / TP_TIGHTEN / TP_EXTEND / TRAIL / CANCELLED /
+  TRADE_END (hands side; money = realized P/L incl swap+commission via
+  HistorySelectByPosition(position id)). Signals logged even with
+  Autotrading OFF (the forecasts are the analysis material).
+- Scoreboard: W if R > +0.1, L if R < -0.1, BE otherwise (matches the
+  panel's language: target hit / trailed out = W; invalidated / timeout /
+  weak-exit at loss = L; lock-line exits = BE). Counters live + rebuilt
+  from the journals at startup (survives restarts); today = PC date,
+  rolls over in OnTimer.
+- Panel: one line under the AUTOTRADING header:
+  "today: N signals | W L BE   all-time: N signals | W L BE" (combined).
+  Per-TF breakdown to the details panel deferred to UPG-4 (panel style).
+- Inputs now NINE: + Timer (false), TimerWindow ("HH:MM-HH:MM" PC time).
+
+## UPG-4 — PANEL STYLE MODIFICATION (planned, NEXT)
+
+User's own upcoming item: panel style rework, to be designed together after
+UPG-1..3 are verified live. Placeholder - details from the user when we start.
+
+## PHASE BUILD NOTE
+
+UPG-1 + UPG-2 + UPG-3 were built in ONE code round (one compile for the user),
+version 2.30. Persistence layout v5 (adds the redRun counter; loader still
+accepts v2..v4 files). Scoreboard is forecast-based (signals + endings); trade
+money lives in the CSV TRADE_END rows.
