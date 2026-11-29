@@ -580,10 +580,24 @@ reason is gone - I leave now with what is left"):
 - NOT under TrailStop (user asked): TrailStop gates only ladder step 3 and
   only after +1R; this rule must work before +1R and with TrailStop OFF.
 
-## UPG-2 — TRADING TIMER (draft - design points with the user)
+## UPG-2 — TRADING TIMER (APPROVED - all recommendations accepted)
 
-Input Timer (true/false, default false). When ON and Autotrading ON: during
-the set window NEW order placements pause (PC/local time window); trail stop,
-caretaker, closings, bridges STAY ACTIVE (the LAW: existing orders/positions
-keep obeying their plans). Draft pending user confirmations: window format,
-resting-order handling during the window, events/panel, input count.
+- Inputs (UI -> 9): Timer (true/false, default false) + TimerWindow text
+  ("HH:MM-HH:MM", daily repeating, PC local clock via TimeLocal read fresh;
+  may cross midnight; bad format -> behaves OFF + one warning event).
+- While Timer ON && Autotrading ON && inside the window: NEW placements
+  pause only. Resting orders STAY ALIVE (a 09:25 order may still fill at
+  09:40 and gets full caretaking); trail/caretaker/closings/bridges all
+  stay active (the LAW). Never closes/modifies anything existing.
+- Visibility: status line "AUTOTRADING ON (mode) [acct] CUR - PLACEMENT
+  PAUSED until HH:MM"; one popup at pause start and one at resume; pause
+  messages always quote PC time (panel event stamps remain server time).
+- Market closed during window: moot (F3 already gates).
+
+## UPG-3 — CSV SIGNAL/TRADE JOURNAL + TODAY/ALL-TIME SCOREBOARD (draft - design with user)
+
+User goal: every signal and every trading action persisted to the LOCAL PC as
+CSV, PER SYMBOL PER TIMEFRAME, each row carrying what happened AND why - so
+the user can later analyze every event. Panel adds today + all-time
+signal/win/loss counters. Design draft (confirmations with user): file
+location, columns (what/why), win/loss definition, panel line form.
