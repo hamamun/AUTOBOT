@@ -1433,6 +1433,14 @@ public:
             return;                     // same idea still playing - nothing new to say
          decl.outcome = DO_SUPERSEDE;
          decl.active = false;
+         double risk0s = (decl.risk0 > 0 ? decl.risk0 : MathAbs(decl.entry - decl.sl));
+         double rExitS = (risk0s > 0 ? (decl.dir > 0 ? r[1].close - decl.entry
+                                                     : decl.entry - r[1].close) / risk0s : 0);
+         Journal(slot, "SIGNAL_END", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
+                 "superseded", rExitS, 0,
+                 "plan replaced by a fresh selector while alive",
+                 "supersede: new idea, one idea per timeframe - see the next SIGNAL row");
+         StatEnd(slot, rExitS);
          PushMemory(decl, "superseded by new selector (" + tfName + " " +
                     TimeToString(TimeCurrent(), TIME_MINUTES) + ")");
          AddEvent("[" + tfName + "] old plan superseded - a new selector took over");
@@ -1562,7 +1570,6 @@ public:
               evTxt + " at zone " + DoubleToString(z.price, _Digits) + " [" + z.tagStr +
               " s" + DoubleToString(z.strength, 0) + "]",
               bname + " | " + trendLine);
-      StatSignal(slot);
      }
 
    double SuggestLot(double slDist)   { return(SuggestLotG(slDist)); }
@@ -2098,9 +2105,10 @@ void HandsOnPlanEnd(int s, string reason)
          if(g_trade.PositionClose(g_hand[s].posTicket))
            {
             OnDeclared("[" + g_tf[s].tfName + "] position closed at market - plan " + reason);
+            long pid = PositionGetInteger(POSITION_IDENTIFIER);
             Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0,
-                    ClosedMoneyFor(g_hand[s].posTicket),
+                    ClosedMoneyFor(pid),
                     "position closed at market",
                     "LAW: the position ends with the plan (" + reason + ")");
            }
@@ -2292,13 +2300,14 @@ void HandsThink()
                                                : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
             bool hit = (g_tf[s].decl.dir > 0 ? pxv <= g_tf[s].decl.sl : pxv >= g_tf[s].decl.sl);
             ulong vt = g_hand[s].posTicket;
+            long   vpid = PositionGetInteger(POSITION_IDENTIFIER);
             if(hit && g_trade.PositionClose(vt))
               {
                g_hand[s].virtClosed = true;
                g_hand[s].posTicket  = 0;   // brain records the exact ending at candle close
                OnDeclared("[" + g_tf[s].tfName + "] virtual stop crossed - position closed at market");
                Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
-                       g_tf[s].decl.tp1, g_hand[s].sentLot, "virtual stop", 0, ClosedMoneyFor(vt),
+                       g_tf[s].decl.tp1, g_hand[s].sentLot, "virtual stop", 0, ClosedMoneyFor(vpid),
                        "virtual stop crossed - closed at market",
                        "StoplossAtOrder=false - the bot itself is the stop");
                SavePlans();
@@ -2410,8 +2419,6 @@ string CsvEsc(string s)
    return("\"" + s + "\"");
   }
 
-void StatSignal(int s)     { g_stats[s].sig++; g_stats[s].tsig++; }
-
 void StatEnd(int s, double r)
   {
    if(r > 0.1)       { g_stats[s].w++;  g_stats[s].tw++;  }
@@ -2419,10 +2426,11 @@ void StatEnd(int s, double r)
    else              { g_stats[s].be++; g_stats[s].tbe++; }
   }
 
-void Journal(int slot, string event, int dir, double entry, double sl, double tp, double lot,
+void Journal(int slot, string ev, int dir, double entry, double sl, double tp, double lot,
              string outcome, double rM, double money, string what, string why)
   {
    string fn = "SmartTrader\\" + _Symbol + "_" + g_tf[slot].tfName + ".csv";
+   FolderCreate("SmartTrader", FILE_COMMON);             // no-op if it exists
    bool fresh = !FileIsExist(fn, FILE_COMMON);
    int f = FileOpen(fn, FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
    if(f == INVALID_HANDLE)
@@ -2433,14 +2441,14 @@ void Journal(int slot, string event, int dir, double entry, double sl, double tp
    FileWriteString(f,
       TimeToString(TimeLocal(), TIME_DATE|TIME_SECONDS) + "," +
       TimeToString(TimeCurrent(), TIME_DATE|TIME_SECONDS) + "," +
-      g_tf[slot].tfName + "," + event + "," +
+      g_tf[slot].tfName + "," + ev + "," +
       (dir > 0 ? "BUY" : (dir < 0 ? "SELL" : "-")) + "," +
       DoubleToString(entry, _Digits) + "," + DoubleToString(sl, _Digits) + "," +
       DoubleToString(tp, _Digits) + "," + DoubleToString(lot, 2) + "," +
       outcome + "," + DoubleToString(rM, 2) + "," + DoubleToString(money, 2) + "," +
       CsvEsc(what) + "," + CsvEsc(why) + "\n");
    FileClose(f);
-   if(event == "SIGNAL") { g_stats[slot].sig++; g_stats[slot].tsig++; }
+   if(ev == "SIGNAL") { g_stats[slot].sig++; g_stats[slot].tsig++; }
   }
 
 double ClosedMoneyFor(ulong posTicket)
@@ -2462,6 +2470,7 @@ double ClosedMoneyFor(ulong posTicket)
 void LoadStats()
   {
    string today = TimeToString(TimeLocal(), TIME_DATE);
+   FolderCreate("SmartTrader", FILE_COMMON);               // no-op if it exists
    for(int s = 0; s < 2; s++)
      {
       string fn = "SmartTrader\\" + _Symbol + "_" + g_tf[s].tfName + ".csv";
