@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.44"
+#property version     "2.45"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -1174,6 +1174,13 @@ public:
    void TrackDecl(int otherDir, int otherRegime)
      {
       if(!decl.active) return;
+      // honest wall-clock (UPG-4f): candles keep closing while the terminal
+      // is off, so the age is re-derived from the declaration stamp on every
+      // evaluation and only ever upgraded (a plan never gains extra runway
+      // from an outage; a live age is simply kept). born-2 = closed candles
+      // since declaration at this exact moment (stamp is r[1] of the birth).
+      int born = iBarShift(_Symbol, tf, decl.tDeclare, false);
+      if(born >= 2 && born - 2 > decl.barsAge) decl.barsAge = born - 2;
       decl.barsAge++;
       double a = (atr[1] > 0 ? atr[1] : _Point);
       double slDist = (decl.risk0 > 0 ? decl.risk0 : MathAbs(decl.entry - decl.sl));
@@ -3030,7 +3037,7 @@ int OnInit()
    LoadStats();                              // UPG-3 scoreboard from the journals
 
    EventSetTimer(1);
-   Print("SmartTrader v2.30 started on ", _Symbol, " [", g_pr.typeName, "] chart ",
+   Print("SmartTrader v2.45 started on ", _Symbol, " [", g_pr.typeName, "] chart ",
          EnumToString(_Period), " - brain + hands (autotrading by input).");
    RenderAll();
    return(INIT_SUCCEEDED);
