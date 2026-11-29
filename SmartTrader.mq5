@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.49"
+#property version     "2.50"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.49"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.50"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -1348,7 +1348,7 @@ public:
             decl.tp1 = newTP; decl.tpUpdates++;
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
-            OnDeclared("[" + tfName + "] TP tightened to " + DoubleToString(decl.tp1,_Digits) + " (weakening)");
+            OnDeclared("[" + tfName + "] TP tightened to " + DoubleToString(decl.tp1,_Digits) + " (candles weakening)");
             Journal(slot, "TP_TIGHTEN", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                     "active", 0, 0, "living TP pulled closer to " + DoubleToString(decl.tp1,_Digits),
                     "red candle - move weakening, take what the market gives");
@@ -1371,7 +1371,7 @@ public:
             decl.tp1 = cand; decl.tpUpdates++;
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
-            OnDeclared("[" + tfName + "] TP extended to " + DoubleToString(decl.tp1,_Digits) + " (move healthy)");
+            OnDeclared("[" + tfName + "] TP extended to " + DoubleToString(decl.tp1,_Digits) + " (move still healthy)");
             Journal(slot, "TP_EXTEND", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                     "active", 0, 0, "living TP pushed on to " + DoubleToString(decl.tp1,_Digits),
                     "move healthy near the old target - let it run");
@@ -1952,8 +1952,8 @@ void CheckPending(int s)
       g_hand[s].sentTP      = PositionGetDouble(POSITION_TP);
       g_hand[s].sentLot     = PositionGetDouble(POSITION_VOLUME);
       g_hand[s].virtSL      = (g_hand[s].sentSL <= 0);
-      OnDeclared("[" + g_tf[s].tfName + "] entry order FILLED - caretaker took over (SL/TP rode on it from birth)");
-      SetTradeEv(s, "entry FILLED - caretaker took over");
+      OnDeclared("[" + g_tf[s].tfName + "] entry order filled - position now tracked (SL/TP rode on it from birth)");
+      SetTradeEv(s, "entry order filled - caretaker took over");
       Journal(s, "FILLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl, g_tf[s].decl.tp1,
               g_hand[s].sentLot, "position", 0, 0,
               "resting order filled - now a tracked position",
@@ -1968,7 +1968,7 @@ void CheckPending(int s)
         {
          g_hand[s].replaces++;
          g_hand[s].wasLinked = false;                       // allow re-placement
-         AddEvent("[" + g_tf[s].tfName + "] resting order vanished (external cancel?) - re-placing");
+         AddEvent("[" + g_tf[s].tfName + "] resting order vanished (cancelled externally?) - placing again");
         }
       else
         {
@@ -2108,7 +2108,7 @@ void Caretake(int s)
             g_hand[s].partialDone = true;
             g_hand[s].sentLot     = vol - bankVol;
             OnDeclared("[" + g_tf[s].tfName + "] +1R banked for real: " + DoubleToString(bankVol,2) +
-                       " lot closed, stop at the lock line");
+                       " lots closed, stop now at the lock line");
             SetTradeEv(s, "+1R banked: " + DoubleToString(bankVol,2) + " lot closed");
             Journal(s, "BANKED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, bankVol, "partial", 0, 0,
@@ -2169,8 +2169,8 @@ void HandsOnPlanEnd(int s, string reason)
         {
          if(g_trade.OrderDelete(g_hand[s].orderTicket))
            {
-            OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled - plan " + reason);
-            SetTradeEv(s, "resting order cancelled - " + reason);
+            OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled (plan " + reason + ")");
+            SetTradeEv(s, "resting order cancelled (" + reason + ")");
             Journal(s, "CANCELLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0, 0,
                     "resting order cancelled unfilled",
@@ -2192,8 +2192,8 @@ void HandsOnPlanEnd(int s, string reason)
         {
          if(g_trade.PositionClose(g_hand[s].posTicket))
            {
-            OnDeclared("[" + g_tf[s].tfName + "] position closed at market - plan " + reason);
-            SetTradeEv(s, "position closed - " + reason);
+            OnDeclared("[" + g_tf[s].tfName + "] position closed at market (plan " + reason + ")");
+            SetTradeEv(s, "position closed (" + reason + ")");
             long pid = PositionGetInteger(POSITION_IDENTIFIER);
             Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0,
