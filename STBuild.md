@@ -670,6 +670,21 @@ sections had half-swapped their data. As built:
 - Two rows instead of cramming 8 numbers into one line (that needed ~640px);
   width stays 500. Version 2.42.
 
+UPG-4d (user: "make width dynamic to fit all text perfectly" + approved
+ladder-status proposal):
+- DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
+  (Consolas 10) and sizes the panel to the widest row + padding, clamped
+  [500 .. 900]. No fixed budget guessing - the panel always fits its text.
+  Fit() remains only as a rare 108-char safety cap on the three dynamic
+  event rows. Details panel inherits the same engine.
+- LADDER STATUS on the position SL/TP row (user approved placement +
+  three stages): plan alive & < +1R -> "· await +1R"; armed, no steps ->
+  "· BE+ locked" (SL money already positive - the lock); trail steps taken
+  -> "· TRAILxN" (N increments per structure step, persisted). Needs a
+  trailSteps counter on the plan -> persistence layout v6 (loader still
+  accepts v2..v5). PEND/idle rows show no tag (nothing laddering yet).
+  Version 2.43.
+
 ## PHASE BUILD NOTE
 
 UPG-1 + UPG-2 + UPG-3 were built in ONE code round (one compile for the user),

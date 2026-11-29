@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.42"
+#property version     "2.43"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,6 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
+#define MAIN_MAXW    900    // UPG-4d: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
 
@@ -391,6 +392,7 @@ struct SDecl
    double            beLevel;       // +1R lock line: entry +/- 5% of risk (room), else entry
    double            risk0;         // ORIGINAL risk distance (entry->SL at birth) - trail/lock/R math
    int               redRun;        // UPG-1: consecutive red (weakening) candles
+   int               trailSteps;    // UPG-4d: ladder steps taken (panel TRAILxN status)
   };
 
 //====================================================================//
@@ -479,7 +481,7 @@ public:
       decl.active=false; decl.tfSlot=slot; decl.dir=0; decl.tDeclare=0;
       decl.branch=""; decl.entry=0; decl.sl=0; decl.tp1=0;
       decl.lots=0; decl.remLots=0; decl.bestFav=0; decl.tpUpdates=0;
-      decl.durBars=0; decl.risk0=0; decl.redRun=0;
+      decl.durBars=0; decl.risk0=0; decl.redRun=0; decl.trailSteps=0;
       decl.outcome=DO_ACTIVE; decl.barsAge=0; decl.beArmed=false; decl.beLevel=0;
      }
 
@@ -1266,6 +1268,7 @@ public:
               {
                double lockR = MathAbs(cand - decl.entry)/slDist;
                decl.sl = cand;
+               decl.trailSteps++;
                AddEvent("[" + tfName + "] SL trailed to " + DoubleToString(decl.sl,_Digits) +
                         " (under the newest rest step, +" + DoubleToString(lockR,1) + "R locked)");
                Journal(slot, "TRAIL", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
@@ -1550,6 +1553,7 @@ public:
       decl.sl = sl;
       decl.risk0 = slDist;             // original risk: lock/trail/R math never drifts
       decl.redRun = 0;
+      decl.trailSteps = 0;
       decl.tp1 = tp;
       decl.lots = lot;
       decl.remLots = lot;
@@ -2207,7 +2211,7 @@ void SavePlans()
   {
    int f = FileOpen(TRADES_FILE, FILE_WRITE|FILE_BIN);
    if(f == INVALID_HANDLE) return;
-   FileWriteInteger(f, 5);                                  // layout version
+   FileWriteInteger(f, 6);                                  // layout version
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
@@ -2237,6 +2241,7 @@ void SavePlans()
       FileWriteDouble(f, g_hand[s].sentLot);
       FileWriteLong(f, (long)g_tf[s].lastThink);   // v4: candle clock survives restarts
       FileWriteInteger(f, d.redRun);               // v5: double-red counter
+      FileWriteInteger(f, d.trailSteps);           // v6: ladder step count
      }
    FileClose(f);
   }
@@ -2247,7 +2252,7 @@ void LoadPlans()
    int f = FileOpen(TRADES_FILE, FILE_READ|FILE_BIN);
    if(f == INVALID_HANDLE) return;
    int ver = FileReadInteger(f);
-   if(ver < 2 || ver > 5) { FileClose(f); return; }         // unknown layout: start clean
+   if(ver < 2 || ver > 6) { FileClose(f); return; }         // unknown layout: start clean
    for(int s=0; s<2; s++)
      {
       SDecl d;
@@ -2289,6 +2294,8 @@ void LoadPlans()
          g_tf[s].lastThink = (datetime)FileReadLong(f);
       if(ver >= 5)
          g_tf[s].decl.redRun = FileReadInteger(f);
+      if(ver >= 6)
+         g_tf[s].decl.trailSteps = FileReadInteger(f);
       if(d.active)
          AddEvent("[" + g_tf[s].tfName + "] plan restored from disk" +
                   (d.beArmed ? " (+1R armed)" : ""));
@@ -2548,9 +2555,27 @@ void AddRow(string &rows[], color &cols[], int &n, string s, color c)
    rows[n] = s; cols[n] = c; n++;
   }
 
+int TextPx(string s)                                 // UPG-4d: true pixel width
+  {
+   TextSetFont("Consolas", PANEL_FONT, 0, 0);
+   uint w = 0, h = 0;
+   TextGetSize(s, w, h);
+   return((int)w);
+  }
+
 void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &cols[], int n)
   {
    int rowH = PANEL_FONT + 7;
+   int effW = width;                                  // UPG-4d: fit the WIDEST row
+   int maxPx = 0;
+   for(int i=0; i<n; i++)
+      if(rows[i] != "-----")
+        {
+         int pw = TextPx(rows[i]);
+         if(pw > maxPx) maxPx = pw;
+        }
+   if(maxPx + 30 > effW) effW = maxPx + 30;
+   if(effW > MAIN_MAXW)  effW = MAIN_MAXW;
    int height = n*rowH + 14;
    string bg = pfx + "BG";
    if(ObjectFind(0, bg) < 0)
@@ -2566,7 +2591,7 @@ void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &co
    ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, x0);
    ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, y0);
-   ObjectSetInteger(0, bg, OBJPROP_XSIZE, width);
+   ObjectSetInteger(0, bg, OBJPROP_XSIZE, effW);
    ObjectSetInteger(0, bg, OBJPROP_YSIZE, height);
 
    //--- title strip (UPG-4: sits behind row 0)
@@ -2584,7 +2609,7 @@ void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &co
    ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
    ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, y0);
-   ObjectSetInteger(0, tb, OBJPROP_XSIZE, width);
+   ObjectSetInteger(0, tb, OBJPROP_XSIZE, effW);
    ObjectSetInteger(0, tb, OBJPROP_YSIZE, 8 + rowH + 4);
 
    for(int i=0; i<64; i++)
@@ -2613,7 +2638,7 @@ void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &co
          ObjectSetInteger(0, dv, OBJPROP_CORNER, CORNER_LEFT_UPPER);
          ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, x0 + 10);
          ObjectSetInteger(0, dv, OBJPROP_YDISTANCE, y0 + 8 + i*rowH + rowH/2);
-         ObjectSetInteger(0, dv, OBJPROP_XSIZE, width - 20);
+         ObjectSetInteger(0, dv, OBJPROP_XSIZE, effW - 20);
          ObjectSetInteger(0, dv, OBJPROP_YSIZE, 1);
          continue;
         }
@@ -2797,7 +2822,7 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s], 58) : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s], 108) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
 
@@ -2839,9 +2864,13 @@ void RenderAll()
                 " @ " + DoubleToString(op,_Digits) + " · PL " + MSM(pl) +
                 " @" + DoubleToString(exitPx,_Digits),
                 (pl >= 0 ? CLR_UP : CLR_DN));
+         string ladder = " · await +1R";
+         if(d.beArmed)
+            ladder = (d.trailSteps > 0 ? " · TRAILx" + IntegerToString(d.trailSteps)
+                                       : " · BE+ locked");
          AddRow(mr, mc, mn,
                 "SL " + DoubleToString(slShow,_Digits) + " (" + MSM(msm) + ")" +
-                (slp <= 0 ? " virt" : "") + "  TP " +
+                (slp <= 0 ? " virt" : "") + ladder + "  TP " +
                 DoubleToString(tpp,_Digits) + " (" + MSM(mtp) + ")", CLR_NEUT);
         }
       else if(pend)
@@ -2857,10 +2886,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s], 58) : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s], 108) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0], 58) : "no events yet", CLR_DIM);
+   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0], 108) : "no events yet", CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 
