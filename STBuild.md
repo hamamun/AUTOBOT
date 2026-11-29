@@ -705,6 +705,27 @@ recommendation"): HONEST WALL-CLOCK for plan deadlines.
   by the brain; the UPG-1 redRun counter still counts awake candles only
   (a red candle while away + a red candle back = the 2nd - the close still
   fires). Version 2.45 (init log line un-staled: v2.30 text -> v2.45).
+
+UPG-4g (user cosmetics round: "settings header you written on panel SmartTrader
+also write in capital SMARTTRADER vxx / auto trading section there is no
+header / check all events line i think there is some truncate across panel"):
+- TITLE: "SmartTrader" -> "SMARTTRADER v2.46" (caps + version). New STR_VER
+  define is the single version source for the panel title AND the init log
+  line (kills the stale-text class of bug; #property version stays literal).
+- SECTION HEADER: the autotrading divider now carries a proper letterspaced
+  header "A U T O   T R A D I N G   H I S T O R Y" (same style as SETTINGS /
+  TREND / DECLARATION); the AUTO status + scoreboard row below it unchanged.
+- TRUNCATION AUDIT (user: "check all events line"): Fit() rewritten from a
+  108-CHAR cap to a PIXEL budget (MAIN_MAXW - 40): a line now truncates only
+  at the panel's true capacity (~115 chars at 96 DPI) with a "..." tail -
+  the full "not every setup deserves a trade" tail now shows. Applied to all
+  three dynamic main-panel rows (brain ev / trade ev / rolling event).
+  Details panel had NO budget at all -> same Fit applied to its unbounded
+  rows (trend line, MAP location line, declaration lines, events list).
+- HIDDEN DEFECT FIXED: the details panel sat at a FIXED x=520 while the main
+  panel can now grow past 512px -> overlap. PaintPanel records the main
+  panel's actual painted width (g_effWMain); the details panel hangs off it.
+  Version 2.46.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
