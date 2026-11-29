@@ -670,8 +670,64 @@ sections had half-swapped their data. As built:
 - Two rows instead of cramming 8 numbers into one line (that needed ~640px);
   width stays 500. Version 2.42.
 
-UPG-4d (user: "make width dynamic to fit all text perfectly" + approved
-ladder-status proposal):
+UPG-4e (user screenshot BTCUSDm 14:05 findings, width part fixed):
+- FINDING 1 (confirmed, fixed): dynamic width did NOT engage on the user's
+  terminal - TextGetSize per-string silently returned 0 -> panel stuck at the
+  500 minimum and rows clipped at the edge. Root cause: trusting a single
+  runtime measurement. Fix: Consolas is MONOSPACE -> measure per-char px ONCE
+  with a 20-char probe; if the probe also returns 0, fall back to
+  8.3px x TERMINAL_SCREEN_DPI/96 arithmetic. Width = chars x per-char px,
+  cap raised 900 -> 1000. Version 2.44.
+- FINDING 2 (reported, awaiting user decision): the M15 plan declared 07:45
+  showed 'left 8/8' at 14:05 - six hours / ~26 M15 candles later. Cause: the
+  terminal was hard-closed ~08:00 (last plans-file save at order placement,
+  barsAge=0) and the plan clock counts only AWAKE candles - candles closed
+  while the PC was off do not exist for it. The position itself stayed
+  protected (broker SL/TP). DECISION: user chose (a) honest wall-clock -
+  implemented in UPG-4f below.
+
+UPG-4f (user approved decision (a) "like always i will go with your
+recommendation"): HONEST WALL-CLOCK for plan deadlines.
+- The plan clock now re-derives its age from the declaration stamp on EVERY
+  closed-candle evaluation: born = iBarShift(_Symbol, tf, decl.tDeclare);
+  honest age = born - 2 (the stamp is r[1] of the birth bar, the age counts
+  closed candles AFTER it); if that exceeds the saved age the age is
+  upgraded - never downgraded (a live plan keeps exactly the runway it
+  earned; an outage adds none). Zero new state, zero new persistence: the
+  stamp was already saved since persistence v2. After a restart a stale
+  plan times out on the FIRST post-restart closed candle ("timed out -
+  time-left spent") and the hands close its position at market
+  ("position closed - timed out") - the broker SL/TP covered it the whole
+  time away.
+- DISCLOSED BOUNDARIES (accepted): away candles are history, not relived -
+  SL/TP/candle-health events that happened while away are covered by the
+  broker-side SL/TP + the existing external-close detection, not replayed
+  by the brain; the UPG-1 redRun counter still counts awake candles only
+  (a red candle while away + a red candle back = the 2nd - the close still
+  fires). Version 2.45 (init log line un-staled: v2.30 text -> v2.45).
+
+UPG-4g (user cosmetics round: "settings header you written on panel SmartTrader
+also write in capital SMARTTRADER vxx / auto trading section there is no
+header / check all events line i think there is some truncate across panel"):
+- TITLE: "SmartTrader" -> "SMARTTRADER v2.46" (caps + version). New STR_VER
+  define is the single version source for the panel title AND the init log
+  line (kills the stale-text class of bug; #property version stays literal).
+- SECTION HEADER: the autotrading divider now carries a proper letterspaced
+  header "A U T O   T R A D I N G" (same style as SETTINGS /
+  TREND / DECLARATION; user trimmed the H I S T O R Y tail); the AUTO status + scoreboard row below it unchanged.
+- TRUNCATION AUDIT (user: "check all events line"): Fit() rewritten from a
+  108-CHAR cap to a PIXEL budget (MAIN_MAXW - 40): a line now truncates only
+  at the panel's true capacity (~115 chars at 96 DPI) with a "..." tail -
+  the full "not every setup deserves a trade" tail now shows. Applied to all
+  three dynamic main-panel rows (brain ev / trade ev / rolling event).
+  Details panel had NO budget at all -> same Fit applied to its unbounded
+  rows (trend line, MAP location line, declaration lines, events list).
+- HIDDEN DEFECT FIXED: the details panel sat at a FIXED x=520 while the main
+  panel can now grow past 512px -> overlap. PaintPanel records the main
+  panel's actual painted width (g_effWMain); the details panel hangs off it.
+  Version 2.46.
+- CONSISTENCY CATCH: the F1 out-of-range notice (wrong chart TF) still said
+  lowercase "SmartTrader" -> now "SMARTTRADER v2.46" from the same STR_VER.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.

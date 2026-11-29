@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.43"
+#property version     "2.46"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,8 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define MAIN_MAXW    900    // UPG-4d: dynamic width upper bound
+#define STR_VER      "2.46"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
 
@@ -1174,6 +1175,13 @@ public:
    void TrackDecl(int otherDir, int otherRegime)
      {
       if(!decl.active) return;
+      // honest wall-clock (UPG-4f): candles keep closing while the terminal
+      // is off, so the age is re-derived from the declaration stamp on every
+      // evaluation and only ever upgraded (a plan never gains extra runway
+      // from an outage; a live age is simply kept). born-2 = closed candles
+      // since declaration at this exact moment (stamp is r[1] of the birth).
+      int born = iBarShift(_Symbol, tf, decl.tDeclare, false);
+      if(born >= 2 && born - 2 > decl.barsAge) decl.barsAge = born - 2;
       decl.barsAge++;
       double a = (atr[1] > 0 ? atr[1] : _Point);
       double slDist = (decl.risk0 > 0 ? decl.risk0 : MathAbs(decl.entry - decl.sl));
@@ -2535,10 +2543,13 @@ void LoadStats()
 //  PANELS                                                            //
 //====================================================================//
 
-string Fit(string s, int maxCh)                     // UPG-4b: text budget, never clip
+string Fit(string s)                                // UPG-4g: pixel budget - a line only truncates at the panel's true capacity
   {
-   if(StringLen(s) <= maxCh) return(s);
-   return(StringSubstr(s, 0, maxCh - 3) + "...");
+   int capPx = MAIN_MAXW - 40;                      // 10px margins each side + slack
+   if(TextPx(s) <= capPx) return(s);
+   while(StringLen(s) > 0 && TextPx(s + "...") > capPx)
+      s = StringSubstr(s, 0, StringLen(s) - 1);
+   return(s + "...");
   }
 
 string Spaces(int n)
@@ -2555,12 +2566,20 @@ void AddRow(string &rows[], color &cols[], int &n, string s, color c)
    rows[n] = s; cols[n] = c; n++;
   }
 
-int TextPx(string s)                                 // UPG-4d: true pixel width
+double g_charPx = 0;                                 // UPG-4e: measured once
+int g_effWMain  = MAIN_W;                            // UPG-4g: main panel's actual painted width
+
+int TextPx(string s)                                 // monospace: chars x per-char px
   {
-   TextSetFont("Consolas", PANEL_FONT, 0, 0);
-   uint w = 0, h = 0;
-   TextGetSize(s, w, h);
-   return((int)w);
+   if(g_charPx <= 0)
+     {
+      TextSetFont("Consolas", PANEL_FONT, 0, 0);
+      uint w = 0, h = 0;
+      TextGetSize("NNNNNNNNNNNNNNNNNNNN", w, h);     // 20-char probe
+      g_charPx = (w > 0 ? (double)w / 20.0
+                        : 8.3 * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 96.0);
+     }
+   return((int)(StringLen(s) * g_charPx));
   }
 
 void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &cols[], int n)
@@ -2576,6 +2595,7 @@ void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &co
         }
    if(maxPx + 30 > effW) effW = maxPx + 30;
    if(effW > MAIN_MAXW)  effW = MAIN_MAXW;
+   if(pfx == OBJ_P + "M_") g_effWMain = effW;        // UPG-4g: the details panel hangs off this
    int height = n*rowH + 14;
    string bg = pfx + "BG";
    if(ObjectFind(0, bg) < 0)
@@ -2706,7 +2726,7 @@ void RenderAll()
    //================ UPG-4: TITLE + CONTEXT ================
    MqlDateTime tdt;
    TimeLocal(tdt);
-   string tTitle = "▌ SmartTrader";
+   string tTitle = "▌ SMARTTRADER v" + STR_VER;   // UPG-4g: caps + version
    string tClock = StringFormat("%02d:%02d:%02d", tdt.hour, tdt.min, tdt.sec);
    int    tPad   = 50 - StringLen(tTitle) - StringLen(tClock);
    AddRow(mr, mc, mn, tTitle + Spaces((tPad < 1 ? 1 : tPad)) + tClock, CLR_TITLE);
@@ -2822,9 +2842,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s], 108) : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s]) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
+   AddRow(mr, mc, mn, "A U T O   T R A D I N G", CLR_HEAD);
 
    //================ AUTOTRADING (header + history beside it) ================
    string modeTxt = (InpAutoMode==AUTO_BOTH ? "both" : (InpAutoMode==AUTO_M5_ONLY ? "M5" : "M15"));
@@ -2886,10 +2907,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s], 108) : "-"), CLR_DIM);
+      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s]) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0], 108) : "no events yet", CLR_DIM);
+   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0]) : "no events yet", CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 
@@ -2907,13 +2928,13 @@ void RenderAll()
    AddRow(dr, dc, dn, "DETAILS - analyst view", CLR_HEAD);
    for(int s=0; s<2; s++)
      {
-      AddRow(dr, dc, dn, "[" + g_tf[s].tfName + "] trend: " +
-             (g_tf[s].ready ? g_tf[s].trendLine : "warming up..."), CLR_NEUT);
+      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] trend: " +
+             (g_tf[s].ready ? g_tf[s].trendLine : "warming up...")), CLR_NEUT);
       if(!g_tf[s].ready) continue;
       AddRow(dr, dc, dn, "[" + g_tf[s].tfName + "] vwap " + DoubleToString(g_tf[s].vwap,_Digits) +
              "  speed " + DoubleToString(g_tf[s].speed/_Point,1) + " pts/bar", CLR_DIM);
-      AddRow(dr, dc, dn, "[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
-             " zones  -  " + g_tf[s].locLine, CLR_HEAD);
+      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
+             " zones  -  " + g_tf[s].locLine), CLR_HEAD);
       for(int z=0; z<g_tf[s].nZones; z++)
         {
          string role = (g_tf[s].zones[z].price > g_tf[s].r[1].close ? "RES" : "SUP");
@@ -2950,7 +2971,7 @@ void RenderAll()
            {
             int p = StringFind(dl, "\n", start);
             string part = (p<0 ? StringSubstr(dl,start) : StringSubstr(dl,start,p-start));
-            AddRow(dr, dc, dn, " " + part, CLR_ENTRY);
+            AddRow(dr, dc, dn, Fit(" " + part), CLR_ENTRY);
             if(p<0) break;
             start = p+1;
            }
@@ -2961,13 +2982,13 @@ void RenderAll()
      }
    AddRow(dr, dc, dn, "EVENTS", CLR_HEAD);
    for(int i=0; i<MathMin(g_eventN,6); i++)
-      AddRow(dr, dc, dn, " " + g_events[i], CLR_DIM);
+      AddRow(dr, dc, dn, Fit(" " + g_events[i]), CLR_DIM);
 
    // geometry: right of main panel, same top line
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
    int dW = 470;
    if(chartW > 100) dW = (int)MathMin(470.0, MathMax(300.0, chartW*0.55));
-   PaintPanel(OBJ_P+"D_", 8 + MAIN_W + 12, 8, dW, dr, dc, dn);
+   PaintPanel(OBJ_P+"D_", 8 + g_effWMain + 12, 8, dW, dr, dc, dn);
   }
 
 //====================================================================//
@@ -2980,7 +3001,7 @@ void RenderAll()
 void PaintOutOfRange()
   {
    string rows[4]; color cols[4]; int n = 0;
-   AddRow(rows, cols, n, "SmartTrader", CLR_HEAD);
+   AddRow(rows, cols, n, "SMARTTRADER v" + STR_VER, CLR_HEAD);   // UPG-4g: same caps + version as the main title
    AddRow(rows, cols, n, "OUT OF RANGE - chart TF is " +
           StringSubstr(EnumToString(_Period), 7), CLR_ATT);
    AddRow(rows, cols, n, "return to M5 or M15", CLR_ATT);
@@ -3023,7 +3044,7 @@ int OnInit()
    LoadStats();                              // UPG-3 scoreboard from the journals
 
    EventSetTimer(1);
-   Print("SmartTrader v2.30 started on ", _Symbol, " [", g_pr.typeName, "] chart ",
+   Print("SmartTrader v", STR_VER, " started on ", _Symbol, " [", g_pr.typeName, "] chart ",
          EnumToString(_Period), " - brain + hands (autotrading by input).");
    RenderAll();
    return(INIT_SUCCEEDED);
