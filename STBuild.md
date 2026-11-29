@@ -653,6 +653,38 @@ STRUCTURE (user's order):
 Engine: PaintPanel draws title strip + divider rects ("-----" marker rows);
 stale dividers cleaned. Width 420 -> 440 (user approved). Version 2.40.
 
+UPG-4b (live feedback, user screenshot BTCUSDm): 440px showed ~52 chars and
+long event/price rows clipped -> width 500 (about 60 chars at Consolas 10) +
+a Fit() text budget (58 chars + "...") as the safety net on the three
+dynamic rows (brain ev, trade ev, rolling event). Width contract: 440 -> 500.
+Version 2.41.
+
+UPG-4c (user: "declaration sl/tp showing only price usd missing; autotrading
+sl tp showing amount without $ and price missing" - CONFIRMED both): the two
+sections had half-swapped their data. As built:
+- DECLARATION per active TF: row 1 = E / lot / left N of M / bar time;
+  row 2 = SL price ($risk) + TP price ($reward) - money at the plan's lot
+- AUTOTRADING per TF: row 1 = dir lot @ fill price + PL + realtime exit-side
+  price; row 2 = SL price ($risk) + TP price ($reward) + virt tag; PEND row 1
+  = dir lot @ entry (waiting), row 2 = same SL/TP pairing; idle TF = one row
+- Two rows instead of cramming 8 numbers into one line (that needed ~640px);
+  width stays 500. Version 2.42.
+
+UPG-4d (user: "make width dynamic to fit all text perfectly" + approved
+ladder-status proposal):
+- DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
+  (Consolas 10) and sizes the panel to the widest row + padding, clamped
+  [500 .. 900]. No fixed budget guessing - the panel always fits its text.
+  Fit() remains only as a rare 108-char safety cap on the three dynamic
+  event rows. Details panel inherits the same engine.
+- LADDER STATUS on the position SL/TP row (user approved placement +
+  three stages): plan alive & < +1R -> "· await +1R"; armed, no steps ->
+  "· BE+ locked" (SL money already positive - the lock); trail steps taken
+  -> "· TRAILxN" (N increments per structure step, persisted). Needs a
+  trailSteps counter on the plan -> persistence layout v6 (loader still
+  accepts v2..v5). PEND/idle rows show no tag (nothing laddering yet).
+  Version 2.43.
+
 ## PHASE BUILD NOTE
 
 UPG-1 + UPG-2 + UPG-3 were built in ONE code round (one compile for the user),
