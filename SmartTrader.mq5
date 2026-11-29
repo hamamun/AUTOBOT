@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.41"
+#property version     "2.42"
 #property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -2787,9 +2787,13 @@ void RenderAll()
          string upd = (d.tpUpdates>0 ? IntegerToString(d.tpUpdates) + "x " : "");
          AddRow(mr, mc, mn,
                 "E " + DoubleToString(d.entry,_Digits) + " L" + DoubleToString(d.remLots,2) +
-                " SL" + DoubleToString(d.sl,_Digits) + " TP" + DoubleToString(d.tp1,_Digits) +
-                " " + upd + IntegerToString(MathMax(d.durBars - d.barsAge, 0)) + "/" +
-                IntegerToString(d.durBars) + " · " + barTxt, CLR_ENTRY);
+                " · left " + upd + IntegerToString(MathMax(d.durBars - d.barsAge, 0)) + "/" +
+                IntegerToString(d.durBars) + " · bar " + barTxt, CLR_ENTRY);
+         AddRow(mr, mc, mn,
+                "SL " + DoubleToString(d.sl,_Digits) + " (" +
+                MSM(MoneyFor(d.sl  - d.entry, d.lots)*d.dir) + ")  TP " +
+                DoubleToString(d.tp1,_Digits) + " (" +
+                MSM(MoneyFor(d.tp1 - d.entry, d.lots)*d.dir) + ")", CLR_ENTRY);
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
@@ -2821,27 +2825,35 @@ void RenderAll()
       if(havePos)
         {
          double vol = PositionGetDouble(POSITION_VOLUME);
+         double op  = PositionGetDouble(POSITION_PRICE_OPEN);
          double slp = PositionGetDouble(POSITION_SL);
          double tpp = PositionGetDouble(POSITION_TP);
          double pl  = PositionGetDouble(POSITION_PROFIT);
          double exitPx = (d.dir>0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
                                   : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
          double slShow = (slp > 0 ? slp : d.sl);
-         double msm = MoneyFor(slShow - d.entry, vol)*d.dir;
-         double mtp = MoneyFor(tpp - d.entry, vol)*d.dir;
+         double msm = MoneyFor(slShow - op, vol)*d.dir;
+         double mtp = MoneyFor(tpp - op, vol)*d.dir;
          AddRow(mr, mc, mn,
                 tf + " " + (d.dir>0 ? "BUY " : "SELL ") + DoubleToString(vol,2) +
-                " SL" + MSM(msm) + " TP" + MSM(mtp) + " PL" + MSM(pl) +
-                " @" + DoubleToString(exitPx,_Digits) + (slp <= 0 ? " virt" : ""),
+                " @ " + DoubleToString(op,_Digits) + " · PL " + MSM(pl) +
+                " @" + DoubleToString(exitPx,_Digits),
                 (pl >= 0 ? CLR_UP : CLR_DN));
+         AddRow(mr, mc, mn,
+                "SL " + DoubleToString(slShow,_Digits) + " (" + MSM(msm) + ")" +
+                (slp <= 0 ? " virt" : "") + "  TP " +
+                DoubleToString(tpp,_Digits) + " (" + MSM(mtp) + ")", CLR_NEUT);
         }
       else if(pend)
         {
          double msm = MoneyFor(d.sl  - d.entry, d.remLots)*d.dir;
          double mtp = MoneyFor(d.tp1 - d.entry, d.remLots)*d.dir;
          AddRow(mr, mc, mn, tf + " PEND " + (d.dir>0 ? "BUY " : "SELL ") +
-                DoubleToString(d.remLots,2) + " @" + DoubleToString(d.entry,_Digits) +
-                " SL" + MSM(msm) + " TP" + MSM(mtp), CLR_ATT);
+                DoubleToString(d.remLots,2) + " @ " + DoubleToString(d.entry,_Digits) +
+                " (waiting)", CLR_ATT);
+         AddRow(mr, mc, mn,
+                "SL " + DoubleToString(d.sl,_Digits) + " (" + MSM(msm) + ")  TP " +
+                DoubleToString(d.tp1,_Digits) + " (" + MSM(mtp) + ")", CLR_NEUT);
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);

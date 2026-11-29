@@ -659,6 +659,17 @@ a Fit() text budget (58 chars + "...") as the safety net on the three
 dynamic rows (brain ev, trade ev, rolling event). Width contract: 440 -> 500.
 Version 2.41.
 
+UPG-4c (user: "declaration sl/tp showing only price usd missing; autotrading
+sl tp showing amount without $ and price missing" - CONFIRMED both): the two
+sections had half-swapped their data. As built:
+- DECLARATION per active TF: row 1 = E / lot / left N of M / bar time;
+  row 2 = SL price ($risk) + TP price ($reward) - money at the plan's lot
+- AUTOTRADING per TF: row 1 = dir lot @ fill price + PL + realtime exit-side
+  price; row 2 = SL price ($risk) + TP price ($reward) + virt tag; PEND row 1
+  = dir lot @ entry (waiting), row 2 = same SL/TP pairing; idle TF = one row
+- Two rows instead of cramming 8 numbers into one line (that needed ~640px);
+  width stays 500. Version 2.42.
+
 ## PHASE BUILD NOTE
 
 UPG-1 + UPG-2 + UPG-3 were built in ONE code round (one compile for the user),
