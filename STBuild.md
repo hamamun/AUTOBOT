@@ -728,6 +728,45 @@ header / check all events line i think there is some truncate across panel"):
   Version 2.46.
 - CONSISTENCY CATCH: the F1 out-of-range notice (wrong chart TF) still said
   lowercase "SmartTrader" -> now "SMARTTRADER v2.46" from the same STR_VER.
+
+AUDIT-1 (final line-to-line audit before Step 5; user: "make a details line
+to line check of full smarttrader and confirm what we discussed and decided
+has been built accordingly ... any logic error or conflict"):
+- VERDICT: all decided behavior verified built as designed - inputs 9 exact
+  with exact defaults, magics 20261127/28, UPG-1/2/3 semantics, Option A
+  ladder math (bank from real volume, 5% lock, 0.3R trail gate, ratchet),
+  chase sizing, supersede chain, persistence v6, honest wall-clock,
+  one-captain, broker-refusal discipline, CSV column pairing. Findings
+  below - all fixed in 2.47:
+- FIX 1 (panel honesty): HandsPlace set the trade-stream "order placed"
+  row OUTSIDE the if(ok) (un-braced if) - on a broker refusal the panel
+  said "order placed" while nothing was placed. Braced into if(ok) at both
+  sites (market chase + resting).
+- FIX 2 (one-captain for virtual stops): override detection required
+  sentSL > 0, so with SLAtOrder=false a manual TP edit was silently written
+  back next candle. Guard removed (0-vs-0 never trips on its own; any
+  user-attached SL trips it). PLUS: on override of a virtual-stop position
+  the plan's current stop line is attached broker-side ONCE as the
+  catastrophe net before the bot stands aside (disclosed: the net is a
+  snapshot - the brain keeps ratcheting the virtual line, the broker line
+  stays frozen; the user may change or remove it, they are the captain).
+- FIX 3 (restart bank inference): HandsReconcile assumed "banked" from
+  beArmed alone - a partial close refused just before a shutdown was never
+  retried. Now inferred from the BROKER's truth: banked iff the position
+  volume matches the post-bank remainder (remLots) within half a volume
+  step; otherwise the bank retries on the first caretaker pass. Min-lot
+  (no split) plans infer banked correctly (remLots == lots).
+- FIX 4 (stale Mi1-era text): header banner said "Mi1 ... Forecast only,
+  NO orders", the description repeated it, a comment said "exactly 5
+  inputs", the header list "exactly 3 inputs", the deinit log said
+  "Mi1 stopped". All rewritten to brain+hands reality (inputs = 9:
+  3 forecast + 6 trading; logs use STR_VER). TRADES_FILE name kept
+  ("SmartTrader_Mi2_plans.bin") - renaming would orphan the live file.
+- ALSO DISCLOSED (no action): the panel may show a restored plan's saved
+  time-left for up to one candle before the honest clock fires (the brain
+  judges at candle close); DO_TP2 is an unused legacy label; a user-managed
+  position after plan-end stays broker-protected but panel-invisible.
+  Version 2.47.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
