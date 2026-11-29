@@ -1,9 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                                  SmartTrader.mq5 |
-//|         SmartTrader - Mi1 (the brain): perceive, map, predict,   |
-//|         select. Forecast-only build - NO orders are placed.      |
+//|         SmartTrader - the brain (Steps 1-4) + the hands (Mi2):  |
+//|         perceive, map, predict, select, place, protect, obey.   |
 //+------------------------------------------------------------------+
-//| Spec: STBuild.md (frozen Mi1 contract)                           |
+//| Spec: STBuild.md (frozen Mi1 contract + UPG-1..4g)               |
 //|  F1 M5/M15 charts only - else "out of range, return to M5/M15".  |
 //|  F2 One instance computes BOTH timeframes, each on own nature.   |
 //|  F3 Market state first: OPEN / CLOSED(opens XX:XX server) /      |
@@ -18,12 +18,12 @@
 //|  Step4 Branch execution: candle events at zones select branch,   |
 //|     re-validate, declare entry/SL/TP/lot/duration/management.    |
 //|  UI: main panel (status/trend/declaration/events) + details      |
-//|     panel right of main (ShowDetails). Exactly 3 inputs.         |
+//|     panel right of main (ShowDetails). Exactly 9 inputs.         |
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.46"
-#property description "SmartTrader Mi1 - the brain (Steps 1-4). Forecast only, no orders."
+#property version     "2.47"
+#property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
 #property description "proves a branch. Market state and symbol type checked first."
@@ -31,7 +31,7 @@
 #include <Trade\Trade.mqh>
 
 //====================================================================//
-//  INPUTS (Mi2: exactly 5)                                           //
+//  INPUTS (exactly 9: 3 forecast + 6 trading)                                           //
 //====================================================================//
 
 input double InpRiskPercent = 1.0;   // Risk % per trade (suggested lot sizing)
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.46"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.47"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -1837,12 +1837,14 @@ void HandsPlace(int s)
       uint rc = g_trade.ResultRetcode();
       ok = (rc == TRADE_RETCODE_DONE || rc == TRADE_RETCODE_PLACED || rc == TRADE_RETCODE_DONE_PARTIAL);
       if(ok)
+        {
          OnDeclared("[" + g_tf[s].tfName + "] order placed: MARKET " + (dir>0?"BUY ":"SELL ") +
                     DoubleToString(useLot,2) +
                     (atEntry ? " (price at plan entry - broker min distance)"
                              : " (chase in the 25% band)") +
                     (InpSLAtOrder ? " - SL/TP attached from birth" : " - TP attached, SL VIRTUAL (bot-managed)"));
          SetTradeEv(s, "order placed: MARKET " + (dir>0?"BUY ":"SELL ") + DoubleToString(useLot,2));
+        }
      }
    else
      {
@@ -1856,11 +1858,13 @@ void HandsPlace(int s)
       uint rc = g_trade.ResultRetcode();
       ok = (rc == TRADE_RETCODE_DONE || rc == TRADE_RETCODE_PLACED);
       if(ok)
+        {
          OnDeclared("[" + g_tf[s].tfName + "] order placed: " +
                     (dir>0 ? (px<=entry ? "BUY STOP " : "BUY LIMIT ") : (px>=entry ? "SELL STOP " : "SELL LIMIT ")) +
                     DoubleToString(useLot,2) + " @ " + DoubleToString(entry,_Digits) +
                     (InpSLAtOrder ? " - SL/TP attached (waiting)" : " - TP attached, SL VIRTUAL (waiting)"));
          SetTradeEv(s, "resting order placed @ " + DoubleToString(entry,_Digits) + " (waiting)");
+        }
      }
 
    if(ok)
@@ -2027,12 +2031,31 @@ void Caretake(int s)
    double tol    = 5*_Point;
 
    // one captain per ship: user touched the lines -> bot watches only
-   if(!g_hand[s].userOverride && g_hand[s].sentSL > 0 &&
+   // (covers virtual stops too: sentSL=0 there and the bot never writes a
+   // broker SL for them, so 0-vs-0 never trips on its own - but any line
+   // the user attaches or TP they edit trips it exactly the same)
+   if(!g_hand[s].userOverride &&
       (MathAbs(curSL - g_hand[s].sentSL) > tol || MathAbs(curTP - g_hand[s].sentTP) > tol))
      {
       g_hand[s].userOverride = true;
       OnDeclared("[" + g_tf[s].tfName + "] manual override - SL/TP changed by user, bot steps aside (watches only)");
       SetTradeEv(s, "manual override - bot watches only");
+      // virtual-stop plan: the catastrophe net must not die with the
+      // handover - attach the plan's current stop line broker-side ONCE,
+      // then watch only (the net is a snapshot; the user is the captain)
+      if(g_hand[s].virtSL && curSL <= 0 && g_tf[s].decl.sl > 0)
+        {
+         double netSL  = g_tf[s].decl.sl;
+         double netLvl = MathMax((double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL), 10) * _Point;
+         double netPx  = (g_tf[s].decl.dir > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                               : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
+         bool tooClose = (g_tf[s].decl.dir > 0 ? (netPx - netSL < netLvl)
+                                               : (netSL - netPx < netLvl));
+         if(!tooClose && g_trade.PositionModify(g_hand[s].posTicket, netSL, curTP))
+            AddEvent("[" + g_tf[s].tfName + "] override on a virtual-stop position - plan stop attached broker-side as the safety net");
+         else
+            AddEvent("[" + g_tf[s].tfName + "] override on a virtual-stop position - attach a stop manually, the bot stepped aside");
+        }
       SavePlans();
       return;
      }
@@ -2190,7 +2213,14 @@ void HandsReconcile()
          g_hand[s].sentTP      = PositionGetDouble(POSITION_TP);
          g_hand[s].sentLot     = PositionGetDouble(POSITION_VOLUME);
          g_hand[s].virtSL      = (g_hand[s].sentSL <= 0);
-         g_hand[s].partialDone = g_tf[s].decl.beArmed;
+         // the broker's volume is the truth: banked iff the position holds
+         // exactly the post-bank remainder (a partial refused just before a
+         // shutdown retries, instead of being silently assumed done)
+         double vpos = PositionGetDouble(POSITION_VOLUME);
+         double lstp = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+         double vtol = (lstp > 0 ? lstp*0.5 : 0.005);
+         g_hand[s].partialDone = (g_tf[s].decl.beArmed &&
+                                  MathAbs(vpos - g_tf[s].decl.remLots) <= vtol);
          AddEvent("[" + g_tf[s].tfName + "] restored: position re-linked to the saved plan - caretaking resumed");
         }
       else if(ot > 0)
@@ -3056,7 +3086,7 @@ void OnDeinit(const int reason)
    EventKillTimer();
    ObjectsDeleteAll(0, OBJ_P);
    ChartRedraw(0);
-   Print("SmartTrader Mi1 stopped (reason ", reason, ").");
+   Print("SmartTrader v", STR_VER, " stopped (reason ", reason, ").");
   }
 
 void OnTick()
