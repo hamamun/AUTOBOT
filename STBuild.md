@@ -713,8 +713,8 @@ header / check all events line i think there is some truncate across panel"):
   define is the single version source for the panel title AND the init log
   line (kills the stale-text class of bug; #property version stays literal).
 - SECTION HEADER: the autotrading divider now carries a proper letterspaced
-  header "A U T O   T R A D I N G   H I S T O R Y" (same style as SETTINGS /
-  TREND / DECLARATION); the AUTO status + scoreboard row below it unchanged.
+  header "A U T O   T R A D I N G" (same style as SETTINGS /
+  TREND / DECLARATION; user trimmed the H I S T O R Y tail); the AUTO status + scoreboard row below it unchanged.
 - TRUNCATION AUDIT (user: "check all events line"): Fit() rewritten from a
   108-CHAR cap to a PIXEL budget (MAIN_MAXW - 40): a line now truncates only
   at the panel's true capacity (~115 chars at 96 DPI) with a "..." tail -

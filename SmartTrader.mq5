@@ -2845,7 +2845,7 @@ void RenderAll()
       AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s]) : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, "A U T O   T R A D I N G   H I S T O R Y", CLR_HEAD);
+   AddRow(mr, mc, mn, "A U T O   T R A D I N G", CLR_HEAD);
 
    //================ AUTOTRADING (header + history beside it) ================
    string modeTxt = (InpAutoMode==AUTO_BOTH ? "both" : (InpAutoMode==AUTO_M5_ONLY ? "M5" : "M15"));
