@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.55"
+#property version     "2.56"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -73,7 +73,7 @@ input bool   InpShowDetails = false; // Show details panel (right of main panel)
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.55"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.56"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -1484,7 +1484,31 @@ public:
       if(a <= 0) return;
       double body1 = Body(1), body2 = Body(2);
 
-      int bestZone=-1; double bestScore=0; int bestEvent=0; // 1 rej 2 flip 3 decisive 4 false
+      // UPG-9a: impulse-vs-noise filter (ICE idea). A trigger candle must be
+      // a REAL move: solid body relative to its range AND above-average
+      // participation (volume >= 1.2x the 20-bar average). Noise candles at
+      // zones produce junk entries - the strongest zones cannot save a
+      // meaningless trigger. Fade triggers (rejection/trap) are wick-driven
+      // by nature, so their wick counts toward the impulse; follow triggers
+      // (break/flip) must show the body.
+      double volZ = (volAvg > 0 ? (double)v[1] / volAvg : 1.0);
+      double bodyFrac = Body(1) / MathMax(Rng(1), _Point);
+      double wickFrac = MathMax(UpW(1), LoW(1)) / MathMax(Rng(1), _Point);
+      bool volOK   = (volZ >= 1.2);
+      bool impOK   = (bodyFrac >= 0.45 || wickFrac >= 0.45);
+      if(!volOK || !impOK)
+        {
+         AddEvent("[" + tfName + "] selector passed: noise candle - no impulse" +
+                  (!volOK ? " (vol " + DoubleToString(volZ,1) + "x)" : ""));
+         JournalPass(slot, (tDir > 0 ? 1 : (tDir < 0 ? -1 : 0)),
+                     "selector passed: trigger candle is noise (body " +
+                     DoubleToString(bodyFrac,2) + ", wick " + DoubleToString(wickFrac,2) +
+                     ", vol " + DoubleToString(volZ,1) + "x)",
+                     "UPG-9a impulse filter - zones cannot save a meaningless trigger");
+         return;
+        }
+
+      int bestZone=-1; double bestScore=0; int bestEvent=0; // 1 rej 2 flip 3 decisive 4 false 5 inside-break
       int bestDir=0;
 
       for(int z=0; z<nZones; z++)
@@ -1515,6 +1539,18 @@ public:
          if(r[1].high >= zp && r[1].close < zp && UpW(1) >= 1.2*MathMax(body1,_Point) && UpW(1) >= 0.3*a)
            { if(zones[z].strength > bestScore){ bestScore=zones[z].strength; bestZone=z; bestEvent=1; bestDir=-1; } continue; }
 
+         // --- UPG-9b: inside-bar compression break - the coil at the level.
+         //     The previous candle sat entirely INSIDE its mother (resting
+         //     on/near the zone), and the trigger candle breaks the mother's
+         //     extreme with a close beyond it: compression resolved in a
+         //     direction, AT the level.
+         if(r[2].high > r[3].high && r[2].low < r[3].low && r[1].high > r[2].high &&
+            r[1].low < r[2].low && r[1].close > r[2].high)
+           { if(zones[z].strength > bestScore){ bestScore=zones[z].strength; bestZone=z; bestEvent=5; bestDir=1; } continue; }
+         if(r[2].high > r[3].high && r[2].low < r[3].low && r[1].high > r[2].high &&
+            r[1].low < r[2].low && r[1].close < r[2].low)
+           { if(zones[z].strength > bestScore){ bestScore=zones[z].strength; bestZone=z; bestEvent=5; bestDir=-1; } continue; }
+
          // --- dominance flip: body engulfs previous opposite body at the zone
          if(body1 > body2 && body1 >= 0.4*a &&
             ((r[1].close > r[1].open && r[2].close < r[2].open &&
@@ -1534,8 +1570,8 @@ public:
       // (follow) triggers need a REAL trend in AGREEMENT (chop <= 38.2 +
       // same direction). A blocked selector returns quietly - an alive plan
       // is NOT superseded by an idea the regime itself disbelieves.
-      bool follow = (bestEvent == 3 || bestEvent == 2); // break / flip claim the move
-      bool fade   = (bestEvent == 1 || bestEvent == 4); // rejection / trap fade back
+      bool follow = (bestEvent == 3 || bestEvent == 2 || bestEvent == 5); // break / flip / coil-break claim the move
+      bool fade   = (bestEvent == 1 || bestEvent == 4);                  // rejection / trap fade back
       if(follow && (tDir == 0 || tRegime != TRG_TREND || bestDir != tDir))
         {
          string why = (tDir == 0 || tRegime != TRG_TREND ?
@@ -1718,7 +1754,8 @@ public:
       decl.bornRange = rangeBorn;
 
       string evTxt = (bestEvent==1 ? "rejection" : (bestEvent==2 ? "dominance flip" :
-                     (bestEvent==3 ? "decisive break" : "false break (trap)")));
+                     (bestEvent==3 ? "decisive break" : (bestEvent==4 ? "false break (trap)" :
+                     "inside-bar compression break"))));
       OnDeclared("DECLARED " + (d>0?"BUY":"SELL") + " [" + tfName + "] " + bname +
                  " - " + evTxt + " at zone " + DoubleToString(z.price, _Digits) +
                  " [" + z.tagStr + " s" + DoubleToString(z.strength,0) + "]" +
@@ -1931,6 +1968,15 @@ double MoneyFor(double dist, double lot)   // signed price distance -> account m
    return(dist / ts * tv * lot);
   }
 
+// UPG-9c: slippage in POINTS - what we asked vs what we got (market fills)
+double SlipPts(int dir, double asked)
+  {
+   double got = (dir > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                         : SymbolInfoDouble(_Symbol, SYMBOL_BID));
+   double d = (dir > 0 ? got - asked : asked - got);
+   return(d / _Point);
+  }
+
 //--------------------------------------------------------------------
 // Part 1: place the plan's order (entry following, protected from birth)
 //--------------------------------------------------------------------
@@ -1994,6 +2040,11 @@ void HandsPlace(int s)
                              : " (price crossed the entry - filled at market to keep the trade)") +
                     (InpSLAtOrder ? " - SL/TP attached from birth" : " - TP attached, SL VIRTUAL (bot-managed)"));
          SetTradeEv(s, "order placed: MARKET " + (dir>0?"BUY ":"SELL ") + DoubleToString(useLot,2));
+         Journal(s, "SLIPPAGE", dir, entry, sl, tp, useLot, "filled", 0, 0,
+                 "asked " + DoubleToString(px,_Digits) + " got " +
+                 DoubleToString(g_trade.ResultPrice() > 0 ? g_trade.ResultPrice() : px, _Digits) +
+                 " (" + DoubleToString(SlipPts(dir, px), 0) + " pts)",
+                 "UPG-9c: the true cost of chasing, measured not guessed");
         }
      }
    else
