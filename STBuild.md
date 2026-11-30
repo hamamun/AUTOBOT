@@ -962,6 +962,13 @@ details) -> AUTOTRADING (master, scope) -> SIDEWAYS PLAYBOOK (trade,
 (SL-at-order, trail stop) -> TRADING TIMER (window, PC time). Pure
 cosmetic reorder: .set presets are stored by name, values unchanged.
 Version 2.53.
+
+DIALOG REORDER v2 (user's own layout): FORECAST & RISK moved to the BOTTOM;
+ORDER PROTECTION group dissolved - SL-at-order + TRAIL STOP now sit inside
+AUTOTRADING (4 groups total). DEFAULT CHANGES (user-directed): popup alert
+true -> FALSE (popups off by default), TIMER false -> TRUE (window active
+out of the box), timer window "09:30-12:00" -> "17:00-09:15" (the
+overnight quiet window the user actually runs). Version 2.54.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.

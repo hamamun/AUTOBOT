@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.53"
+#property version     "2.54"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -34,15 +34,9 @@
 //  INPUTS (exactly 12: 3 forecast + 9 trading - UPG-7/8 added 3)                                           //
 //====================================================================//
 
-// grouped for the input dialog (UPG-7/8 housekeeping): forecast first,
-// then the trading pipeline in run order - master switch, playbook,
-// protection, time window. Presets (.set) are stored by NAME, so this
+// grouped for the input dialog (UPG-7/8 housekeeping, user-tuned order):
+// trading first, forecast last. Presets (.set) are stored by NAME, so any
 // reorder is safe.
-input group "=== FORECAST & RISK ==="
-input double InpRiskPercent = 1.0;   // Risk % per trade (suggested lot sizing)
-input bool   InpAlertPopup  = true;  // Popup alert on declaration
-input bool   InpShowDetails = false; // Show details panel (right of main panel)
-
 input group "=== AUTOTRADING ==="
 enum EAutoMode { AUTO_BOTH = 0,      // both timeframes trade
                  AUTO_M5_ONLY = 1,   // only M5 trades
@@ -50,6 +44,8 @@ enum EAutoMode { AUTO_BOTH = 0,      // both timeframes trade
                };
 input bool      InpAutoTrade = false;      // AUTOTRADING master switch (forecasts always run)
 input EAutoMode InpAutoMode  = AUTO_BOTH;  // AUTOTRADING scope
+input bool      InpSLAtOrder = true;       // SL attached at order (false = bot-managed virtual stop)
+input bool      InpTrailStop = false;      // TRAIL STOP: walk stop under rest steps after +1R
 
 input group "=== SIDEWAYS PLAYBOOK ==="
 enum EProtMode { PROT_NONE = 0,      // none - no early protection
@@ -61,13 +57,14 @@ input bool      InpSideTrade = true;       // SIDEWAYS TRADING: autotrade range 
 input bool      InpSide3Bar  = true;       // SIDEWAYS 3-BAR: range declarations compress to 3 bars
 input EProtMode InpEarlyProt = PROT_BOTH;  // EARLY PROTECTION scope (UPG-7 lock + human close)
 
-input group "=== ORDER PROTECTION ==="
-input bool      InpSLAtOrder = true;       // SL attached at order (false = bot-managed virtual stop)
-input bool      InpTrailStop = false;      // TRAIL STOP: walk stop under rest steps after +1R
-
 input group "=== TRADING TIMER (PC time) ==="
-input bool      InpTimer     = false;      // TIMER: pause placements during the window
-input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:MM
+input bool      InpTimer     = true;       // TIMER: pause placements during the window
+input string    InpTimerWin  = "17:00-09:15"; // Timer window, PC time HH:MM-HH:MM
+
+input group "=== FORECAST & RISK ==="
+input double InpRiskPercent = 1.0;   // Risk % per trade (suggested lot sizing)
+input bool   InpAlertPopup  = false; // Popup alert on declaration
+input bool   InpShowDetails = false; // Show details panel (right of main panel)
 
 //====================================================================//
 //  CONSTANTS                                                         //
@@ -76,7 +73,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.53"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.54"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
