@@ -116,6 +116,36 @@ Journals record: identity once per day (config fingerprint), clock-state
 transitions (OPEN↔CLOSED with timestamps) — so the exam can later ask
 "did AUTOBOT ever act while closed?" and get a data answer.
 
+### 1.4 CLOCK DISCIPLINE (the user's warning, made law)
+
+The user is right: clocks were the most-patched area of the old build. The
+v2 clock failure record, kept here as the list of sins never to repeat:
+
+- **The awake clock:** plan age counted only candles seen while the terminal
+  was awake — a restart granted a dead plan a full fresh runway. Fixed late
+  (honest wall-clock re-derivation), patched after the fact.
+- **The borrowed clock:** both timeframes displayed the CHART's bar countdown
+  (M15 row reading the M5 chart's bar). A display sharing one variable that
+  should have been per-owner. Caught by the user's own screenshot.
+- **The stale text clock:** the version string drifted (log said v2.30 for
+  months). One fact, many owners = drift.
+
+THE LAW (every AUTOBOT clock must satisfy all five):
+
+1. **One written definition before code** — what the clock measures, in which
+   timezone, and exactly when it ticks — recorded in abb.md, not in the
+   coder's head.
+2. **One owner** — each clock is computed in exactly ONE function in ONE
+   module; everything else reads it. No display re-derives a clock.
+3. **Timezone named in the name** — every time variable/event carries its
+   origin suffix (`sv` = server, `pc` = PC, `srv-open` etc.). "Time" is
+   banned as a bare name.
+4. **Clocks are journaled** — transitions (open/closed, plan age jumps) are
+   recorded, so the exam can audit every clock's claims against reality.
+5. **The exam tests clocks first** — before any strategy grading, the harness
+   verifies clock semantics: after a simulated restart, ages stay honest;
+   state flips match the timetable; no plan acts while CLOSED.
+
 ---
 
 ## STATUS LEDGER
@@ -125,7 +155,55 @@ transitions (OPEN↔CLOSED with timestamps) — so the exam can later ask
 | Ch.1 Market identity + clock | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
 | Engine reuse decision (hands/journals/protection) | PROPOSED — user has not ruled |
-| Chapters 2+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
+| Ch.2 ARCHITECTURE (module layout) | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
+| Chapters 3+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
+
+---
+
+## Chapter 2 — ARCHITECTURE: one brain, many files (the module decision)
+
+**The user's question:** one big file (v2 was a single 3,100-line .mq5) or
+separate .mqh files per core item? **The expert call: separate modules.**
+
+**Why modular (the honest reasons):**
+- v2's single file grew by accretion across 21 PRs — the compile-placement
+  bug (a block landing outside its function) is exactly what file boundaries
+  prevent: a module must expose clean functions, it cannot silently reach
+  into everything.
+- The user WANTS to learn the system: "the protection module" is learnable;
+  "line 1,914 of a 3,100-line file" is not.
+- Commits and reviews become local: a clock fix touches Clock.mqh only.
+- The F7 compiler reports errors per file — smaller files localize errors.
+
+**The module map (each file = one core item, one owner):**
+
+```
+AUTOBOT.mq5              orchestrator: event handlers + wiring ONLY (~200 lines)
+Modules/
+  Identity.mqh           Ch1  - what the instrument is (classification + profile)
+  MarketClock.mqh        Ch1  - the timetable, OPEN/CLOSED/OPENS-IN (CLOCK LAW 1-5)
+  Journal.mqh            evidence - CSV engine (v2-proven, carried)
+  Panel.mqh              display - the readable face (v2 layout, evolved)
+  Perception.mqh         reading - zones/map structure, REACTIVE (no promises)
+  Hands.mqh              execution - placement, chase, reconciliation (v2-proven)
+  Protection.mqh         safety - locks, ladder, human close (v2-proven, scoped)
+  Exam.mqh               the judge - evidence grading, clock tests, hit rates
+```
+
+**The wiring rules (so modules stay clean):**
+1. Each module owns its globals/structs INSIDE its file; nothing else reaches
+   into module internals — communication only through exposed functions
+   (`Clock_GetState()`, `Journal_Log(...)`, `Protection_Scope()`...).
+2. The orchestrator (AUTOBOT.mq5) contains no logic — only the event loop
+   calling module entry points in the defined order.
+3. Include order is fixed and declared here; every module compiles standalone
+   (a module that needs another declares it — no hidden chains).
+4. The Journal module is callable from all; the Exam module may read all
+   journals but may not modify behavior — it GRADES, it does not drive.
+5. Clock law applies module-wide: only MarketClock.mqh may compute time
+   semantics (Ch1.4 — one owner).
+
+**Status: KNOWLEDGE COMPLETE — buildable when the user marks Ch.1 + Ch.2 APPROVED.**
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*
