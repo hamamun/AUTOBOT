@@ -953,6 +953,15 @@ default = BOTH "let me see how it works"):
    the market as it is now).
 - Inputs 9 -> 12; SETTINGS panel gains a second row: "SIDE x - 3BAR x -
   PROT x". Version 2.52.
+
+INPUT HOUSEKEEPING (user: "organize our inputs into proper group and in
+logical order"): the 12 inputs now carry native `input group` sections in
+the terminal dialog, in pipeline order: FORECAST & RISK (risk %, popup,
+details) -> AUTOTRADING (master, scope) -> SIDEWAYS PLAYBOOK (trade,
+3-bar, early protection - the user's trio together) -> ORDER PROTECTION
+(SL-at-order, trail stop) -> TRADING TIMER (window, PC time). Pure
+cosmetic reorder: .set presets are stored by name, values unchanged.
+Version 2.53.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
