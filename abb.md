@@ -111,10 +111,43 @@ CLOCK     : {state: OPEN|CLOSED|UNKNOWN, nextOpenServerTime, opensInSec, note}
 TIMETABLE : Mon..Sun -> list of server-time windows (cached at init)
 ```
 
-Panel shows: identity line + clock line (exactly the v2 proven layout).
 Journals record: identity once per day (config fingerprint), clock-state
 transitions (OPEN↔CLOSED with timestamps) — so the exam can later ask
 "did AUTOBOT ever act while closed?" and get a data answer.
+
+### 1.5 PANEL CONTRACT for Chapter 1 (user-specified, verbatim intent)
+
+**Working timeframes — the F1 guard, AUTOBOT edition:**
+AUTOBOT operates on **M5 / M15 / M30 only**. Attached to anything else, the
+panel shows exactly: "OUT OF RANGE — return to M5 / M15 / M30" (the EA stays
+attached and self-restores when the chart returns — v2-proven pattern).
+NOTE for later chapters: M30 is a THIRD working timeframe; Ch1 itself is
+TF-independent, but the perception chapter must design for 3 TFs (v2 had 2).
+
+**The OPEN-state panel (Chapter-1 scope):**
+```
+Row 0 (HEADER): XAUUSDm — metals · tradeable · min 0.01 lot · spread 640 pts
+Row 1 (LIVE):   XAUUSDm · metals · OPEN · spread 640 pts · sv 14:07:29
+```
+- The identity line is the FIRST HEADER (user's explicit layout).
+- Row 1 is realtime: open/closed state, live spread, LIVE SERVER CLOCK of
+  the symbol (sv-owned by MarketClock — Clock Law: one owner).
+- FLAGGED micro-decision (agent recommendation, user to confirm): spread is
+  a LIVE value → it lives in Row 1, not frozen inside the header text
+  (headers should not carry realtime numbers). The user's example showed
+  spread in both — if you want it in the header too, say so.
+
+**The CLOSED-state panel (minimal, user-specified):**
+```
+Row 0 (HEADER): AUTOBOT
+Row 1:          market is closed · will open on <date sv time> (≈ PC hh:mm)
+```
+The whole panel collapses to these two lines while closed — no forecast
+rows, no noise. (v2 pattern, carried: broker SL/TP keep guarding positions
+even while the panel sleeps.)
+
+**What Ch1 does NOT yet show:** trend, declarations, trading rows — those
+belong to their own future chapters. The Ch1 panel is identity + clock only.
 
 ### 1.4 CLOCK DISCIPLINE (the user's warning, made law)
 
@@ -155,6 +188,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch.1 Market identity + clock | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
 | Engine reuse decision (hands/journals/protection) | PROPOSED — user has not ruled |
+| Ch.1.5 Panel contract (user-specified: identity header, live row, closed-minimal, M5/M15/M30 guard) | SPEC'D — 2 micro-flags await user confirmation |
 | Ch.2 ARCHITECTURE (module layout) | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
 | Chapters 3+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
 
