@@ -954,6 +954,28 @@ default = BOTH "let me see how it works"):
 - Inputs 9 -> 12; SETTINGS panel gains a second row: "SIDE x - 3BAR x -
   PROT x". Version 2.52.
 
+COMPILE FIX 2.54.1 (PR #19 merged 0aa48d9): the sideways-off event block
+had landed outside DetectAndDeclare (class scope, bare if illegal) - moved
+inside after the SIGNAL row. User's compile caught placement, which brace
+balance cannot see.
+
+UPG-8 REFINEMENT (user, after live screenshot showed a "the range cannot
+pay in 3 bars" pass at 08:00: "for 3 bar allow trade riskfactor will not
+check - it will only check the main tp bot proposed, and the 3 bar tp will
+be in positive value from entry price"): the reward floor is NO LONGER
+re-applied to the compressed 3-bar target. Rationale (user's): the floor
+was already vetted on the MAIN target by the normal pipeline; the 3-bar
+exit is just a tighter plan and the user ACCEPTS short risky trades. The
+only remaining test on the compressed exit: positive from entry in the
+trade's direction (defensive check - by construction it always is). The
+"range cannot pay in 3 bars" PASS is gone; range fades now trade with
+near-TPs. HONEST TRADE-OFFS RECORDED: winners shrink (may be a fraction
+of R) while the SL stays 1R - the scalping profile, relying on the fade
+hit-rate; ultra-close TPs can be spread-eaten (BTC spread 640pts) - Step
+5 grades whether a minimum TP-over-cost line is needed later. minR KEPT
+in the normal-pipeline TP candidate selection (main target vetting
+untouched). Version 2.55 (title catches up the .1 as well).
+
 INPUT HOUSEKEEPING (user: "organize our inputs into proper group and in
 logical order"): the 12 inputs now carry native `input group` sections in
 the terminal dialog, in pipeline order: FORECAST & RISK (risk %, popup,

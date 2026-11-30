@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.54"
+#property version     "2.55"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -73,7 +73,7 @@ input bool   InpShowDetails = false; // Show details panel (right of main panel)
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.54"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.55"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -1656,12 +1656,16 @@ public:
       // duration (the only clock - retires at time-left 0)
       int dur = EstBars(MathAbs(tp - entry));
 
-      // UPG-8 (user design): the 3-BAR SIDEWAYS DECLARATION. Calculate the
-      // normal way first (done above), then compress to a 3-bar budget: the
-      // target pulls in to what 3 bars can honestly traverse at the range's
-      // discounted pace (never beyond the normal target), the clock caps at
-      // 3 bars, and the SL stays untouched (zone structure). If even the
-      // 3-bar view cannot pay the reward floor, PASS - the honest answer.
+      // UPG-8 (user design, refined by user 2026.11.30): the 3-BAR SIDEWAYS
+      // DECLARATION. Calculate the normal way first (done above - the reward
+      // floor was ALREADY vetted on the MAIN target by the normal pipeline),
+      // then compress to a 3-bar budget: the target pulls in to what 3 bars
+      // can honestly traverse at the range's discounted pace (never beyond
+      // the normal target), the clock caps at 3 bars, and the SL stays
+      // untouched (zone structure). The reward floor is NOT re-applied to
+      // the compressed exit - the user accepts 3-bar trades as short and
+      // risky by nature; the compressed TP needs only ONE thing: to be
+      // positive from the entry, in the trade's direction.
       bool rangeBorn  = (tDir == 0 || tRegime != TRG_TREND);
       bool compressed = false;
       if(InpSide3Bar && rangeBorn)
@@ -1670,11 +1674,12 @@ public:
          double t3   = entry + d*3.0*pace;
          bool nearer = (d > 0 ? t3 < tp : t3 > tp);
          if(nearer) { tp = t3; compressed = true; }
-         if(MathAbs(tp - entry) < minR*slDist)
+         bool positive = (d > 0 ? tp > entry : tp < entry);
+         if(!positive)
            {
-            AddEvent("[" + tfName + "] selector passed: the range cannot pay in 3 bars");
-            JournalPass(slot, d, "selector passed: range cannot pay in 3 bars",
-                        "3-bar compression left the reward under the floor (no plan born)");
+            AddEvent("[" + tfName + "] selector passed: the 3-bar trip is not positive");
+            JournalPass(slot, d, "selector passed: 3-bar tp not positive from entry",
+                        "3-bar compression produced no profit direction (no plan born)");
             return;
            }
          dur = MathMin(dur, 3);
