@@ -882,6 +882,93 @@ properly"):
   (main) / 60 -> 84 (details) for the continuation rows. No more "..."
   anywhere on the panel - full text, always.
 - Version 2.51.
+
+UPG-7 (user watched a BTC M15 fade climb to +$1.77 (=0.45R) and rot back to a
+lucky +$0.25 exit - "trailstop did not active"; concept, user's words: the
+human and the bot watch the same candle strength, the difference is "the bot
+acts after it is active while the human trader remains active all the time";
+user approved 2026.11.30). MARKED FOR IMPLEMENTATION - user asked to first
+understand the sideways-declaration lackings (see UPG-8 proposal below);
+code comes after that answer is delivered and digested:
+- SCOPE: non-trending regimes (TRG_BOX / TRG_TRANS) only. Trend trades keep
+  today's exact ladder (lock at +1R, trail after) - early nets strangle
+  trends' deep pullbacks.
+- EARLY SHELF LOCK: in those regimes the Option-A ladder may arm at
+  ONE-THIRD of the risk (bestFav >= 0.33R; threshold chosen from the
+  watched evidence - the 0.45R peak sat between the naive 0.5R idea and
+  +1R): stop steps under the newest minor shelf, but ONLY to a level that
+  locks >= +0.2R (never a scratch). Bank-half stays a +1R event. New panel
+  ladder stage "· shelf +0.2R" before "BE+ locked".
+- THE HUMAN CLOSE (pattern exit; ALL four must hold at one candle close):
+  (1) plan HAD real profit (bestFav >= 0.4R); (2) profit GONE (favorable
+  now <= 0.1R); (3) reversal confirmed itself - closed candle against the
+  plan AND opened beyond the previous candle's close; (4) weak context -
+  non-trending regime OR weak birth (zone strength < 55).
+  -> DO_CLOSED "human close - the story died"; position obeys via the LAW.
+  Not gated by InpTrailStop (it is judging, not trailing). Coexists with
+  UPG-1: whichever fires first ends the plan; the other stands down.
+- USER'S JOURNAL OBSERVATION (recorded for Step 5): ~10 sideways closes
+  watched live, all losses, each declared 11-12 bars and a large target,
+  each dead within 2-3 bars of life. To be graded against the CSVs - this
+  is the evidence that the DECLARATION itself (not just management) is
+  trend-shaped in ranges (see UPG-8 PROPOSAL, not yet approved).
+  -> SUPERSEDED by the approved final design below (same day).
+
+UPG-8 PROPOSAL (NOT yet approved - the range-native declaration; presented
+to the user with the lackings analysis): in non-trending regimes declare
+to the NEAREST HALFWAY shelf (mid-range / nearest opposing minor level),
+not the far edge: target ~0.5-0.8R, clock = that half-traverse at the
+market's own pace (~4-7 bars typical), far-edge goals stay a TREND-only
+shape. Step 5 grades whether fades ever pay full bridges before this is
+adopted.
+
+UPG-7/8 FINAL - APPROVED (user's own three-input design, 2026.11.30;
+"how is that" round refined, then the user corrected two semantics:
+input 1 is an AUTOTRADE gate (declarations always continue), and PROT
+default = BOTH "let me see how it works"):
+1. InpSideTrade SIDEWAYS TRADING (default TRUE): when OFF, range-born plans
+   still DECLARE (entry/TP/SL/bars exactly as normal) but are never traded -
+   event at declaration: "[TF] sideways trade off - No trading (forecast
+   only)"; the hands silently skip placement (gate beside TradeAllowed).
+   Scope frozen at plan birth (bornRange flag, persistence layout v7 -
+   loader accepts v2..v7); already-live positions unaffected (master gates
+   NEW placements only, the UPG-2 pattern).
+2. InpSide3Bar SIDEWAYS 3-BAR (default TRUE, user's core idea): range-born
+   declarations run the NORMAL pipeline first, then compress: target pulled
+   to the 3-bar traverse (3 x pace x 0.6 range discount), never beyond the
+   normal target; clock capped at 3 bars; SL untouched (zone structure);
+   if even the 3-bar view cannot pay minR -> PASS, journaled "the range
+   cannot pay in 3 bars" (weakest fades die here). OFF = the UPG-6
+   discounted clock unchanged (A/B testable for Step 5). SIGNAL why rows
+   carry " | 3bar-decl" so the exam can split the two declaration shapes.
+3. InpEarlyProt dropdown (default BOTH - user wants to observe): scope of
+   the UPG-7 package - EARLY SHELF LOCK (arm at 0.33R, stop under the
+   newest minor base, always >= +0.2R locked, ratchet, panel stage
+   "shelf +0.xR") + THE HUMAN CLOSE (had >= 0.4R -> gave back to <= 0.1R
+   -> candle closed against the plan AND opened past the previous close ->
+   weak context (non-trending or TC_WEAK) -> DO_CLOSED "human close - the
+   story died"; not gated by TRAIL - it is judging, not trailing;
+   coexists with UPG-1, whichever fires first). NONE / BOTH / ONLY
+   SIDEWAYS / ONLY TREND; scope read at evaluation time (the human judges
+   the market as it is now).
+- Inputs 9 -> 12; SETTINGS panel gains a second row: "SIDE x - 3BAR x -
+  PROT x". Version 2.52.
+
+INPUT HOUSEKEEPING (user: "organize our inputs into proper group and in
+logical order"): the 12 inputs now carry native `input group` sections in
+the terminal dialog, in pipeline order: FORECAST & RISK (risk %, popup,
+details) -> AUTOTRADING (master, scope) -> SIDEWAYS PLAYBOOK (trade,
+3-bar, early protection - the user's trio together) -> ORDER PROTECTION
+(SL-at-order, trail stop) -> TRADING TIMER (window, PC time). Pure
+cosmetic reorder: .set presets are stored by name, values unchanged.
+Version 2.53.
+
+DIALOG REORDER v2 (user's own layout): FORECAST & RISK moved to the BOTTOM;
+ORDER PROTECTION group dissolved - SL-at-order + TRAIL STOP now sit inside
+AUTOTRADING (4 groups total). DEFAULT CHANGES (user-directed): popup alert
+true -> FALSE (popups off by default), TIMER false -> TRUE (window active
+out of the box), timer window "09:30-12:00" -> "17:00-09:15" (the
+overnight quiet window the user actually runs). Version 2.54.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
