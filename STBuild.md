@@ -912,6 +912,7 @@ code comes after that answer is delivered and digested:
   each dead within 2-3 bars of life. To be graded against the CSVs - this
   is the evidence that the DECLARATION itself (not just management) is
   trend-shaped in ranges (see UPG-8 PROPOSAL, not yet approved).
+  -> SUPERSEDED by the approved final design below (same day).
 
 UPG-8 PROPOSAL (NOT yet approved - the range-native declaration; presented
 to the user with the lackings analysis): in non-trending regimes declare
@@ -920,6 +921,38 @@ not the far edge: target ~0.5-0.8R, clock = that half-traverse at the
 market's own pace (~4-7 bars typical), far-edge goals stay a TREND-only
 shape. Step 5 grades whether fades ever pay full bridges before this is
 adopted.
+
+UPG-7/8 FINAL - APPROVED (user's own three-input design, 2026.11.30;
+"how is that" round refined, then the user corrected two semantics:
+input 1 is an AUTOTRADE gate (declarations always continue), and PROT
+default = BOTH "let me see how it works"):
+1. InpSideTrade SIDEWAYS TRADING (default TRUE): when OFF, range-born plans
+   still DECLARE (entry/TP/SL/bars exactly as normal) but are never traded -
+   event at declaration: "[TF] sideways trade off - No trading (forecast
+   only)"; the hands silently skip placement (gate beside TradeAllowed).
+   Scope frozen at plan birth (bornRange flag, persistence layout v7 -
+   loader accepts v2..v7); already-live positions unaffected (master gates
+   NEW placements only, the UPG-2 pattern).
+2. InpSide3Bar SIDEWAYS 3-BAR (default TRUE, user's core idea): range-born
+   declarations run the NORMAL pipeline first, then compress: target pulled
+   to the 3-bar traverse (3 x pace x 0.6 range discount), never beyond the
+   normal target; clock capped at 3 bars; SL untouched (zone structure);
+   if even the 3-bar view cannot pay minR -> PASS, journaled "the range
+   cannot pay in 3 bars" (weakest fades die here). OFF = the UPG-6
+   discounted clock unchanged (A/B testable for Step 5). SIGNAL why rows
+   carry " | 3bar-decl" so the exam can split the two declaration shapes.
+3. InpEarlyProt dropdown (default BOTH - user wants to observe): scope of
+   the UPG-7 package - EARLY SHELF LOCK (arm at 0.33R, stop under the
+   newest minor base, always >= +0.2R locked, ratchet, panel stage
+   "shelf +0.xR") + THE HUMAN CLOSE (had >= 0.4R -> gave back to <= 0.1R
+   -> candle closed against the plan AND opened past the previous close ->
+   weak context (non-trending or TC_WEAK) -> DO_CLOSED "human close - the
+   story died"; not gated by TRAIL - it is judging, not trailing;
+   coexists with UPG-1, whichever fires first). NONE / BOTH / ONLY
+   SIDEWAYS / ONLY TREND; scope read at evaluation time (the human judges
+   the market as it is now).
+- Inputs 9 -> 12; SETTINGS panel gains a second row: "SIDE x - 3BAR x -
+  PROT x". Version 2.52.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
