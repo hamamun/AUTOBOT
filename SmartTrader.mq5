@@ -1726,9 +1726,11 @@ public:
               evTxt + " at zone " + DoubleToString(z.price, _Digits) + " [" + z.tagStr +
               " s" + DoubleToString(z.strength, 0) + "]",
               bname + " | " + trendLine + (compressed ? " | 3bar-decl" : ""));
-     }
+
+      // UPG-8: the autotrade gate is announced at the declaration itself
       if(rangeBorn && !InpSideTrade)
          AddEvent("[" + tfName + "] sideways trade off - No trading (forecast only)");
+     }
 
    double SuggestLot(double slDist)   { return(SuggestLotG(slDist)); }
 
