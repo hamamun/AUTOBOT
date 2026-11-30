@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.51"
+#property version     "2.52"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -31,7 +31,7 @@
 #include <Trade\Trade.mqh>
 
 //====================================================================//
-//  INPUTS (exactly 9: 3 forecast + 6 trading)                                           //
+//  INPUTS (exactly 12: 3 forecast + 9 trading - UPG-7/8 added 3)                                           //
 //====================================================================//
 
 input double InpRiskPercent = 1.0;   // Risk % per trade (suggested lot sizing)
@@ -49,6 +49,15 @@ input bool      InpSLAtOrder = true;       // SL attached at order (false = bot-
 input bool      InpTimer     = false;      // TIMER: pause placements during the window
 input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:MM
 
+enum EProtMode { PROT_NONE = 0,      // none - no early protection
+                 PROT_BOTH = 1,      // both - sideways and trend
+                 PROT_SIDEWAYS = 2,  // only sideways
+                 PROT_TREND = 3      // only trend
+               };
+input bool      InpSideTrade = true;       // SIDEWAYS TRADING: autotrade range plans (forecasts always continue)
+input bool      InpSide3Bar  = true;       // SIDEWAYS 3-BAR: range declarations compress to 3 bars
+input EProtMode InpEarlyProt = PROT_BOTH;  // EARLY PROTECTION scope (UPG-7 lock + human close)
+
 //====================================================================//
 //  CONSTANTS                                                         //
 //====================================================================//
@@ -56,7 +65,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.51"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.52"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -394,6 +403,7 @@ struct SDecl
    double            risk0;         // ORIGINAL risk distance (entry->SL at birth) - trail/lock/R math
    int               redRun;        // UPG-1: consecutive red (weakening) candles
    int               trailSteps;    // UPG-4d: ladder steps taken (panel TRAILxN status)
+   bool              bornRange;     // UPG-8: born in a non-trending regime (sideways autotrade gate)
   };
 
 //====================================================================//
@@ -484,6 +494,7 @@ public:
       decl.lots=0; decl.remLots=0; decl.bestFav=0; decl.tpUpdates=0;
       decl.durBars=0; decl.risk0=0; decl.redRun=0; decl.trailSteps=0;
       decl.outcome=DO_ACTIVE; decl.barsAge=0; decl.beArmed=false; decl.beLevel=0;
+      decl.bornRange=false;
      }
 
    double Body(int i)      { return(MathAbs(r[i].close - r[i].open)); }
@@ -1260,6 +1271,48 @@ public:
                          : "lot too small to split, stop moved to the lock line - the whole position rides"));
         }
 
+      //--- UPG-7: EARLY SHELF LOCK (input-scoped). Ranges breathe shallow -
+      //    a fade that earned a third of the risk gets its stop hidden
+      //    under the newest minor base, but only ever to a level that still
+      //    locks >= +0.2R (never a scratch). Bank-half stays a +1R event;
+      //    trends keep the classic +1R lock unless the input says otherwise.
+      bool protCtx = (InpEarlyProt == PROT_BOTH ||
+                      (InpEarlyProt == PROT_SIDEWAYS && tRegime != TRG_TREND) ||
+                      (InpEarlyProt == PROT_TREND  && tRegime == TRG_TREND));
+      if(protCtx && !decl.beArmed && slDist > 0)
+        {
+         double fav7 = (decl.dir > 0 ? decl.bestFav - decl.entry
+                                     : decl.entry - decl.bestFav);
+         if(fav7 >= 0.33*slDist)
+           {
+            double shelf = 0;
+            if(decl.dir > 0)
+              {
+               double need = decl.entry + 0.3*slDist;      // lock must stay >= +0.2R after the pad
+               for(int i=0; i<nHi; i++)
+                  if(swHiP[i] < r[1].close && swHiP[i] >= need && swHiP[i] > shelf) shelf = swHiP[i];
+               if(shelf > 0 && shelf - 0.1*slDist > decl.sl)
+                 {
+                  decl.sl = shelf - 0.1*slDist;
+                  AddEvent("[" + tfName + "] early lock - stop under the newest base (+" +
+                           DoubleToString((decl.sl - decl.entry)/slDist,1) + "R locked)");
+                 }
+              }
+            else
+              {
+               double need = decl.entry - 0.3*slDist;
+               for(int i=0; i<nLo; i++)
+                  if(swLoP[i] > r[1].close && swLoP[i] <= need && (shelf == 0 || swLoP[i] < shelf)) shelf = swLoP[i];
+               if(shelf > 0 && shelf + 0.1*slDist < decl.sl)
+                 {
+                  decl.sl = shelf + 0.1*slDist;
+                  AddEvent("[" + tfName + "] early lock - stop under the newest base (+" +
+                           DoubleToString((decl.entry - decl.sl)/slDist,1) + "R locked)");
+                 }
+              }
+           }
+        }
+
       //--- Option A ladder step 3: trail the stop under the newest rest step
       //    (structure trail; ratchet - never moves backward, ever).
       //    INPUT-GATED (user): steps 1-2 (bank half + lock line) always run.
@@ -1290,6 +1343,25 @@ public:
                        DoubleToString(decl.sl,_Digits) + " (+" + DoubleToString(lockR,1) + "R locked)",
                        "structure trail: >=0.3R improvement, ratchet never backward");
               }
+           }
+        }
+
+      //--- UPG-7: THE HUMAN CLOSE (user concept: the human judges all the
+      //    time). ALL four evidences together at one candle close:
+      //    had real profit, gave it all back, the reversal confirmed
+      //    itself (closed against the plan AND opened past the previous
+      //    close), and weak context. One story-death needs no second red.
+      if(protCtx && slDist > 0)
+        {
+         double favNow7 = (decl.dir > 0 ? r[1].close - decl.entry : decl.entry - r[1].close);
+         double had7    = (decl.dir > 0 ? decl.bestFav - decl.entry : decl.entry - decl.bestFav);
+         if(had7 >= 0.4*slDist && favNow7 <= 0.1*slDist)
+           {
+            bool against7   = (decl.dir > 0 ? r[1].close < r[1].open : r[1].close > r[1].open);
+            bool openedPast = (decl.dir > 0 ? r[1].open < r[2].close : r[1].open > r[2].close);
+            bool weak7      = (tRegime != TRG_TREND || tConf == TC_WEAK);
+            if(against7 && openedPast && weak7)
+              { FinishDecl(DO_CLOSED, "human close - the story died"); return; }
            }
         }
 
@@ -1576,6 +1648,30 @@ public:
       // duration (the only clock - retires at time-left 0)
       int dur = EstBars(MathAbs(tp - entry));
 
+      // UPG-8 (user design): the 3-BAR SIDEWAYS DECLARATION. Calculate the
+      // normal way first (done above), then compress to a 3-bar budget: the
+      // target pulls in to what 3 bars can honestly traverse at the range's
+      // discounted pace (never beyond the normal target), the clock caps at
+      // 3 bars, and the SL stays untouched (zone structure). If even the
+      // 3-bar view cannot pay the reward floor, PASS - the honest answer.
+      bool rangeBorn  = (tDir == 0 || tRegime != TRG_TREND);
+      bool compressed = false;
+      if(InpSide3Bar && rangeBorn)
+        {
+         double pace = (speed > 0 ? speed : a*0.25) * 0.6;   // range pace (FIX-B consistent)
+         double t3   = entry + d*3.0*pace;
+         bool nearer = (d > 0 ? t3 < tp : t3 > tp);
+         if(nearer) { tp = t3; compressed = true; }
+         if(MathAbs(tp - entry) < minR*slDist)
+           {
+            AddEvent("[" + tfName + "] selector passed: the range cannot pay in 3 bars");
+            JournalPass(slot, d, "selector passed: range cannot pay in 3 bars",
+                        "3-bar compression left the reward under the floor (no plan born)");
+            return;
+           }
+         dur = MathMin(dur, 3);
+        }
+
       // suggested lot from risk (F5 computation, no user tuning)
       double lot = SuggestLot(slDist);
       if(lot <= 0)
@@ -1606,6 +1702,7 @@ public:
       decl.outcome = DO_ACTIVE;
       decl.barsAge = 0;
       decl.beArmed = false;
+      decl.bornRange = rangeBorn;
 
       string evTxt = (bestEvent==1 ? "rejection" : (bestEvent==2 ? "dominance flip" :
                      (bestEvent==3 ? "decisive break" : "false break (trap)")));
@@ -1620,8 +1717,10 @@ public:
       Journal(slot, "SIGNAL", d, entry, sl, tp, lot, "active", 0, 0,
               evTxt + " at zone " + DoubleToString(z.price, _Digits) + " [" + z.tagStr +
               " s" + DoubleToString(z.strength, 0) + "]",
-              bname + " | " + trendLine);
+              bname + " | " + trendLine + (compressed ? " | 3bar-decl" : ""));
      }
+      if(rangeBorn && !InpSideTrade)
+         AddEvent("[" + tfName + "] sideways trade off - No trading (forecast only)");
 
    double SuggestLot(double slDist)   { return(SuggestLotG(slDist)); }
 
@@ -1826,6 +1925,7 @@ void HandsPlace(int s)
    if(g_hand[s].wasLinked || g_hand[s].linked) return;      // one placement per plan
 
    if(!TradeAllowed()) return;                              // panel shows BLOCKED
+   if(!InpSideTrade && g_tf[s].decl.bornRange) return;      // UPG-8: sideways autotrading off - forecast only
    if(!g_hedging && AnyBotPosition())
      {
       g_hand[s].tries++;
@@ -2284,7 +2384,7 @@ void SavePlans()
   {
    int f = FileOpen(TRADES_FILE, FILE_WRITE|FILE_BIN);
    if(f == INVALID_HANDLE) return;
-   FileWriteInteger(f, 6);                                  // layout version
+   FileWriteInteger(f, 7);                                  // layout version
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
@@ -2315,6 +2415,7 @@ void SavePlans()
       FileWriteLong(f, (long)g_tf[s].lastThink);   // v4: candle clock survives restarts
       FileWriteInteger(f, d.redRun);               // v5: double-red counter
       FileWriteInteger(f, d.trailSteps);           // v6: ladder step count
+      FileWriteInteger(f, d.bornRange ? 1 : 0);    // v7: born-range flag (sideways gate)
      }
    FileClose(f);
   }
@@ -2325,7 +2426,7 @@ void LoadPlans()
    int f = FileOpen(TRADES_FILE, FILE_READ|FILE_BIN);
    if(f == INVALID_HANDLE) return;
    int ver = FileReadInteger(f);
-   if(ver < 2 || ver > 6) { FileClose(f); return; }         // unknown layout: start clean
+   if(ver < 2 || ver > 7) { FileClose(f); return; }         // unknown layout: start clean
    for(int s=0; s<2; s++)
      {
       SDecl d;
@@ -2369,6 +2470,8 @@ void LoadPlans()
          g_tf[s].decl.redRun = FileReadInteger(f);
       if(ver >= 6)
          g_tf[s].decl.trailSteps = FileReadInteger(f);
+      if(ver >= 7)
+         g_tf[s].decl.bornRange = (FileReadInteger(f) != 0);
       if(d.active)
          AddEvent("[" + g_tf[s].tfName + "] plan restored from disk" +
                   (d.beArmed ? " (+1R armed)" : ""));
@@ -2859,6 +2962,10 @@ void RenderAll()
           "AUTO " + (InpAutoTrade ? "ON" : "OFF") + " · M5 " + (m5on ? "ON" : "OFF") +
           " · M15 " + (m15on ? "ON" : "OFF") + " · TRAIL " + (InpTrailStop ? "ON" : "OFF") +
           " · SL@ORD " + (InpSLAtOrder ? "ON" : "OFF"), CLR_NEUT);
+   string protTxt = (InpEarlyProt==PROT_NONE ? "NONE" : InpEarlyProt==PROT_BOTH ? "BOTH" :
+                     (InpEarlyProt==PROT_SIDEWAYS ? "SIDE" : "TREND"));
+   AddRow(mr, mc, mn, "SIDE " + (InpSideTrade ? "ON" : "OFF") + " · 3BAR " +
+          (InpSide3Bar ? "ON" : "OFF") + " · PROT " + protTxt, CLR_DIM);
    if(!TradeAllowed())
       AddRow(mr, mc, mn, "ALGO TRADING BLOCKED - enable the toolbar button", CLR_DN);
    {
@@ -2990,6 +3097,11 @@ void RenderAll()
          if(d.beArmed)
             ladder = (d.trailSteps > 0 ? " · TRAILx" + IntegerToString(d.trailSteps)
                                        : " · BE+ locked");
+         else if(d.risk0 > 0)
+           {
+            double lockR = (d.dir > 0 ? d.sl - d.entry : d.entry - d.sl) / d.risk0;
+            if(lockR >= 0.2) ladder = " · shelf +" + DoubleToString(lockR,1) + "R";
+           }
          AddRow(mr, mc, mn,
                 "SL " + DoubleToString(slShow,_Digits) + " (" + MSM(msm) + ")" +
                 (slp <= 0 ? " virt" : "") + ladder + "  TP " +
