@@ -882,6 +882,44 @@ properly"):
   (main) / 60 -> 84 (details) for the continuation rows. No more "..."
   anywhere on the panel - full text, always.
 - Version 2.51.
+
+UPG-7 (user watched a BTC M15 fade climb to +$1.77 (=0.45R) and rot back to a
+lucky +$0.25 exit - "trailstop did not active"; concept, user's words: the
+human and the bot watch the same candle strength, the difference is "the bot
+acts after it is active while the human trader remains active all the time";
+user approved 2026.11.30). MARKED FOR IMPLEMENTATION - user asked to first
+understand the sideways-declaration lackings (see UPG-8 proposal below);
+code comes after that answer is delivered and digested:
+- SCOPE: non-trending regimes (TRG_BOX / TRG_TRANS) only. Trend trades keep
+  today's exact ladder (lock at +1R, trail after) - early nets strangle
+  trends' deep pullbacks.
+- EARLY SHELF LOCK: in those regimes the Option-A ladder may arm at
+  ONE-THIRD of the risk (bestFav >= 0.33R; threshold chosen from the
+  watched evidence - the 0.45R peak sat between the naive 0.5R idea and
+  +1R): stop steps under the newest minor shelf, but ONLY to a level that
+  locks >= +0.2R (never a scratch). Bank-half stays a +1R event. New panel
+  ladder stage "· shelf +0.2R" before "BE+ locked".
+- THE HUMAN CLOSE (pattern exit; ALL four must hold at one candle close):
+  (1) plan HAD real profit (bestFav >= 0.4R); (2) profit GONE (favorable
+  now <= 0.1R); (3) reversal confirmed itself - closed candle against the
+  plan AND opened beyond the previous candle's close; (4) weak context -
+  non-trending regime OR weak birth (zone strength < 55).
+  -> DO_CLOSED "human close - the story died"; position obeys via the LAW.
+  Not gated by InpTrailStop (it is judging, not trailing). Coexists with
+  UPG-1: whichever fires first ends the plan; the other stands down.
+- USER'S JOURNAL OBSERVATION (recorded for Step 5): ~10 sideways closes
+  watched live, all losses, each declared 11-12 bars and a large target,
+  each dead within 2-3 bars of life. To be graded against the CSVs - this
+  is the evidence that the DECLARATION itself (not just management) is
+  trend-shaped in ranges (see UPG-8 PROPOSAL, not yet approved).
+
+UPG-8 PROPOSAL (NOT yet approved - the range-native declaration; presented
+to the user with the lackings analysis): in non-trending regimes declare
+to the NEAREST HALFWAY shelf (mid-range / nearest opposing minor level),
+not the far edge: target ~0.5-0.8R, clock = that half-traverse at the
+market's own pace (~4-7 bars typical), far-edge goals stay a TREND-only
+shape. Step 5 grades whether fades ever pay full bridges before this is
+adopted.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
