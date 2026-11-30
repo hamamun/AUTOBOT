@@ -969,6 +969,13 @@ AUTOTRADING (4 groups total). DEFAULT CHANGES (user-directed): popup alert
 true -> FALSE (popups off by default), TIMER false -> TRUE (window active
 out of the box), timer window "09:30-12:00" -> "17:00-09:15" (the
 overnight quiet window the user actually runs). Version 2.54.
+
+COMPILE FIX (user F7: 'if' - unexpected token, SmartTrader.mq5 1730): the
+sideways-off announcement block had landed OUTSIDE DetectAndDeclare (after
+its closing brace - class scope, where a bare if is illegal; my balance
+checker counts braces, not statement placement - the user's compile caught
+what it cannot). Block moved inside, after the SIGNAL journal row.
+No behavior change - the event fires at the same moment as before.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
