@@ -976,6 +976,34 @@ hit-rate; ultra-close TPs can be spread-eaten (BTC spread 640pts) - Step
 in the normal-pipeline TP candidate selection (main target vetting
 untouched). Version 2.55 (title catches up the .1 as well).
 
+UPG-9 (user approved the competitive-analysis adoption 1-2-3: "okay
+implement. i will check if it improve our smarttrader quality"):
+- 9a IMPULSE-VS-NOISE FILTER (adopted from ICE - Impulse Confirmation
+  Engine): before any zone selector runs, the trigger candle must be a
+  REAL move - body/wick fraction >= 0.45 of its range (fades are
+  wick-driven, follows are body-driven - either qualifies) AND trigger-
+  candle volume >= 1.2x the 20-bar average. Failure -> AddEvent "selector
+  passed: noise candle - no impulse (vol Nx)" + PASS journal row. Sits
+  at the top of DetectAndDeclare - the strongest zone cannot save a
+  meaningless trigger. Closed-candle law respected (judges bar 1).
+- 9b INSIDE-BAR COMPRESSION BREAK (adopted from Price Action Day Trader /
+  OHLCMTF family): 5th selector event. Previous candle fully INSIDE its
+  mother (r2 inside r3 - compression resting on the zone), trigger breaks
+  the mother's extreme AND closes beyond it -> follow-class entry, mapped
+  into the UPG-6 follow gate (needs agreeing trend, exactly like decisive
+  breaks). Journaled as "inside-bar compression break".
+- 9c SLIPPAGE LOG (adopted from the Smart Trade Assistant neighborhood):
+  every MARKET (chase) fill journals a SLIPPAGE row - asked price, got
+  price (ResultPrice), gap in POINTS. Step 5 can finally measure what
+  fast-market entries cost. Resting-order fills are not chased - no row
+  by design (SLIPPAGE only where slippage can exist).
+- NOT ADOPTED (recorded): SafeScalperPro (breakout-chaser, out-disciplined
+  by UPG-6), VR RSI (lagging oscillator vs structure-first law),
+  Autochartist/Trading Central (external heuristic service; in-house
+  strength grading covers it), EA31337 (framework without edge), ONNX
+  price forecasting (community verdict: naive-guess level; deferred to
+  post-Step-5 CLASSIFIER on our own journals). Version 2.56.
+
 INPUT HOUSEKEEPING (user: "organize our inputs into proper group and in
 logical order"): the 12 inputs now carry native `input group` sections in
 the terminal dialog, in pipeline order: FORECAST & RISK (risk %, popup,
