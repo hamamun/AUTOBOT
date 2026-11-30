@@ -767,6 +767,121 @@ has been built accordingly ... any logic error or conflict"):
   judges at candle close); DO_TP2 is an unused legacy label; a user-managed
   position after plan-end stays broker-protected but panel-invisible.
   Version 2.47.
+
+UPG-4h (user ETHUSDm 17:10 screenshot + rules check):
+- TRADING RULES VERDICT (user asked whether the open BUY should have closed
+  when a bar closed near the top, the next opened below, and direction turned
+  sell): NO - no close trigger. Gap-open below a close is not an exit; the
+  trend label flipping DOWN never kills a live plan by itself (plans live by
+  candle health; the regime warning counts only the OTHER TF trending against
+  an M5 plan - M15 was SIDE -> zero warnings); intrabar flips are judged at
+  candle CLOSE only (closed-candle cadence law). Giveback was ~27% (< the
+  61.8% red threshold) -> zero warnings, position +$1.04, BE+ locked.
+  Exits remain: SL lock line, TP, timeout (left 4/13), two consecutive
+  qualifying reds, early-close (no shelf past entry), supersede, user close.
+- BUG 1 FIXED - PER-TF BAR CLOCK: the declaration/idle rows showed the CHART
+  TF's bar countdown for BOTH timeframes (M15 row read 'bar 4:42' on an M5
+  chart when the M15 bar was at 9:42) - a leftover from the pre-UPG-4c
+  single-row era. Each row now counts its own timeframe's bar.
+- BUG 2 FIXED - WIDTH STILL DEAD on the user's PC: panel sat at ~500 with
+  event rows cut ('...by use', '...whol') in v2.47 -> root cause: BOTH
+  TextGetSize AND TERMINAL_SCREEN_DPI return 0/unknown on the user's machine
+  (RDP/VPS-class), so the v2.44 DPI fallback computed 8.3*0/96 = 0 and
+  measurement stayed dead (TextPx 0 -> effW stuck 500, Fit never truncates).
+  Fix: third measurement-free fallback - safe per-char constant 10.5px when
+  both probes fail - plus a never-zero guard (px = chars*10). Consequence:
+  at normal 100% DPI the panel may be a little wider than strictly needed;
+  truncation becomes impossible. If rows EVER clip past this build, the
+  display scaling is >125% - bump the 10.5 constant.
+- Version 2.48.
+
+UPG-6 (user's journal-driven findings, both verified true; user: "sideways
+was weak as we did not work on previously ... i will rely and accept what
+fixes you recommended"):
+- FINDING 1 (user's eye, confirmed by the CSVs): in sideways markets the
+  bot forecast/declared bar counts that never matched reality - the clock
+  divides distance by per-bar speed, but a range does not WALK toward the
+  target, it wanders; plans lived on fictional runway.
+- FINDING 2 (user's eye, confirmed): trades went profitable in the first
+  bars then reversed to loss - all 5 losers were BREAK-type entries in
+  sideways/transition (chop 51-57) or against their own trend; both winners
+  were FADE-type (rejection/trap) in genuine movement (chop 16-33). Root
+  cause: the selector ignored the regime - the bot took break-chases whose
+  own scenario tree said "fade the edges".
+- FIX-A REGIME-HONEST TRIGGERS (gate sits BEFORE the supersede block - a
+  trigger the regime disbelieves can never kill an alive plan; blocked
+  selectors pass with an honest panel message, no journal row - journals
+  stay for real plans): break/flip (follow) triggers require a REAL trend
+  IN AGREEMENT (tRegime == TRG_TREND i.e. chop <= 38.2 AND bestDir ==
+  tDir); in a range or against the trend -> "selector passed: no real
+  trend - ranges do not follow breaks" / "break against the trend - never
+  chase it". Fade triggers (rejection/trap) stay ALWAYS available (the
+  range tool AND the pullback tool) except one rule: never fade a STRONG
+  trend (tConf == TC_STRONG && dir != tDir).
+- FIX-B HONEST RANGE CLOCKS: EstBars discounts progress per bar to 60% in
+  non-trending regimes (wander factor) and caps the runway at ONE stall
+  window instead of three (M5 ~12-14 bars, M15 ~8-10 bars) - a range plan
+  pays within one window or retires and frees the slot.
+- REPLAY of the first live day under the final rules: trades 1,2,5,6
+  blocked (break in range / against strong trend); trade 7 (the +1.43
+  winner) also blocked - it was a break in borderline chop with a SIDEWAYS
+  structure read (the honest price of the discipline, refining the earlier
+  ~+$2.57 estimate); trade 3 stays (with-trend rejection fade, its loss is
+  a legitimate with-trend outcome); both fade winners stay. Day becomes
+  +$1.32 on 3 trades instead of -$0.05 on 8.
+- UNCHANGED: all exits, quality gates (0.6R chop floor, road room, 2x
+  spread), the timer, and the warning machinery. Step 5 will grade
+  trigger x regime from the journals and tune thresholds with sample size.
+- Version 2.49.
+
+UPG-6b (user: "all events label could you please check and confirm they are
+honest and correctly showing? will you make events more proper language?"):
+- HONESTY AUDIT: verified every event states what actually happened (the
+  AUDIT-1 refusal fix holds; refusal paths say refused/retrying, stand-downs
+  say so, UPG-6 passes say why). TWO REAL GAPS FOUND AND FIXED: plan-ending
+  events fired as untagged "declaration <note>" and the two selector
+  rejections were untagged - none of them reached the per-TF brain event
+  stream (the [M5]/[M15] capture) and the rolling line did not name the
+  timeframe. All three now tagged: "[M5] plan ended - ...",
+  "[M5] selector rejected: ...".
+- LANGUAGE PASS (14 templates, zero behavior change): chase jargon ->
+  "price already at the entry - filled at market" / "price crossed the
+  entry - filled at market to keep the trade"; the duplicated
+  "position closed - closed early" form -> "position closed (closed
+  early)" / "resting order cancelled (plan ...)"; +1R rows -> "stop moved
+  to the lock line", "lots" plural; trail -> "under the newest rest step
+  (+0.4R now locked)"; rejections -> full sentences; fill -> "entry order
+  filled - position now tracked". OUTCOME VOCABULARY UNCHANGED (target
+  hit / invalidated / timed out / closed early / superseded / stopped at
+  BE / trailed out) so the CSV data and the future Step 5 reader stay
+  stable. Journal what/why texts untouched (they are the exam evidence).
+- Version 2.50.
+
+UPG-6c (user: "final one check csv and reconfirm what needed to record csv
+is populating like that" + "panel width map the events text length and
+then fixed the width of the panel and height as well to cover all text
+properly"):
+- CSV COVERAGE AUDIT: all 10 real-plan event types verified journaling
+  (SIGNAL / PLACED / FILLED / BANKED / TRAIL / TP_TIGHTEN / TP_EXTEND /
+  SIGNAL_END x2 / TRADE_END x3 / CANCELLED) - Step-5 grading questions map
+  to columns: trigger+zone+strength -> SIGNAL.what; branch+regime+chop ->
+  SIGNAL.why (trendLine); bar-count forecast vs reality -> SIGNAL.tp-bars
+  vs SIGNAL_END timing; plan R -> SIGNAL_END.R; real money -> TRADE_END
+  money (profit+swap+commission); discipline stories -> what/why texts.
+  ONE GAP FOUND + FIXED: the UPG-6 pass decisions were panel-only - the
+  exam could not ask "how often did the pass-gate save us". New CSV row
+  event=PASS (dir + reason + why, no money) at 3 sites: follow-gate,
+  fade-vs-strong gate, road-room pass. Scoreboard/LoadStats untouched
+  (PASS rows are not counted - confirmed against the reader code).
+- PANEL WRAP-NOT-TRUNCATE: Fit() retired. New AddWrapped() word-wraps long
+  text onto indented continuation rows at the panel's base width
+  (MAIN_W - 30): the panel keeps its comfortable width, and the HEIGHT
+  grows (rows x rowH) to cover every word. Applied to all 7 long-text
+  rows: brain ev, trade ev, rolling event, details trend line, details MAP
+  line, details declaration lines, details events. Row buffers 60 -> 72
+  (main) / 60 -> 84 (details) for the continuation rows. No more "..."
+  anywhere on the panel - full text, always.
+- Version 2.51.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.

@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.47"
+#property version     "2.51"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.47"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.51"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -971,8 +971,14 @@ public:
    int EstBars(double dist)
      {
       double sp = (speed > 0 ? speed : atr[1]*0.25);
+      // UPG-6 FIX-B: honest clocks - ranges do not WALK to the target, they
+      // wander (energy spent oscillating), so progress per bar is discounted;
+      // and a range plan that has not paid within ONE stall window is not
+      // going to - the clock caps there instead of granting 3 windows.
+      bool ranging = (tDir == 0 || tRegime != TRG_TREND);
+      if(ranging) sp *= 0.6;
       int b = (int)MathCeil(dist / MathMax(sp, _Point));
-      int cap = 3*StallBars();
+      int cap = (ranging ? StallBars() : 3*StallBars());
       if(b < 2)   b = 2;
       if(b > cap) b = cap;
       return(b);
@@ -1250,8 +1256,8 @@ public:
          decl.sl = decl.beLevel;               // the stop line IS the lock from now on
          AddEvent("[" + tfName + "] +1R reached - " +
                   (split ? "half banked (" + DoubleToString(decl.remLots,2) + " of " +
-                           DoubleToString(decl.lots,2) + "), stop to BE+"
-                         : "min lot, no split - stop to BE+, whole rides"));
+                           DoubleToString(decl.lots,2) + " lots), stop moved to the lock line"
+                         : "lot too small to split, stop moved to the lock line - the whole position rides"));
         }
 
       //--- Option A ladder step 3: trail the stop under the newest rest step
@@ -1278,7 +1284,7 @@ public:
                decl.sl = cand;
                decl.trailSteps++;
                AddEvent("[" + tfName + "] SL trailed to " + DoubleToString(decl.sl,_Digits) +
-                        " (under the newest rest step, +" + DoubleToString(lockR,1) + "R locked)");
+                        " - under the newest rest step (+" + DoubleToString(lockR,1) + "R now locked)");
                Journal(slot, "TRAIL", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                        "active", 0, 0, "stop stepped under the newest rest step -> " +
                        DoubleToString(decl.sl,_Digits) + " (+" + DoubleToString(lockR,1) + "R locked)",
@@ -1342,7 +1348,7 @@ public:
             decl.tp1 = newTP; decl.tpUpdates++;
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
-            OnDeclared("[" + tfName + "] TP tightened to " + DoubleToString(decl.tp1,_Digits) + " (weakening)");
+            OnDeclared("[" + tfName + "] TP tightened to " + DoubleToString(decl.tp1,_Digits) + " (candles weakening)");
             Journal(slot, "TP_TIGHTEN", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                     "active", 0, 0, "living TP pulled closer to " + DoubleToString(decl.tp1,_Digits),
                     "red candle - move weakening, take what the market gives");
@@ -1365,7 +1371,7 @@ public:
             decl.tp1 = cand; decl.tpUpdates++;
             int run = EstBars(MathAbs(decl.tp1 - decl.entry));
             decl.durBars  = decl.barsAge + run;            // runway follows the living TP
-            OnDeclared("[" + tfName + "] TP extended to " + DoubleToString(decl.tp1,_Digits) + " (move healthy)");
+            OnDeclared("[" + tfName + "] TP extended to " + DoubleToString(decl.tp1,_Digits) + " (move still healthy)");
             Journal(slot, "TP_EXTEND", decl.dir, decl.entry, decl.sl, decl.tp1, decl.remLots,
                     "active", 0, 0, "living TP pushed on to " + DoubleToString(decl.tp1,_Digits),
                     "move healthy near the old target - let it run");
@@ -1386,7 +1392,7 @@ public:
               OutcomeText(outcome) + " - see the plan's earlier rows for its story");
       StatEnd(slot, rExit);
       PushMemory(decl, note + " (" + tfName + " " + TimeToString(TimeCurrent(), TIME_MINUTES) + ")");
-      OnDeclared("declaration " + note);
+      OnDeclared("[" + tfName + "] plan ended - " + note);   // UPG-6b: tagged - lands in the TF event stream
      }
 
    //------------------------------------------------------------------
@@ -1441,6 +1447,33 @@ public:
 
       if(bestZone < 0) return;                          // noise filter: nothing declared
 
+      // UPG-6 FIX-A: regime-honest triggers - the entry must agree with the
+      // market's own read. Ranges do not follow breaks (the trap that lost 4
+      // of the first 5 live trades: early profit, then the range snapped
+      // back through the entry); nobody fades a strong trend. Break/flip
+      // (follow) triggers need a REAL trend in AGREEMENT (chop <= 38.2 +
+      // same direction). A blocked selector returns quietly - an alive plan
+      // is NOT superseded by an idea the regime itself disbelieves.
+      bool follow = (bestEvent == 3 || bestEvent == 2); // break / flip claim the move
+      bool fade   = (bestEvent == 1 || bestEvent == 4); // rejection / trap fade back
+      if(follow && (tDir == 0 || tRegime != TRG_TREND || bestDir != tDir))
+        {
+         string why = (tDir == 0 || tRegime != TRG_TREND ?
+                       "no real trend - ranges do not follow breaks" :
+                       "break against the trend - never chase it");
+         AddEvent("[" + tfName + "] selector passed: " + why);
+         JournalPass(slot, bestDir, "follow trigger passed: " + why,
+                     "UPG-6 discipline - the idea the regime disbelieves is not traded (no plan born)");
+         return;
+        }
+      if(fade && tDir != 0 && bestDir != tDir && tConf == TC_STRONG)
+        {
+         AddEvent("[" + tfName + "] selector passed: never fade a strong trend");
+         JournalPass(slot, bestDir, "fade trigger passed: never fade a strong trend",
+                     "UPG-6 discipline - nobody fades a strong trend (no plan born)");
+         return;
+        }
+
       // one idea at a time per timeframe
       if(decl.active)
         {
@@ -1469,7 +1502,7 @@ public:
       if(d < 0 && r[1].high + 0.1*a > sl) sl = r[1].high + 0.1*a;
       double slDist = MathAbs(entry - sl);
       if(slDist < 2.0 * (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point)
-        { OnDeclared("selector rejected: stop tighter than 2x spread"); return; }
+        { OnDeclared("[" + tfName + "] selector rejected: the stop would sit tighter than twice the spread"); return; }
 
       //--- single LIVING target, planned the HUMAN WAY.
       //    At planning a trader states the PORTION the move should travel -
@@ -1533,6 +1566,8 @@ public:
             AddEvent("[" + tfName + "] selector passed: no room to the next zone (" +
                      DoubleToString(MathAbs(nextZone - entry)/_Point, 0) +
                      " pts) - not every setup deserves a trade");
+            JournalPass(slot, d, "selector passed: no room to the next zone",
+                        "reward floor blocked - not every setup deserves a trade (no plan born)");
             return;
            }
          tp = (d > 0 ? entry + 0.8*slDist : entry - 0.8*slDist);
@@ -1544,7 +1579,7 @@ public:
       // suggested lot from risk (F5 computation, no user tuning)
       double lot = SuggestLot(slDist);
       if(lot <= 0)
-        { OnDeclared("selector rejected: lot could not be computed"); return; }
+        { OnDeclared("[" + tfName + "] selector rejected: position size could not be computed"); return; }
 
       // branch linkage for naming
       string bname = "event-driven";
@@ -1840,8 +1875,8 @@ void HandsPlace(int s)
         {
          OnDeclared("[" + g_tf[s].tfName + "] order placed: MARKET " + (dir>0?"BUY ":"SELL ") +
                     DoubleToString(useLot,2) +
-                    (atEntry ? " (price at plan entry - broker min distance)"
-                             : " (chase in the 25% band)") +
+                    (atEntry ? " (price already at the entry - filled at market)"
+                             : " (price crossed the entry - filled at market to keep the trade)") +
                     (InpSLAtOrder ? " - SL/TP attached from birth" : " - TP attached, SL VIRTUAL (bot-managed)"));
          SetTradeEv(s, "order placed: MARKET " + (dir>0?"BUY ":"SELL ") + DoubleToString(useLot,2));
         }
@@ -1923,8 +1958,8 @@ void CheckPending(int s)
       g_hand[s].sentTP      = PositionGetDouble(POSITION_TP);
       g_hand[s].sentLot     = PositionGetDouble(POSITION_VOLUME);
       g_hand[s].virtSL      = (g_hand[s].sentSL <= 0);
-      OnDeclared("[" + g_tf[s].tfName + "] entry order FILLED - caretaker took over (SL/TP rode on it from birth)");
-      SetTradeEv(s, "entry FILLED - caretaker took over");
+      OnDeclared("[" + g_tf[s].tfName + "] entry order filled - position now tracked (SL/TP rode on it from birth)");
+      SetTradeEv(s, "entry order filled - caretaker took over");
       Journal(s, "FILLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl, g_tf[s].decl.tp1,
               g_hand[s].sentLot, "position", 0, 0,
               "resting order filled - now a tracked position",
@@ -1939,7 +1974,7 @@ void CheckPending(int s)
         {
          g_hand[s].replaces++;
          g_hand[s].wasLinked = false;                       // allow re-placement
-         AddEvent("[" + g_tf[s].tfName + "] resting order vanished (external cancel?) - re-placing");
+         AddEvent("[" + g_tf[s].tfName + "] resting order vanished (cancelled externally?) - placing again");
         }
       else
         {
@@ -2079,7 +2114,7 @@ void Caretake(int s)
             g_hand[s].partialDone = true;
             g_hand[s].sentLot     = vol - bankVol;
             OnDeclared("[" + g_tf[s].tfName + "] +1R banked for real: " + DoubleToString(bankVol,2) +
-                       " lot closed, stop at the lock line");
+                       " lots closed, stop now at the lock line");
             SetTradeEv(s, "+1R banked: " + DoubleToString(bankVol,2) + " lot closed");
             Journal(s, "BANKED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, bankVol, "partial", 0, 0,
@@ -2140,8 +2175,8 @@ void HandsOnPlanEnd(int s, string reason)
         {
          if(g_trade.OrderDelete(g_hand[s].orderTicket))
            {
-            OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled - plan " + reason);
-            SetTradeEv(s, "resting order cancelled - " + reason);
+            OnDeclared("[" + g_tf[s].tfName + "] resting order cancelled (plan " + reason + ")");
+            SetTradeEv(s, "resting order cancelled (" + reason + ")");
             Journal(s, "CANCELLED", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0, 0,
                     "resting order cancelled unfilled",
@@ -2163,8 +2198,8 @@ void HandsOnPlanEnd(int s, string reason)
         {
          if(g_trade.PositionClose(g_hand[s].posTicket))
            {
-            OnDeclared("[" + g_tf[s].tfName + "] position closed at market - plan " + reason);
-            SetTradeEv(s, "position closed - " + reason);
+            OnDeclared("[" + g_tf[s].tfName + "] position closed at market (plan " + reason + ")");
+            SetTradeEv(s, "position closed (" + reason + ")");
             long pid = PositionGetInteger(POSITION_IDENTIFIER);
             Journal(s, "TRADE_END", g_tf[s].decl.dir, g_tf[s].decl.entry, g_tf[s].decl.sl,
                     g_tf[s].decl.tp1, g_hand[s].sentLot, reason, 0,
@@ -2522,6 +2557,11 @@ void Journal(int slot, string ev, int dir, double entry, double sl, double tp, d
    if(ev == "SIGNAL") { g_stats[slot].sig++; g_stats[slot].tsig++; }
   }
 
+void JournalPass(int slot, int dir, string what, string why)   // UPG-6c: passes are exam evidence too
+  {
+   Journal(slot, "PASS", dir, 0, 0, 0, 0, "passed", 0, 0, what, why);
+  }
+
 double ClosedMoneyFor(ulong posTicket)
   {
    if(posTicket == 0 || !HistorySelectByPosition((long)posTicket)) return(0);
@@ -2573,13 +2613,42 @@ void LoadStats()
 //  PANELS                                                            //
 //====================================================================//
 
-string Fit(string s)                                // UPG-4g: pixel budget - a line only truncates at the panel's true capacity
+// UPG-6c: long text is WRAPPED onto indented continuation rows, never
+// truncated - the panel keeps its comfortable width and the HEIGHT grows
+// to cover every word. Word-wrap at the panel's base width (MAIN_W - 30).
+void AddWrapped(string &rows[], color &cols[], int &n, string s, color c)
   {
-   int capPx = MAIN_MAXW - 40;                      // 10px margins each side + slack
-   if(TextPx(s) <= capPx) return(s);
-   while(StringLen(s) > 0 && TextPx(s + "...") > capPx)
-      s = StringSubstr(s, 0, StringLen(s) - 1);
-   return(s + "...");
+   int capPx = MAIN_W - 30;
+   int len = StringLen(s), start = 0;
+   string line = "";
+   bool first = true;
+   while(start < len)
+     {
+      int p = start;
+      while(p < len && StringGetCharacter(s, p) != ' ') p++;
+      string word = StringSubstr(s, start, p - start);
+      string cand = (first ? word : line + " " + word);
+      if(first || TextPx(cand) <= capPx)
+        {
+         if(first)
+           {
+            AddRow(rows, cols, n, (TextPx(word) > capPx ? StringSubstr(word, 0, (int)(capPx / (g_charPx > 0 ? g_charPx : 10.0))) : word), c);
+            line = (TextPx(word) > capPx ? StringSubstr(word, (int)(capPx / (g_charPx > 0 ? g_charPx : 10.0))) : "");
+            first = false;
+           }
+         else
+            line = cand;
+         start = (p < len ? p + 1 : len);
+        }
+      else
+        {
+         AddRow(rows, cols, n, "  " + line, c);
+         line = word;
+         first = false;
+         start = (p < len ? p + 1 : len);
+        }
+     }
+   if(line != "") AddRow(rows, cols, n, "  " + line, c);
   }
 
 string Spaces(int n)
@@ -2606,10 +2675,13 @@ int TextPx(string s)                                 // monospace: chars x per-c
       TextSetFont("Consolas", PANEL_FONT, 0, 0);
       uint w = 0, h = 0;
       TextGetSize("NNNNNNNNNNNNNNNNNNNN", w, h);     // 20-char probe
-      g_charPx = (w > 0 ? (double)w / 20.0
-                        : 8.3 * TerminalInfoInteger(TERMINAL_SCREEN_DPI) / 96.0);
+      long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+      if(w > 0)          g_charPx = (double)w / 20.0;   // 1st: measured
+      else if(dpi >= 72) g_charPx = 8.3 * dpi / 96.0;   // 2nd: DPI arithmetic
+      else               g_charPx = 10.5;               // 3rd: RDP/VM both dead - safe constant
      }
-   return((int)(StringLen(s) * g_charPx));
+   int px = (int)(StringLen(s) * g_charPx);
+   return(px > 0 ? px : StringLen(s) * 10);          // never zero, ever
   }
 
 void PaintPanel(string pfx, int x0, int y0, int width, string &rows[], color &cols[], int n)
@@ -2751,7 +2823,7 @@ void CleanupDetails()
 void RenderAll()
   {
    string mr[]; color mc[]; int mn=0;
-   ArrayResize(mr, 60); ArrayResize(mc, 60);
+   ArrayResize(mr, 72); ArrayResize(mc, 72);        // UPG-6c: room for wrapped continuation rows
 
    //================ UPG-4: TITLE + CONTEXT ================
    MqlDateTime tdt;
@@ -2837,18 +2909,17 @@ void RenderAll()
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
 
-   // shared chart-bar countdown (lives inside the declaration rows now)
-   datetime cb = iTime(_Symbol, _Period, 0);
-   long left = (long)(cb + PeriodSeconds(_Period) - TimeCurrent());
-   if(left < 0) left = 0;
-   string barTxt = IntegerToString((int)(left/60)) + ":" +
-                   (left%60<10 ? "0" : "") + IntegerToString((int)(left%60));
-
    //================ DECLARATION (both TFs + per-TF brain event) ================
    AddRow(mr, mc, mn, "D E C L A R A T I O N", CLR_HEAD);
    for(int s=0; s<2; s++)
      {
       SDecl d = g_tf[s].decl;
+      // per-TF bar clock (UPG-4h): this row's OWN timeframe, not the chart's
+      datetime cb = iTime(_Symbol, g_tf[s].tf, 0);
+      long left = (long)(cb + PeriodSeconds(g_tf[s].tf) - TimeCurrent());
+      if(left < 0) left = 0;
+      string barTxt = IntegerToString((int)(left/60)) + ":" +
+                      (left%60<10 ? "0" : "") + IntegerToString((int)(left%60));
       if(d.active)
         {
          string br = d.branch;
@@ -2872,7 +2943,7 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s]) : "-"), CLR_DIM);
+      AddWrapped(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? g_lastBrain[s] : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
    AddRow(mr, mc, mn, "A U T O   T R A D I N G", CLR_HEAD);
@@ -2937,10 +3008,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s]) : "-"), CLR_DIM);
+      AddWrapped(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? g_lastTrade[s] : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0]) : "no events yet", CLR_DIM);
+   AddWrapped(mr, mc, mn, (g_eventN>0 ? g_events[0] : "no events yet"), CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 
@@ -2952,19 +3023,19 @@ void RenderAll()
      }
 
    string dr[]; color dc[]; int dn=0;
-   int capD = 60;
+   int capD = 84;                                   // UPG-6c: room for wrapped continuation rows
    ArrayResize(dr, capD); ArrayResize(dc, capD);
 
    AddRow(dr, dc, dn, "DETAILS - analyst view", CLR_HEAD);
    for(int s=0; s<2; s++)
      {
-      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] trend: " +
-             (g_tf[s].ready ? g_tf[s].trendLine : "warming up...")), CLR_NEUT);
+      AddWrapped(dr, dc, dn, "[" + g_tf[s].tfName + "] trend: " +
+             (g_tf[s].ready ? g_tf[s].trendLine : "warming up..."), CLR_NEUT);
       if(!g_tf[s].ready) continue;
       AddRow(dr, dc, dn, "[" + g_tf[s].tfName + "] vwap " + DoubleToString(g_tf[s].vwap,_Digits) +
              "  speed " + DoubleToString(g_tf[s].speed/_Point,1) + " pts/bar", CLR_DIM);
-      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
-             " zones  -  " + g_tf[s].locLine), CLR_HEAD);
+      AddWrapped(dr, dc, dn, "[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
+             " zones  -  " + g_tf[s].locLine, CLR_HEAD);
       for(int z=0; z<g_tf[s].nZones; z++)
         {
          string role = (g_tf[s].zones[z].price > g_tf[s].r[1].close ? "RES" : "SUP");
@@ -3001,7 +3072,7 @@ void RenderAll()
            {
             int p = StringFind(dl, "\n", start);
             string part = (p<0 ? StringSubstr(dl,start) : StringSubstr(dl,start,p-start));
-            AddRow(dr, dc, dn, Fit(" " + part), CLR_ENTRY);
+            AddWrapped(dr, dc, dn, " " + part, CLR_ENTRY);
             if(p<0) break;
             start = p+1;
            }
@@ -3012,7 +3083,7 @@ void RenderAll()
      }
    AddRow(dr, dc, dn, "EVENTS", CLR_HEAD);
    for(int i=0; i<MathMin(g_eventN,6); i++)
-      AddRow(dr, dc, dn, Fit(" " + g_events[i]), CLR_DIM);
+      AddWrapped(dr, dc, dn, " " + g_events[i], CLR_DIM);
 
    // geometry: right of main panel, same top line
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);
