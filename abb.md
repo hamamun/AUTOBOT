@@ -194,11 +194,11 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 
 | Item | State |
 |---|---|
-| Ch.1 Market identity + clock | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
+| Ch.1 Market identity + clock (incl. 1.4 Clock Discipline, 1.5 Panel contract FINAL) | **APPROVED + BUILT v3.00** — pending user F7 + live verification |
+| Ch.2 ARCHITECTURE (module layout) | **APPROVED (Ch1 scope) + BUILT v3.00** — orchestrator + 6 modules live; Hands/Perception/Protection/Exam arrive with their chapters |
+| BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
-| Engine reuse decision (hands/journals/protection) | PROPOSED — user has not ruled |
-| Ch.1.5 Panel contract FINAL (brand header "AUTOBOT vxx" in all states, one live fact row, closed-minimal, M5/M15/M30 guard) | SPEC'D — user corrected: header = brand only, spread lives in the live row |
-| Ch.2 ARCHITECTURE (module layout) | KNOWLEDGE COMPLETE — awaiting user APPROVED mark |
+| Engine reuse decision (hands/protection carried) | PROPOSED — will be re-admitted module-by-module with their chapters |
 | Chapters 3+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
 
 ---
