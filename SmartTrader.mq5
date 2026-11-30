@@ -22,7 +22,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "SmartTrader"
 #property link        "https://github.com/hamamun/SmartTrader"
-#property version     "2.50"
+#property version     "2.51"
 #property description "SmartTrader - the brain (Steps 1-4) + the hands (Mi2): forecasts, plans, autotrading (off by default)."
 #property description "Reads M5+M15 on their own nature, draws the precision map, formulates"
 #property description "a living scenario tree, and declares a full plan when the market"
@@ -56,7 +56,7 @@ input string    InpTimerWin  = "09:30-12:00"; // Timer window, PC time HH:MM-HH:
 #define OBJ_P        "ST1_"
 #define PANEL_FONT   10
 #define MAIN_W       500
-#define STR_VER      "2.50"  // UPG-4g: panel title + init log (keep in sync with #property version)
+#define STR_VER      "2.51"  // UPG-4g: panel title + init log (keep in sync with #property version)
 #define MAIN_MAXW    1000   // UPG-4e: dynamic width upper bound
 #define BARS_WANT    420
 #define BARS_MIN     260
@@ -1458,15 +1458,19 @@ public:
       bool fade   = (bestEvent == 1 || bestEvent == 4); // rejection / trap fade back
       if(follow && (tDir == 0 || tRegime != TRG_TREND || bestDir != tDir))
         {
-         AddEvent("[" + tfName + "] selector passed: " +
-                  (tDir == 0 || tRegime != TRG_TREND ?
-                   "no real trend - ranges do not follow breaks" :
-                   "break against the trend - never chase it"));
+         string why = (tDir == 0 || tRegime != TRG_TREND ?
+                       "no real trend - ranges do not follow breaks" :
+                       "break against the trend - never chase it");
+         AddEvent("[" + tfName + "] selector passed: " + why);
+         JournalPass(slot, bestDir, "follow trigger passed: " + why,
+                     "UPG-6 discipline - the idea the regime disbelieves is not traded (no plan born)");
          return;
         }
       if(fade && tDir != 0 && bestDir != tDir && tConf == TC_STRONG)
         {
          AddEvent("[" + tfName + "] selector passed: never fade a strong trend");
+         JournalPass(slot, bestDir, "fade trigger passed: never fade a strong trend",
+                     "UPG-6 discipline - nobody fades a strong trend (no plan born)");
          return;
         }
 
@@ -1562,6 +1566,8 @@ public:
             AddEvent("[" + tfName + "] selector passed: no room to the next zone (" +
                      DoubleToString(MathAbs(nextZone - entry)/_Point, 0) +
                      " pts) - not every setup deserves a trade");
+            JournalPass(slot, d, "selector passed: no room to the next zone",
+                        "reward floor blocked - not every setup deserves a trade (no plan born)");
             return;
            }
          tp = (d > 0 ? entry + 0.8*slDist : entry - 0.8*slDist);
@@ -2551,6 +2557,11 @@ void Journal(int slot, string ev, int dir, double entry, double sl, double tp, d
    if(ev == "SIGNAL") { g_stats[slot].sig++; g_stats[slot].tsig++; }
   }
 
+void JournalPass(int slot, int dir, string what, string why)   // UPG-6c: passes are exam evidence too
+  {
+   Journal(slot, "PASS", dir, 0, 0, 0, 0, "passed", 0, 0, what, why);
+  }
+
 double ClosedMoneyFor(ulong posTicket)
   {
    if(posTicket == 0 || !HistorySelectByPosition((long)posTicket)) return(0);
@@ -2602,13 +2613,42 @@ void LoadStats()
 //  PANELS                                                            //
 //====================================================================//
 
-string Fit(string s)                                // UPG-4g: pixel budget - a line only truncates at the panel's true capacity
+// UPG-6c: long text is WRAPPED onto indented continuation rows, never
+// truncated - the panel keeps its comfortable width and the HEIGHT grows
+// to cover every word. Word-wrap at the panel's base width (MAIN_W - 30).
+void AddWrapped(string &rows[], color &cols[], int &n, string s, color c)
   {
-   int capPx = MAIN_MAXW - 40;                      // 10px margins each side + slack
-   if(TextPx(s) <= capPx) return(s);
-   while(StringLen(s) > 0 && TextPx(s + "...") > capPx)
-      s = StringSubstr(s, 0, StringLen(s) - 1);
-   return(s + "...");
+   int capPx = MAIN_W - 30;
+   int len = StringLen(s), start = 0;
+   string line = "";
+   bool first = true;
+   while(start < len)
+     {
+      int p = start;
+      while(p < len && StringGetCharacter(s, p) != ' ') p++;
+      string word = StringSubstr(s, start, p - start);
+      string cand = (first ? word : line + " " + word);
+      if(first || TextPx(cand) <= capPx)
+        {
+         if(first)
+           {
+            AddRow(rows, cols, n, (TextPx(word) > capPx ? StringSubstr(word, 0, (int)(capPx / (g_charPx > 0 ? g_charPx : 10.0))) : word), c);
+            line = (TextPx(word) > capPx ? StringSubstr(word, (int)(capPx / (g_charPx > 0 ? g_charPx : 10.0))) : "");
+            first = false;
+           }
+         else
+            line = cand;
+         start = (p < len ? p + 1 : len);
+        }
+      else
+        {
+         AddRow(rows, cols, n, "  " + line, c);
+         line = word;
+         first = false;
+         start = (p < len ? p + 1 : len);
+        }
+     }
+   if(line != "") AddRow(rows, cols, n, "  " + line, c);
   }
 
 string Spaces(int n)
@@ -2783,7 +2823,7 @@ void CleanupDetails()
 void RenderAll()
   {
    string mr[]; color mc[]; int mn=0;
-   ArrayResize(mr, 60); ArrayResize(mc, 60);
+   ArrayResize(mr, 72); ArrayResize(mc, 72);        // UPG-6c: room for wrapped continuation rows
 
    //================ UPG-4: TITLE + CONTEXT ================
    MqlDateTime tdt;
@@ -2903,7 +2943,7 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, g_tf[s].tfName + " no active declaration - waiting · bar " + barTxt, CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? Fit(g_lastBrain[s]) : "-"), CLR_DIM);
+      AddWrapped(mr, mc, mn, "ev: " + (g_lastBrain[s] != "" ? g_lastBrain[s] : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
    AddRow(mr, mc, mn, "A U T O   T R A D I N G", CLR_HEAD);
@@ -2968,10 +3008,10 @@ void RenderAll()
         }
       else
          AddRow(mr, mc, mn, tf + " -- no order" + (!InpAutoTrade ? " (auto off)" : ""), CLR_DIM);
-      AddRow(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? Fit(g_lastTrade[s]) : "-"), CLR_DIM);
+      AddWrapped(mr, mc, mn, "ev: " + (g_lastTrade[s] != "" ? g_lastTrade[s] : "-"), CLR_DIM);
      }
    AddRow(mr, mc, mn, "-----", CLR_DIV);
-   AddRow(mr, mc, mn, g_eventN>0 ? Fit(g_events[0]) : "no events yet", CLR_DIM);
+   AddWrapped(mr, mc, mn, (g_eventN>0 ? g_events[0] : "no events yet"), CLR_DIM);
 
    PaintPanel(OBJ_P+"M_", 8, 8, MAIN_W, mr, mc, mn);
 
@@ -2983,19 +3023,19 @@ void RenderAll()
      }
 
    string dr[]; color dc[]; int dn=0;
-   int capD = 60;
+   int capD = 84;                                   // UPG-6c: room for wrapped continuation rows
    ArrayResize(dr, capD); ArrayResize(dc, capD);
 
    AddRow(dr, dc, dn, "DETAILS - analyst view", CLR_HEAD);
    for(int s=0; s<2; s++)
      {
-      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] trend: " +
-             (g_tf[s].ready ? g_tf[s].trendLine : "warming up...")), CLR_NEUT);
+      AddWrapped(dr, dc, dn, "[" + g_tf[s].tfName + "] trend: " +
+             (g_tf[s].ready ? g_tf[s].trendLine : "warming up..."), CLR_NEUT);
       if(!g_tf[s].ready) continue;
       AddRow(dr, dc, dn, "[" + g_tf[s].tfName + "] vwap " + DoubleToString(g_tf[s].vwap,_Digits) +
              "  speed " + DoubleToString(g_tf[s].speed/_Point,1) + " pts/bar", CLR_DIM);
-      AddRow(dr, dc, dn, Fit("[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
-             " zones  -  " + g_tf[s].locLine), CLR_HEAD);
+      AddWrapped(dr, dc, dn, "[" + g_tf[s].tfName + "] MAP " + IntegerToString(g_tf[s].nZones) +
+             " zones  -  " + g_tf[s].locLine, CLR_HEAD);
       for(int z=0; z<g_tf[s].nZones; z++)
         {
          string role = (g_tf[s].zones[z].price > g_tf[s].r[1].close ? "RES" : "SUP");
@@ -3032,7 +3072,7 @@ void RenderAll()
            {
             int p = StringFind(dl, "\n", start);
             string part = (p<0 ? StringSubstr(dl,start) : StringSubstr(dl,start,p-start));
-            AddRow(dr, dc, dn, Fit(" " + part), CLR_ENTRY);
+            AddWrapped(dr, dc, dn, " " + part, CLR_ENTRY);
             if(p<0) break;
             start = p+1;
            }
@@ -3043,7 +3083,7 @@ void RenderAll()
      }
    AddRow(dr, dc, dn, "EVENTS", CLR_HEAD);
    for(int i=0; i<MathMin(g_eventN,6); i++)
-      AddRow(dr, dc, dn, Fit(" " + g_events[i]), CLR_DIM);
+      AddWrapped(dr, dc, dn, " " + g_events[i], CLR_DIM);
 
    // geometry: right of main panel, same top line
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS, 0);

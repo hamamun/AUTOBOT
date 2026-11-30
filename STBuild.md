@@ -856,6 +856,32 @@ honest and correctly showing? will you make events more proper language?"):
   BE / trailed out) so the CSV data and the future Step 5 reader stay
   stable. Journal what/why texts untouched (they are the exam evidence).
 - Version 2.50.
+
+UPG-6c (user: "final one check csv and reconfirm what needed to record csv
+is populating like that" + "panel width map the events text length and
+then fixed the width of the panel and height as well to cover all text
+properly"):
+- CSV COVERAGE AUDIT: all 10 real-plan event types verified journaling
+  (SIGNAL / PLACED / FILLED / BANKED / TRAIL / TP_TIGHTEN / TP_EXTEND /
+  SIGNAL_END x2 / TRADE_END x3 / CANCELLED) - Step-5 grading questions map
+  to columns: trigger+zone+strength -> SIGNAL.what; branch+regime+chop ->
+  SIGNAL.why (trendLine); bar-count forecast vs reality -> SIGNAL.tp-bars
+  vs SIGNAL_END timing; plan R -> SIGNAL_END.R; real money -> TRADE_END
+  money (profit+swap+commission); discipline stories -> what/why texts.
+  ONE GAP FOUND + FIXED: the UPG-6 pass decisions were panel-only - the
+  exam could not ask "how often did the pass-gate save us". New CSV row
+  event=PASS (dir + reason + why, no money) at 3 sites: follow-gate,
+  fade-vs-strong gate, road-room pass. Scoreboard/LoadStats untouched
+  (PASS rows are not counted - confirmed against the reader code).
+- PANEL WRAP-NOT-TRUNCATE: Fit() retired. New AddWrapped() word-wraps long
+  text onto indented continuation rows at the panel's base width
+  (MAIN_W - 30): the panel keeps its comfortable width, and the HEIGHT
+  grows (rows x rowH) to cover every word. Applied to all 7 long-text
+  rows: brain ev, trade ev, rolling event, details trend line, details MAP
+  line, details declaration lines, details events. Row buffers 60 -> 72
+  (main) / 60 -> 84 (details) for the continuation rows. No more "..."
+  anywhere on the panel - full text, always.
+- Version 2.51.
 - DYNAMIC WIDTH: PaintPanel now MEASURES every row with TextGetSize
   (Consolas 10) and sizes the panel to the widest row + padding, clamped
   [500 .. 900]. No fixed budget guessing - the panel always fits its text.
