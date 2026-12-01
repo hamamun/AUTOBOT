@@ -241,6 +241,64 @@ level quality, side agreement, candle conviction, freshness, context,
 entry technique, room-to-target (nearest opposing structure must be
 further than 1R, else the gate refuses its own fire).
 
+### 5.2-EXPANDED THE ADOPTED ARSENAL (web-evidence review, agent recommendation; FINAL on user approval)
+
+The user demanded a deep web analysis per validation job. Evidence-driven
+adoptions - every instrument ROLE-LOCKED as a vote or a ruler, none a
+decider (structure stays the boss):
+
+JOB 1 - VALIDATE THE TREND (is what traders see real?):
+- ADX(14) - strength VOTE. Evidence: trend systems work in trend regimes
+  and fail in ranges; ADX as a GATE improves selectivity (fewer, better
+  trades; win-rate gaps of ~19pt reported between sub-20 and above-25
+  regimes; 14 period holds out-of-sample). Rule: ADX > 25 validates
+  momentum branches; ADX < 20 favors fade/range branches; between =
+  neutral. It is doubly smoothed (lag ~13 bars) - a vote, never a trigger.
+- Kaufman Efficiency Ratio ER(12) - the noise meter, pure price math:
+  net move / path length, 0 = chop, 1 = clean trend (Kaufman's own
+  framework for choosing trend vs mean-reversion). Rule: high ER
+  validates clean-trend BASE branches; low ER flags chop - fade
+  branches or stand aside. Pairs with ADX as the independent second
+  axis (strength vs efficiency) - regime engines require BOTH to agree.
+  (House jitter remains the bar-level chop veto; ER is the regime vote.)
+
+JOB 2 - VALIDATE THE ENTRY (are the candles telling the truth?):
+- house: candle conviction, tick-volume conviction (>=1.2x avg), EMA
+  anchor confirm-only, the 7 gates, room-to-target >= 1R.
+- RSI(14) - exhaustion VOTE at edge locations ONLY, weight on M15/M30/
+  H4 reads, and only with the confirmation-candle discipline. Evidence:
+  24 backtests (2014-2025) show RSI divergence STANDALONE is weak
+  (5/24 profitable, none passed all robustness checks; intraday 15m
+  lost everywhere); confirmation + edge context is what makes it
+  marginal-positive (Springer FX study risk ratio ~1.69 with EMA
+  context). Standard 30/70 thresholds lose - we use divergence/exhaustion
+  readings, never the naive thresholds. Never standalone, never a gate.
+
+JOB 3 - WALK-FORWARD N-BAR + TP REACHABILITY:
+- ATR pace (house): the horizon arithmetic stays. Honest because
+  volatility clusters - the forecastable part of markets is HOW FAST,
+  not WHERE TO. ATR is the practical gauge for stop sizing, target
+  projection and trailing distance.
+- Chandelier-style trail ADOPTED as the reactive-exit scaffolding:
+  trail = HighestHigh(12) - 2.2 x ATR (shorts mirrored). Evidence:
+  ATR-adaptive trails beat fixed trails decisively (PF 1.61 vs 1.28 vs
+  1.09 on the BTC daily comparison); the 22/3.0 default is daily
+  geometry - for intraday horizons the evidence-backed calibration is
+  ~10-14 lookback with 2.0-2.5x. Our reactive exit law keeps BOTH
+  anchors: the structure line (the stairs) OR the chandelier - whichever
+  says the story died first. SL itself stays pure structure + 0.3 ATR
+  (the user's words: a behind-calculation from entry - no indicator).
+- TP: structure-first within ATR-projected reach (house).
+
+REJECTED (with evidence, the anti-soup discipline):
+- Supertrend as an instrument: 4,052-trade backtest says NOT profitable
+  standalone (43% win, expectancy ~0.2); its useful parts (ATR-banded
+  trail) are already ours via structure + Chandelier.
+- RSI divergence standalone (the 24-backtest verdict above).
+- MACD/Stochastic (redundant with EMA+RSI axes), Bollinger (ATR+jitter
+  already cover regime), Ichimoku (far-promise machine), Fibonacci tools
+  (the 38/62 rhythm already lives in health/PB zone).
+
 ### 5.3 THE HORIZON ARITHMETIC (bars-to-target, honestly)
 
 M = ceil(distance-to-target / ATR) x 2  (pace measured, buffer doubled).
