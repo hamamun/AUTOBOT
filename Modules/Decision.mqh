@@ -218,8 +218,6 @@ public:
                        DoubleToString(MathAbs(entry-tp)/risk, 1) + "R < 1R)";
          return(false);
         }
-      if(tp <= 0) tpNote = "reactive-only";
-
       //--- LOT: fixed-fractional + MIN-LOT GATE (the BTC lesson)
       double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
       double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
