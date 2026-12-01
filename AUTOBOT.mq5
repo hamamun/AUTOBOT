@@ -1,37 +1,39 @@
 //+------------------------------------------------------------------+
 //|                                                   AUTOBOT.mq5    |
 //|         AUTOBOT v3 - the rebuild. Charter: abb.md.               |
-//|         Chapter 1: market identity + market clock.               |
+//|         Ch1: identity + clock. Ch3: the eyes (trend reading).    |
 //+------------------------------------------------------------------+
 //| LAW (abb.md): the user learns -> asks -> agent advises ->        |
-//| user approves -> agent builds. This build = Ch1 + Ch2 only.      |
+//| user approves -> agent builds. This build = Ch1 + Ch2 + Ch3.     |
 //| Orchestrator rule (Ch2.2): event handlers + wiring ONLY -        |
-//| no strategy logic lives here. Modules own their domains.         |
+//| no strategy logic lives here.                                    |
 //| Clock Law (Ch1.4): only MarketClock.mqh derives time meaning.    |
+//| No-Promise Law (Ch3.2): the trend verdict qualifies, never       |
+//| promises. No target, no bar count ever leaves the eyes.          |
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "3.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
-#property description "AUTOBOT v3 - the rebuild. Chapter 1: market identity + market clock."
-#property description "Identity from the broker's own symbol facts; clock from the broker's"
-#property description "session timetable crossed with the SERVER clock (sv) - never guessed."
+#property version     "3.10"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property description "AUTOBOT v3 - identity + market clock + the eyes (trend reading)."
+#property description "One instance reads M5, M15 and M30 - each on its own nature (F2 law)."
+#property description "The verdict: direction + confidence + age + intact + health. No promises."
 
 //--------------------------------------------------------------------
 // Ch2 wiring rule 3: fixed include order, dependencies declared
 //--------------------------------------------------------------------
-#include "Modules/AutoVer.mqh"     // AB_VER - single version source (no deps)
-#include "Modules/Journal.mqh"     // evidence engine (no deps)
+#include "Modules/AutoVer.mqh"
+#include "Modules/Journal.mqh"
 #include "Modules/Identity.mqh"    // needs Journal (declared inside)
 #include "Modules/MarketClock.mqh" // needs Journal (declared inside)
+#include "Modules/Perception.mqh"  // needs Journal (declared inside)
 #include "Modules/Panel.mqh"       // needs AutoVer (declared inside)
 
-SIdentity g_id;                    // the identity card (read once, re-verified daily)
-string    g_pcIdDay = "";          // identity fingerprint day guard (PC date)
+SIdentity   g_id;
+string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
+CPerception g_eye[3];            // 0=M5 1=M15 2=M30 - F2 law: one instance reads all
 
 //--------------------------------------------------------------------
-// event routing only - the F1 guard, AUTOBOT edition (abb.md Ch1.5):
-// M5 / M15 / M30 are the working timeframes; anything else says so
-// and stays attached (self-restores on return - v2-proven pattern)
+// the F1 guard, AUTOBOT edition (abb.md Ch1.5)
 //--------------------------------------------------------------------
 bool TFAllowed()
   {
@@ -39,11 +41,35 @@ bool TFAllowed()
   }
 
 //--------------------------------------------------------------------
-// the face decision (which of the three panel faces) + row composition
+// the TREND section (Ch3.3 contract): 3 verdict rows + the flow line
+//--------------------------------------------------------------------
+void ComposeTrend(string &rows[], color &cols[], int &n)
+  {
+   rows[n] = "T R E N D";            cols[n] = CLR_HEAD; n++;
+   for(int i=0; i<3; i++)
+     {
+      string ar = (g_eye[i].v.dir > 0 ? "▲" : (g_eye[i].v.dir < 0 ? "▼" : "—"));
+      color  c  = (g_eye[i].v.dir > 0 ? CLR_UP :
+                   (g_eye[i].v.dir < 0 ? CLR_DN : CLR_DIM));
+      if(!g_eye[i].v.ready)
+        { rows[n] = g_eye[i].tfName + " warming up..."; cols[n] = CLR_DIM; n++; }
+      else
+        {
+         rows[n] = g_eye[i].tfName + " " + ar + " " + g_eye[i].v.line;
+         cols[n] = c;
+         n++;
+        }
+     }
+   rows[n] = Perception_FlowLine(g_eye[0], g_eye[1], g_eye[2]);
+   cols[n] = CLR_INFO; n++;
+  }
+
+//--------------------------------------------------------------------
+// the face decision + row composition (Ch1.5 contract + Ch3.3 section)
 //--------------------------------------------------------------------
 void UpdateFace()
   {
-   string rows[4]; color cols[4]; int n = 0;
+   string rows[P_MAXROWS]; color cols[P_MAXROWS]; int n = 0;
 
    // the HEADER is always the brand - every state (user contract Ch1.5)
    rows[n] = "AUTOBOT v" + AB_VER; cols[n] = CLR_TITLE; n++;
@@ -59,20 +85,21 @@ void UpdateFace()
      }
    else
      {
-      long   sp = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);   // live spread (not a time fact)
-      string st = Clock_StateText(g_clkState);
-      rows[n] = _Symbol + " · " + g_id.typeName + " · " + st +
+      long sp = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+      rows[n] = _Symbol + " · " + g_id.typeName + " · " + Clock_StateText(g_clkState) +
                 " · spread " + IntegerToString((int)sp) +
                 " pts · sv " + Clock_SvClockText();
       cols[n] = CLR_NEUT; n++;
       if(g_clkNote != "")
         { rows[n] = g_clkNote; cols[n] = CLR_DIM; n++; }
+      rows[n] = "---"; cols[n] = CLR_DIM; n++;
+      ComposeTrend(rows, cols, n);
      }
    Panel_Paint(rows, cols, n);
   }
 
 //--------------------------------------------------------------------
-// identity fingerprint - journaled once per PC day (clock-law named)
+// identity fingerprint - journaled once per PC day
 //--------------------------------------------------------------------
 void JournalIdentityDaily()
   {
@@ -84,6 +111,10 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
+   g_eye[0].Configure(PERIOD_M5,  "M5",  0);
+   g_eye[1].Configure(PERIOD_M15, "M15", 1);
+   g_eye[2].Configure(PERIOD_M30, "M30", 2);
+
    if(!TFAllowed())
      {
       EventSetTimer(1);
@@ -94,16 +125,14 @@ int OnInit()
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
 
-   Clock_Update();                     // first read primes the state (no fake transition row)
-   Journal_Log("CLOCK",
-               "initial state: " + Clock_StateText(g_clkState) +
-               " (timetable " + (g_tt247 ? "24/7" : "broker sessions") + ")",
+   Clock_Update();
+   Journal_Log("CLOCK", "initial state: " + Clock_StateText(g_clkState),
                "Chapter 1 - the market clock is watching");
    JournalIdentityDaily();
 
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
-         "] chart ", EnumToString(_Period), ".");
+         "] chart ", EnumToString(_Period), " - eyes on M5/M15/M30.");
    UpdateFace();
    return(INIT_SUCCEEDED);
   }
@@ -117,13 +146,14 @@ void OnDeinit(const int reason)
 
 void OnTimer()                         // 1-second heartbeat: clock + face
   {
-   JournalIdentityDaily();             // PC-day rollover guard
-   Clock_Update();                     // transition journaling lives INSIDE the clock
+   JournalIdentityDaily();
+   Clock_Update();
    UpdateFace();
   }
 
-void OnTick()
+void OnTick()                          // candle cadence for the eyes (F2 law)
   {
    Clock_Update();
+   for(int i=0; i<3; i++) g_eye[i].Update();
    UpdateFace();
   }

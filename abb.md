@@ -199,7 +199,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED — will be re-admitted module-by-module with their chapters |
-| Ch.3 TREND READING (6-step eyes, 3 qualifiers + intact, NO-PROMISE law, panel contract, evidence law) | **APPROVED + BUILT v3.10** — pending user F7 + live verification |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.10** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) — pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
 
 ---
