@@ -200,7 +200,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED - user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.13** (all 6 steps AS TAUGHT incl. the H4 tide) (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.14** (all 6 steps AS TAUGHT incl. the H4 tide; final contract audit PASS - 2 latent defects found and fixed: Identity include guard, FLOW with-tide wording) (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---

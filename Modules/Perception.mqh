@@ -343,8 +343,8 @@ string Perception_FlowText(CPerception &m5, CPerception &m15,
       return("FLOW: all four aligned " + a5 + " - ride the tide");
    // the small stairs run against the big tide: pullbacks only
    if(d5 != 0 && d5 == d15 && tide == -d5)
-      return("FLOW: H4 tide " + (tide > 0 ? "^" : "v") + " against " + a5 +
-             " M5/M15 - trade pullbacks only");
+      return("FLOW: H4 tide " + (tide > 0 ? "^" : "v") + " against | M15/M5 " + a5 +
+             " with-tide - trade pullbacks only");
    // a real move inside a directionless tide: edges and patience
    if(d5 != 0 && d5 == d15 && tide == 0)
       return("FLOW: " + a5 + " M5/M15 inside a flat H4 tide - edges and patience");
