@@ -194,6 +194,95 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
 | Ch.4 THE HUNT | **APPROVED + BUILT v4.02** (independent scenario simulation of the hunt logic, 15 checks: found and fixed 3 real defects - the FLOW-gate refusal message was clobbered by the watching branch, FIRED flashed to cooldown mid-bar on the fire bar, T5 wording doubled the level 'break of LL @ LL'; S1-S12 scenarios all pass, journal rows exact) (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Ch4 polish v4.03 (from the user's FIRST LIVE SCREENSHOT) | **BUILT** - (1) WIDTH LAW upgraded: per-char width MEASURED once via TextGetSize (v2-proven API) with safe fallback to 10px - the fixed 8px guess cut real text on DPI-scaled Windows; cap 900->1100. (2) FLOW wording: a RANGE eye is now 'M15 flat while M5 ^' - 'against' is reserved for true opposition. |
+
+---
+
+## Chapter 5 - THE DECISION (scenario trees, validated plans)
+
+> The user's question: "after the panel info, what does a human trader do?"
+> The agent taught the 3 questions (where / invalidation / risk); the user
+> then CORRECTED and enriched the method with the SCENARIO TREE model:
+> the expert first sees the future AS BRANCHES ("if within N bars the
+> candle becomes this, then up to N bars it goes there; if not, the other
+> direction or the other path"), THEN validates with the necessary
+> indicators which branch is live, and only then contracts the trade
+> (TP within the horizon, SL from the branch's death, lot from risk %,
+> entry now or as a pending limit). The user's own words: "I know no one
+> can see what will happen, but it's working can guide us to chose path."
+> This model is ADOPTED as the chapter's law. It is the honest form of
+> forecasting - branches, each falsifiable - and it directly repairs
+> v2's sin (single-line declarations, 16% hit, promised lifetimes).
+
+### 5.1 THE SCENARIO TREE LAW (the user's model, exact)
+
+From a FIRED opportunity the decision engine builds exactly 3 branches:
+- BASE: the trigger's story. IF [price holds/breaks X within N bars]
+  THEN path toward T1 (nearest opposing structure) within ~M bars.
+- ALT: the improving pullback. IF [price retraces to Z within N bars]
+  THEN the same story from a better entry (the pending-limit form).
+- DEATH: the falsifier. IF price crosses the story-death line, the tree
+  is dead - no trade; the opposite side may become a NEW hunt (never a
+  revenge trade).
+Every branch is falsifiable BY CONSTRUCTION. A branch with no death
+condition may not exist. (No-Promise Law preserved: banned is certainty-
+without-expiry; required is forecast-with-falsifier.)
+
+### 5.2 THE VALIDATION GATES (the necessary minimum, no new indicators)
+
+The house instruments cross-check each branch - which of the 3 findings
+do they support?
+- the trend verdicts (M5/M15/M30/H4) and the FLOW line,
+- ATR pace (the horizon arithmetic, 5.3),
+- tick volume (conviction on the trigger bar),
+- jitter (chop kills every momentum branch).
+A branch is GRADED by agreement count; the panel names the working
+branch and its grade. The taught 7 gates remain mandatory on top:
+level quality, side agreement, candle conviction, freshness, context,
+entry technique, room-to-target (nearest opposing structure must be
+further than 1R, else the gate refuses its own fire).
+
+### 5.3 THE HORIZON ARITHMETIC (bars-to-target, honestly)
+
+M = ceil(distance-to-target / ATR) x 2  (pace measured, buffer doubled).
+The horizon (a) expires stale plans (not triggered within N bars ->
+dead), (b) sanity-checks room vs the Clock's remaining session time,
+(c) gives the exam a measurable schedule. Displayed only as "about M
+bars at the measured pace" - never as certainty.
+
+### 5.4 THE CONTRACT (SL / TP / lot / duration - the user's list)
+
+- ENTRY: on close of the trigger bar (working branch) or a PENDING
+  level (alt branch) valid N bars - the user's "limit order or wait".
+- SL: the branch's death line + 0.3 ATR buffer (structure, never
+  round pips).
+- TP: first target at real structure within the horizon; the exit
+  stays reactive - the trail follows the line in the sand; no far
+  promises.
+- LOT: fixed-fractional 1% of equity (user may re-rule); lot = risk$ /
+  (SL-distance x value-per-unit-per-lot) - every input already in the
+  Identity card. MIN-LOT GATE: if the broker's minimum lot forces risk
+  above the chosen %, the gate refuses the trade (the BTC lesson).
+- DURATION: plan expiry N bars (default 10); trade lifetime reactive
+  (no time prophecy).
+
+### 5.5 Panel + journal + law
+
+- The P L A N section lives on the SECONDARY panel below OPPORTUNITY
+  (still working progress, not an executed decision; the main panel
+  contract is untouched). Rows in words: working branch + grade, entry
+  (now / pending level + validity), SL, 1R, about-M-bars, TP-or-
+  reactive.
+- Every declared plan is journaled (PLAN rows) with the full tree, the
+  validation grades, and the fire snapshot - the exam will measure
+  scenario hit rates, bars-to-target accuracy, and which indicator
+  combinations validated best.
+- STILL ADVISOR-ONLY: no orders. The hands remain a future chapter,
+  built only on user approval.
+
+### 5.6 Defaults pending user override
+
+risk 1% | plan expiry N=10 bars | SL buffer 0.3 ATR | horizon x2 |
+entry-on-close for the working branch, pending for the alt branch.
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
