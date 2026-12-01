@@ -270,8 +270,11 @@ public:
       if(matched)
         {
          //--- THE COOLDOWN LAW: a fired zone stays silent
+         //    (fireT != bar1.time: the fire bar itself keeps showing FIRED
+         //     for the whole bar - found by the scenario simulation read)
          int shift = iBarShift(_Symbol, tf, fireT);
-         if(hasFire && MathAbs(c1 - fireLvl) <= HN_AT*atr && shift <= HN_COOL)
+         if(hasFire && fireT != eye.r[1].time &&
+            MathAbs(c1 - fireLvl) <= HN_AT*atr && shift <= HN_COOL)
            {
             sEvent = "cooldown: " + DoubleToString(fireLvl, _Digits) + " - " +
                      IntegerToString(HN_COOL - shift) + " bars left";
@@ -283,24 +286,28 @@ public:
             string gr = (nAt >= 2 ? "A" : "B");   // stacked locations grade higher
             string key = tfName + "|" + trig + "|" + DoubleToString(lvl, _Digits) + "|" +
                          TimeToString(eye.r[1].time, TIME_DATE|TIME_MINUTES);
+            // T5 wording: the break names its own level ("break of LL") -
+            // do not repeat it as a location ("@ LL" would read doubled)
+            bool   isBreak = (StringFind(trig, "break of") >= 0);
+            string where   = (isBreak ? "" : " @ " + lname);
             if(key != lastKey)                     // journal once per event
               {
                lastKey = key;
                string snap = tfName + " " + eye.v.line + " | " + o1.tfName + " " + o1.v.line +
                              " | " + o2.tfName + " " + o2.v.line;
                Journal_Log("OPPORTUNITY",
-                           tfName + ": " + trig + " at " + lname + " " +
+                           tfName + ": " + trig + (isBreak ? " " : " at ") +
                            DoubleToString(lvl, _Digits) + " [" + gr + "]",
                            snap);
               }
-            sEvent = "FIRED: " + trig + " @ " + lname + " " +
+            sEvent = "FIRED: " + trig + where + " " +
                      DoubleToString(lvl, _Digits) + " [" + gr + "] - " +
                      IntegerToString(HN_COOL) + " bars";
             ce = (bullSide ? CLR_UP : CLR_DN);
            }
         }
-      else if(wname != "")
-        {
+      else if(wname != "" && sWatch == "")   // sWatch=="" guards the FLOW-gate
+        {                                    // refusal from being clobbered
          //--- the WAIT: name the location, name the triggers needed
          string dirWord = (eye.v.dir > 0 ? "UP" : (eye.v.dir < 0 ? "DOWN" : "RANGE"));
          string inWord  = (eye.v.dir == 0 ? "edges" :
@@ -316,7 +323,7 @@ public:
             sNeed = "need: rejection / break with the verdict";
          cn = CLR_DIM;
         }
-      else
+      else if(sWatch == "")                  // same guard for the silent state
         {
          sWatch = "no location in play";
          cw = CLR_DIM;
