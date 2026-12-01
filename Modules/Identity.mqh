@@ -5,6 +5,9 @@
 //| OWNERS: classification + the identity card. This module derives  |
 //| NO time meaning (Clock Law: MarketClock is the single owner).    |
 //+------------------------------------------------------------------+
+#ifndef IDENTITY_MQH
+#define IDENTITY_MQH
+
 enum EMarketType { MT_CRYPTO=0, MT_METALS=1, MT_ENERGY=2,
                    MT_INDEX=3,  MT_FOREX=4, MT_OTHER=5 };
 
@@ -102,3 +105,5 @@ bool Identity_Build(SIdentity &id)
                   DoubleToString(id.volMax, 2) + "/" + DoubleToString(id.volStep, 2);
    return(id.tickSize > 0 && id.tickValue > 0);
   }
+
+#endif // IDENTITY_MQH

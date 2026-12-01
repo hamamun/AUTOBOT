@@ -21,7 +21,10 @@
 //|   any strategy grading.                                          |
 //+------------------------------------------------------------------+
 // needs: Journal.mqh (transitions are journaled here - declared, guarded)
+#ifndef MARKETCLOCK_MQH
+#define MARKETCLOCK_MQH
 #include "Journal.mqh"
+
 
 enum EClockState { CS_OPEN=0, CS_CLOSED=1, CS_UNKNOWN=2 };
 
@@ -63,12 +66,13 @@ void Clock_BuildTimetable()
       g_tt[d].count = 0;
       for(int i=0; i<CLK_MAX_SESS; i++)
         {
-         datetime sFrom = 0, sTo = 0;
-         if(!SymbolInfoSessionTrade(_Symbol, (ENUM_DAY_OF_WEEK)d, i, sFrom, sTo))
-            break;
-         anyFound = true;
-         long f = (long)sFrom % 86400;
-         long t = (long)sTo   % 86400;
+         MqlDateTime sFrom, sTo;              // API contract: MqlDateTime& - NOT datetime
+         ZeroMemory(sFrom); ZeroMemory(sTo);  // (v3.17: the Chapter-1 compile error -
+         if(!SymbolInfoSessionTrade(_Symbol, (ENUM_DAY_OF_WEEK)d, (uint)i, sFrom, sTo))
+            break;                            //  every F7 died HERE: 'parameter
+         anyFound = true;                     //  conversion not allowed')
+         long f = (long)sFrom.hour*3600 + (long)sFrom.min*60 + (long)sFrom.sec;
+         long t = (long)sTo.hour*3600   + (long)sTo.min*60   + (long)sTo.sec;
          if(f == 0 && t == 0)
             t = 86400;                   // a full-day session quoted as 00:00-00:00
          g_tt[d].from[g_tt[d].count] = f;
@@ -187,5 +191,7 @@ string Clock_NextOpenText()
    long pcOffset  = (long)TimeLocal() - (long)TimeCurrent();   // sv->pc shift, approx
    datetime pcApprox = (datetime)((long)g_svNextOpen + pcOffset);
    return(TimeToString(g_svNextOpen, TIME_DATE|TIME_MINUTES) +
-          " (≈ " + TimeToString(pcApprox, TIME_MINUTES) + " PC)");
+          " (~ " + TimeToString(pcApprox, TIME_MINUTES) + " PC)");
   }
+
+#endif // MARKETCLOCK_MQH
