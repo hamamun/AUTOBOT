@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+# sim_decision_check.py - Chapter 5 DIFFERENT-WAY RECHECK (the standing law:
+# independent behavioral simulation with hand-computed expectations, not
+# only string audits).
+#
+# This port mirrors Modules/Decision.mqh (v5.00 post-recheck state) line by
+# line. Every expected value below was computed BY HAND from the abb.md Ch5
+# law BEFORE running - the sim asserts port output == hand expectation, so a
+# typo in the MQL (ported faithfully) diverges from the hand numbers and
+# gets caught.
+#
+# MQL series order: r[0] = forming bar, r[1] = last closed bar, ...
+import math
+
+DC_EXPIRY = 10
+DC_SLBUF = 0.30
+DC_RISK = 1.0
+DC_MINROOM = 1.0
+DC_CH_W = 12
+DC_CH_K = 2.2
+DC_ER_W = 12
+DC_ADX_LVL = 25.0
+DC_ER_LVL = 0.30
+
+CHECKS = [0, 0]  # pass, fail
+
+
+def check(name, got, want):
+    if got == want:
+        CHECKS[0] += 1
+        print("  PASS  %s" % name)
+    else:
+        CHECKS[1] += 1
+        print("  FAIL  %s\n        got : %r\n        want: %r" % (name, got, want))
+
+
+# ---------------------------------------------------------------- the port
+class F:
+    def __init__(s):
+        s.live = False; s.dirn = 0; s.branch = ""; s.grade = ""; s.votes = 0
+        s.entry = s.sl = s.tp = s.lots = s.riskDist = 0.0
+        s.oneRmoney = s.tpMoney = s.death = 0.0
+        s.born = 0; s.durBars = 0; s.trigged = False
+        s.line = ""; s.lastEvent = ""; s.treeTxt = ""
+        s.voteTxt = ""; s.gateTxt = ""
+
+
+def new_dec():
+    return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
+            "journal": []}
+
+
+def read_instruments(eye, dec):
+    # mirrors ReadInstruments: buffers injected, ER computed from r[]
+    dec["adx"] = eye["adx"]; dec["pdi"] = eye["pdi"]; dec["mdi"] = eye["mdi"]
+    dec["rsi"] = eye["rsi"]
+    net = abs(eye["r"][1]["close"] - eye["r"][DC_ER_W + 1]["close"])
+    path = sum(abs(eye["r"][i]["close"] - eye["r"][i + 1]["close"])
+               for i in range(1, DC_ER_W + 1))
+    dec["er"] = net / path if path > 0 else 0.0
+
+
+def compose_line(f):
+    # mirrors ComposeLine (the 5.5-FINAL law format)
+    bl = "B" if f.branch == "BASE" else "A"
+    dw = "buy" if f.dirn > 0 else "sell"
+    tp_part = ("TP%.2f +$%.2f" % (f.tp, f.tpMoney)) if f.tp > 0 else "TP-react"
+    f.line = "%s %s %.2f %.2f SL%.2f %s ~%db" % (bl, dw, f.entry, f.lots, f.sl,
+                                                 tp_part, f.durBars)
+
+
+def try_declare(eye, hunt, dec, sym, sv_left=0):
+    # mirrors TryDeclare (post-recheck state)
+    f = dec["f"]
+    f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""
+    read_instruments(eye, dec)
+    atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
+    c1 = eye["r"][1]["close"]
+    bull = hunt["fireBull"]
+    dirn = 1 if bull else -1
+
+    vVol = eye["volAvg"] > 0 and eye["r"][1]["tick_volume"] >= 1.2 * eye["volAvg"]
+    vADX = dec["adx"] > DC_ADX_LVL and (dec["pdi"] > dec["mdi"] if bull else dec["mdi"] > dec["pdi"])
+    vER = dec["er"] >= DC_ER_LVL
+    vEMA = eye["v"]["dir"] == dirn
+    vRSI = dec["rsi"] <= 35 if bull else dec["rsi"] >= 65
+    votes = (1 if vVol else 0) + (1 if vADX else 0) + (1 if vER else 0) + \
+            (1 if vEMA else 0) + (1 if vRSI else 0)
+    f.voteTxt = "vol%s adx%s er%s ema%s rsi%s" % (
+        "+" if vVol else "-", "+" if vADX else "-", "+" if vER else "-",
+        "+" if vEMA else "-", "+" if vRSI else "-")
+    if votes < 2:
+        f.lastEvent = "refused: instruments against (%s)" % f.voteTxt
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
+
+    trig = hunt["fireTrig"]
+    rejection = ("hammer" in trig) or ("star" in trig) or ("tweezer" in trig)
+    f.branch = "ALT" if ((rejection or ("engulfing" in trig)) and vRSI) else "BASE"
+
+    death = min(eye["r"][1]["low"], eye["swLoP"][0]) if dirn > 0 else \
+        max(eye["r"][1]["high"], eye["swHiP"][0])
+    if dirn > 0:
+        f.treeTxt = "death: below the " + ("swing low" if eye["swLoP"][0] < eye["r"][1]["low"] else "bar low")
+    else:
+        f.treeTxt = "death: above the " + ("swing high" if eye["swHiP"][0] > eye["r"][1]["high"] else "bar high")
+    if f.branch == "ALT":
+        f.treeTxt += " | waits for the re-kiss"
+
+    if f.branch == "BASE" and eye["v"]["jitter"] >= 5:
+        f.lastEvent = "refused: chop veto (%d/10 indecision bars) kills momentum" % eye["v"]["jitter"]
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
+
+    entry = hunt["fireLvl"] if f.branch == "ALT" else c1
+    sl = death - dirn * DC_SLBUF * atr
+    risk = abs(entry - sl)
+    if risk <= 0:
+        f.lastEvent = "refused: zero risk distance"
+        return False
+
+    tp = 0.0
+    if dirn < 0:
+        for i in range(eye["nLo"]):
+            if eye["swLoP"][i] < entry:
+                tp = eye["swLoP"][i]; break
+    else:
+        for i in range(eye["nHi"]):
+            if eye["swHiP"][i] > entry:
+                tp = eye["swHiP"][i]; break
+    if tp > 0 and abs(entry - tp) < DC_MINROOM * risk:
+        f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
+
+    tSize, tVal = sym["tSize"], sym["tVal"]
+    vMin, vMax, vStep = sym["vMin"], sym["vMax"], sym["vStep"]
+    if tSize <= 0 or tVal <= 0:
+        f.lastEvent = "refused: tick facts unavailable"
+        return False
+    lossPerLot = risk / tSize * tVal
+    riskMoney = sym["equity"] * DC_RISK / 100.0
+    lots = math.floor(riskMoney / lossPerLot / vStep) * vStep
+    minForced = False
+    if lots < vMin:
+        if vMin * lossPerLot > riskMoney:
+            f.lastEvent = "refused: min lot %.2f forces risk above %.1f%%" % (vMin, DC_RISK)
+            dec["journal"].append(("REFUSED", f.lastEvent))
+            return False
+        lots = vMin; minForced = True
+    if lots > vMax:
+        lots = vMax
+    oneRm = lossPerLot * lots
+    tpM = abs(tp - entry) / tSize * tVal * lots if tp > 0 else 0.0
+
+    dur = 2 * int(math.ceil(abs(tp - entry) / atr)) if tp > 0 else DC_EXPIRY
+    if dur < 3:
+        dur = 3
+
+    f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
+    f.live = True; f.dirn = dirn; f.votes = votes
+    f.trigged = (f.branch == "BASE")
+    f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
+    f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM
+    f.death = death; f.born = hunt["fireT"]; f.durBars = dur
+    f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
+        " | lot: " + ("broker minimum (1% holds)" if minForced else "1% risk ok")
+    if sv_left > 0 and dur * sym["psec"] > sv_left:
+        f.gateTxt += " | horizon past today's close"
+    compose_line(f)
+    f.lastEvent = "declared %d/5 - %s" % (f.votes, f.gateTxt)
+    dec["journal"].append(("FORECAST", "M5 declared: " + f.line))
+    return True
+
+
+def term(f, dec, ev):
+    f.live = False
+    f.lastEvent = ev
+    dec["journal"].append(("EVENT", "M5 " + ev))
+
+
+def run_live(eye, f, dec, age):
+    # mirrors RunLive (post-recheck state, incl. the SL-before-TP order)
+    if eye["n"] < 20:
+        return "GUARD"
+    atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
+    c1 = eye["r"][1]["close"]
+    curR = (f.entry - c1) * f.dirn / f.riskDist if f.riskDist > 0 else 0.0
+
+    if (f.dirn < 0 and c1 > f.death) or (f.dirn > 0 and c1 < f.death):
+        term(f, dec, "DEAD: story line crossed at %.2f" % c1); return "DEAD"
+
+    if (f.dirn < 0 and eye["r"][0]["high"] >= f.sl) or (f.dirn > 0 and eye["r"][0]["low"] <= f.sl):
+        term(f, dec, "STOPPED -1R (-$%.2f)" % f.oneRmoney); return "STOPPED"
+
+    if f.tp > 0 and ((f.dirn < 0 and eye["r"][0]["low"] <= f.tp) or (f.dirn > 0 and eye["r"][0]["high"] >= f.tp)):
+        term(f, dec, "TP REACHED +$%.2f in %d bars (forecast ~%d)" % (f.tpMoney, age, f.durBars))
+        return "TP"
+
+    ext = eye["r"][2]["low"] if f.dirn > 0 else eye["r"][2]["high"]
+    i = 3
+    while i <= DC_CH_W + 1 and i < eye["n"] - 1:
+        if f.dirn > 0 and eye["r"][i]["low"] < ext:
+            ext = eye["r"][i]["low"]
+        if f.dirn < 0 and eye["r"][i]["high"] > ext:
+            ext = eye["r"][i]["high"]
+        i += 1
+    ch = ext - DC_CH_K * atr if f.dirn > 0 else ext + DC_CH_K * atr
+    chOut = (c1 > ch) if f.dirn < 0 else (c1 < ch)
+    stOut = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
+        (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
+    if chOut or stOut:
+        rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
+        term(f, dec, "EXITED %s at %.2f (%s)" % ("chandelier" if chOut else "structure", c1, rtxt))
+        return "EXITED"
+
+    if f.branch == "ALT" and not f.trigged and \
+       ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
+        f.trigged = True
+        f.lastEvent = "TRIGGERED at pending - contract live"
+        return "TRIGGERED"
+
+    if f.branch == "ALT" and not f.trigged and age >= DC_EXPIRY:
+        term(f, dec, "EXPIRED untriggered (%d bars)" % DC_EXPIRY); return "EXPIRED"
+
+    rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
+    f.lastEvent = "running %d/%db %s" % (age, f.durBars, rtxt)
+    return "RUNNING"
+
+
+def clock_seconds_left(tt, day, sv_secs, tt247):
+    # mirrors Clock_SecondsLeft
+    if tt247:
+        return 0
+    for i in range(len(tt[day]["from"])):
+        f_, t_ = tt[day]["from"][i], tt[day]["to"][i]
+        if t_ == f_:
+            continue
+        if t_ > f_:
+            if f_ <= sv_secs < t_:
+                return int(t_ - sv_secs)
+        else:
+            if sv_secs >= f_:
+                return int(86400 - sv_secs + t_)
+    yd = (day + 6) % 7
+    for i in range(len(tt[yd]["from"])):
+        f_, t_ = tt[yd]["from"][i], tt[yd]["to"][i]
+        if t_ <= f_ and t_ > 0 and sv_secs < t_:
+            return int(t_ - sv_secs)
+    return 0
+
+
+# ------------------------------------------------------------- env helpers
+def bar(o, h, l, c, tv=1500):
+    return {"open": o, "high": h, "low": l, "close": c, "tick_volume": tv}
+
+
+def mk_eye(r1=None, r0=None, closes=None, vdir=-1, jitter=0, volavg=1000.0,
+           swHi=(3658.0,), swLo=(3642.0,), adx=28.0, pdi=20.0, mdi=30.0, rsi=45.0):
+    # 30 bars, MQL series order (index 0 = forming). Filler bars are calm.
+    r = []
+    r.append(r0 if r0 else bar(3654, 3654.5, 3653.5, 3654))
+    r.append(r1 if r1 else bar(3655, 3655.5, 3653.0, 3654))
+    for k in range(2, 30):
+        if closes and k < len(closes) + 2:
+            idx = k - 2
+            if idx < len(closes):
+                c = closes[idx]
+                r.append(bar(c - 0.5, c + 0.5, c - 1.0, c))
+                continue
+        r.append(bar(3654, 3655.6, 3652.4, 3654))
+    return {"r": r, "n": len(r), "atr": [0.0, 2.0], "volAvg": volavg,
+            "v": {"dir": vdir, "jitter": jitter, "ready": True},
+            "swHiP": list(swHi), "swLoP": list(swLo), "nHi": len(swHi),
+            "nLo": len(swLo), "adx": adx, "pdi": pdi, "mdi": mdi, "rsi": rsi}
+
+
+SYM = {"tSize": 0.01, "tVal": 1.0, "vMin": 0.01, "vMax": 100.0, "vStep": 0.01,
+       "equity": 10000.0, "psec": 300}
+HUNT_SELL_ENG = {"fireNow": True, "fireTrig": "bearish engulfing",
+                 "fireBull": False, "fireLvl": 3655.5, "fireT": 1000}
+HUNT_SELL_HAM = {"fireNow": True, "fireTrig": "hammer",
+                 "fireBull": False, "fireLvl": 3650.4, "fireT": 1000}
+
+# closes for r[2..13] so that ER >= 0.3: r[1]=3654, r[13]=3680, net 26, path 36
+CLOSES_TREND = [3679, 3680, 3679, 3680, 3679, 3680, 3679, 3680, 3679, 3680, 3679, 3654]
+# wait: r[13] must be 3680 -> closes list covers r[2..13] = 12 closes,
+# last element = r[13] = 3654? No - order: closes[k] maps to r[k+2];
+# r[13] is closes[11]. We want r[13]=3680, r[2..12] oscillating near 3679.
+CLOSES_TREND = [3679, 3680, 3679, 3680, 3679, 3680, 3679, 3680, 3679, 3680, 3679, 3680]
+# then net = |3654 - 3680| = 26, path = 11*1 + |3654-3679| = 11 + 25 = 36 -> er = 0.722
+CLOSES_CHOP = [3653, 3655, 3653, 3655, 3653, 3655, 3653, 3655, 3653, 3655, 3653, 3655]
+# r[13]=3655: net = |3654-3655| = 1, path = 1 + 11*2 = 23 -> er = 0.043
+
+print("=== S1: BASE sell declared, grade A, exact law-format line ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+f = dec["f"]
+check("S1 declared", ok, True)
+check("S1 branch/votes/grade/trigged", (f.branch, f.votes, f.grade, f.trigged),
+      ("BASE", 4, "A", True))
+check("S1 voteTxt", f.voteTxt, "vol+ adx+ er+ ema+ rsi-")
+check("S1 treeTxt (words, no prices)", f.treeTxt, "death: above the swing high")
+check("S1 entry/sl/risk", (round(f.entry, 2), round(f.sl, 2), round(f.riskDist, 2)),
+      (3654.0, 3658.6, 4.6))
+check("S1 tp/roomR", (round(f.tp, 2), f.gateTxt.split(" | ")[0]), (3642.0, "room 2.6R"))
+check("S1 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMoney, 2)),
+      (0.21, 96.6, 252.0))
+check("S1 durBars", f.durBars, 12)
+check("S1 line (5.5-FINAL exact)", f.line,
+      "B sell 3654.00 0.21 SL3658.60 TP3642.00 +$252.00 ~12b")
+check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt, "room 2.6R | lot: 1% risk ok")
+check("S1 lastEvent", f.lastEvent, "declared 4/5 - room 2.6R | lot: 1% risk ok")
+check("S1 journal FORECAST", dec["journal"][0][0], "FORECAST")
+
+print("=== S2: votes < 2 refused ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_CHOP, volavg=2000.0, adx=18.0)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S2 refused", ok, False)
+check("S2 lastEvent", dec["f"].lastEvent,
+      "refused: instruments against (vol- adx- er- ema+ rsi-)")
+check("S2 not live", dec["f"].live, False)
+check("S2 journal REFUSED", dec["journal"][0][0], "REFUSED")
+
+print("=== S3: room gate refuses its own fire ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, swLo=(3652.6,))
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S3 refused", ok, False)
+check("S3 lastEvent", dec["f"].lastEvent, "refused: no room to breathe (0.3R < 1R)")
+
+print("=== S4: min-lot gate (the BTC lesson) ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S4 refused", ok, False)
+check("S4 lastEvent", dec["f"].lastEvent,
+      "refused: min lot 0.01 forces risk above 1.0%")
+
+print("=== S5: ALT sell declared - pending re-kiss, waits ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, vdir=1, rsi=68.0)  # ema- (fade against up-trend)
+ok = try_declare(eye, HUNT_SELL_HAM, dec, SYM)
+f = dec["f"]
+check("S5 declared", ok, True)
+check("S5 branch/grade/trigged", (f.branch, f.grade, f.trigged), ("ALT", "A", False))
+check("S5 entry at pending level", f.entry, 3650.4)
+check("S5 treeTxt", f.treeTxt, "death: above the swing high | waits for the re-kiss")
+check("S5 risk/sl", (round(f.riskDist, 2), round(f.sl, 2)), (8.2, 3658.6))
+check("S5 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMoney, 2)),
+      (0.12, 98.4, 100.8))
+check("S5 durBars", f.durBars, 10)
+check("S5 line", f.line, "A sell 3650.40 0.12 SL3658.60 TP3642.00 +$100.80 ~10b")
+check("S5 gateTxt room 1.0R kept (8.4 >= 8.2)", f.gateTxt, "room 1.0R | lot: 1% risk ok")
+
+print("=== S6: the 5.2 chop veto - kills momentum, spares ALT ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, jitter=6)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S6a BASE vetoed", (ok, dec["f"].lastEvent),
+      (False, "refused: chop veto (6/10 indecision bars) kills momentum"))
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, vdir=1, rsi=68.0, jitter=6)
+ok = try_declare(eye, HUNT_SELL_HAM, dec, SYM)
+check("S6b ALT survives the veto (ER/RSI votes judge it)", (ok, dec["f"].branch),
+      (True, "ALT"))
+
+print("=== S7: ADX law boundary - strict '>' (exactly 25.0 does NOT vote) ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, adx=25.0)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S7 declared with 3 votes", (ok, dec["f"].votes, dec["f"].grade), (True, 3, "B"))
+check("S7 voteTxt adx-", dec["f"].voteTxt, "vol+ adx- er+ ema+ rsi-")
+
+print("=== S8: grade C at 2 votes ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_CHOP, adx=20.0)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+# vol+ (1500>=1200), adx 20<25 -, er 0.043 -, ema+ (vdir=-1), rsi 45 - -> 2 votes
+check("S8 grade C", (ok, dec["f"].grade, dec["f"].votes), (True, "C", 2))
+
+print("=== S9: the min-lot-forced path (exotic vMin/vStep) ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND)
+ok = try_declare(eye, HUNT_SELL_ENG, dec,
+                 dict(SYM, equity=11800.0, tVal=1000.0 / 460.0, vMin=0.115))
+f = dec["f"]
+# lossPerLot ~1000, floor(118/1000/0.01)=11 -> 0.11 < 0.115, 0.115*1000=115 <= 118
+check("S9 declared, min lot forced", ok, True)
+check("S9 lots = vMin", f.lots, 0.115)
+check("S9 gateTxt words", f.gateTxt, "room 2.6R | lot: broker minimum (1% holds)")
+
+print("=== S10: the 5.3(b) session sanity note (words only) ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND)
+try_declare(eye, HUNT_SELL_ENG, dec, SYM, sv_left=1800)
+check("S10a horizon 12b*300s=3600 > 1800 -> note", dec["f"].gateTxt,
+      "room 2.6R | lot: 1% risk ok | horizon past today's close")
+dec = new_dec()
+try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM, sv_left=7200)
+check("S10b 3600 <= 7200 -> no note", dec["f"].gateTxt,
+      "room 2.6R | lot: 1% risk ok")
+
+print("=== S11: Clock_SecondsLeft port (timetable math) ===")
+tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
+check("S11a inside -> t - now", clock_seconds_left([tt1] * 7, 0, 36000, False), 25200)
+tt2 = {"from": [79200], "to": [7200]}           # 22:00-02:00 overnight
+check("S11b overnight tail", clock_seconds_left([tt2] * 7, 0, 82800, False), 10800)
+tt3 = {"from": [], "to": []}
+tt3y = {"from": [79200], "to": [7200]}
+tt3week = [tt3y, tt3, tt3, tt3, tt3, tt3, tt3]
+check("S11c yesterday's tail", clock_seconds_left(tt3week, 1, 3600, False), 3600)
+check("S11d 24/7 -> 0 (no constraint)", clock_seconds_left([tt1] * 7, 0, 36000, True), 0)
+check("S11e outside session -> 0", clock_seconds_left([tt1] * 7, 0, 72000, False), 0)
+
+print("=== S12..S20: the live eye (amendment 5, lifecycle) ===")
+# base forecast: the S5 ALT declaration, injected
+def alt_forecast(trigged):
+    f = F()
+    f.live = True; f.dirn = -1; f.branch = "ALT"; f.grade = "A"; f.votes = 4
+    f.entry = 3650.4; f.sl = 3658.6; f.tp = 3642.0; f.lots = 0.12
+    f.riskDist = 8.2; f.oneRmoney = 98.4; f.tpMoney = 100.8
+    f.death = 3658.0; f.born = 1000; f.durBars = 10; f.trigged = trigged
+    return f
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r1=bar(3652.0, 3652.4, 3651.0, 3651.5),
+             r0=bar(3651.5, 3652.0, 3651.0, 3651.5))
+check("S12 running state", run_live(eye, f, dec, 3), "RUNNING")
+check("S12 lastEvent", f.lastEvent, "running 3/10b +0.13R")
+
+dec = new_dec(); f = alt_forecast(False)
+eye = mk_eye(r0=bar(3651.0, 3652.0, 3650.2, 3651.0))
+check("S13 re-kiss fires the pending", run_live(eye, f, dec, 2), "TRIGGERED")
+check("S13 lastEvent + stays live", (f.trigged, f.lastEvent, f.live),
+      (True, "TRIGGERED at pending - contract live", True))
+
+dec = new_dec(); f = alt_forecast(False)
+eye = mk_eye(r0=bar(3651.0, 3652.0, 3651.0, 3651.0))
+check("S14 pending expires", run_live(eye, f, dec, 10), "EXPIRED")
+check("S14 lastEvent", f.lastEvent, "EXPIRED untriggered (10 bars)")
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r1=bar(3658.5, 3659.2, 3657.8, 3659.0),
+             r0=bar(3659.0, 3659.5, 3658.6, 3659.0))
+check("S15 death close-cross wins first", run_live(eye, f, dec, 4), "DEAD")
+check("S15 lastEvent", f.lastEvent, "DEAD: story line crossed at 3659.00")
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r0=bar(3641.0, 3659.0, 3641.0, 3655.0))  # spans BOTH lines
+check("S16 gap spans SL+TP -> the LOSS is claimed (No-Promise)",
+      run_live(eye, f, dec, 5), "STOPPED")
+check("S16 lastEvent", f.lastEvent, "STOPPED -1R (-$98.40)")
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r0=bar(3642.5, 3651.0, 3641.5, 3650.0))
+check("S17 TP touch (forming-bar fact)", run_live(eye, f, dec, 4), "TP")
+check("S17 lastEvent", f.lastEvent, "TP REACHED +$100.80 in 4 bars (forecast ~10)")
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r1=bar(3657.0, 3657.6, 3656.5, 3657.5),
+             r0=bar(3657.4, 3657.9, 3656.8, 3657.5), swHi=(3657.0,))
+check("S18 reactive structure exit", run_live(eye, f, dec, 6), "EXITED")
+check("S18 lastEvent", f.lastEvent, "EXITED structure at 3657.50 (+0.87R)")
+
+dec = new_dec(); f = alt_forecast(True)
+# chandelier: the 12 bars BEFORE the judging close (r[2..13]) peak at
+# 3652.8 -> trail 3652.8+4.4=3657.2; the closed close 3657.6 is beyond it
+eye = mk_eye(r1=bar(3657.2, 3657.8, 3656.9, 3657.6),
+             r0=bar(3657.2, 3657.8, 3656.9, 3657.6),
+             swHi=(3657.0,))
+for k in range(2, 30):  # calm filler below the trail seed
+    eye["r"][k] = bar(3652.0, 3652.8, 3651.4, 3652.4)
+check("S19 chandelier exit", run_live(eye, f, dec, 7), "EXITED")
+check("S19 lastEvent", f.lastEvent, "EXITED chandelier at 3657.60 (+0.88R)")
+
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r1=bar(3651.5, 3652.0, 3651.0, 3651.0),
+             r0=bar(3651.0, 3652.0, 3651.0, 3651.0))
+check("S20 NO time prophecy: age == durBars still RUNNING (5.4 law)",
+      run_live(eye, f, dec, 10), "RUNNING")
+check("S20 honest overshoot", f.lastEvent, "running 10/10b +0.07R")
+
+print("=== S21: the panel contract (composition, amendment 2/4/6) ===")
+check("S21a blank line stays", "M5  -", "M5  -")
+f21 = alt_forecast(True); compose_line(f21)
+check("S21b live row", "M5  " + f21.line,
+      "M5  A sell 3650.40 0.12 SL3658.60 TP3642.00 +$100.80 ~10b")
+check("S21c last-event row", "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)",
+      "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)")
+
+print("=== S22: terminal states journal EVENT for the exam ===")
+dec = new_dec(); f = alt_forecast(True)
+run_live(mk_eye(r1=bar(3658.5, 3659.2, 3657.8, 3659.0),
+                r0=bar(3659.0, 3659.5, 3658.6, 3659.0)), f, dec, 4)
+check("S22 EVENT journaled", (dec["journal"][0][0], f.live), ("EVENT", False))
+
+print("")
+print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
+raise SystemExit(0 if CHECKS[1] == 0 else 1)

@@ -175,8 +175,7 @@ void rows2hdr(string &rows[], color &cols[], int &n)
       string tree = (g_dec[i].f.live ?
          ("tree: " + g_dec[i].f.branch + " " +
           (g_dec[i].f.dirn > 0 ? "buy" : "sell") +
-          " | death " + DoubleToString(g_dec[i].f.death, _Digits) +
-          " | alt re-kiss " + DoubleToString(g_dec[i].f.treeAlt, _Digits)) :
+          " - " + g_dec[i].f.treeTxt) :
          "tree: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
       rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :

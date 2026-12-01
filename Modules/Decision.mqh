@@ -58,7 +58,7 @@ struct SForecast
    bool     trigged;      // ALT: the pending has been touched
    string   line;         // the MAIN FORECAST row
    string   lastEvent;    // the MAIN last-event row
-   double   treeBase, treeAlt;   // for the secondary detail rows
+   string   treeTxt;      // the tree in WORDS (amendment 1: no numbers on the PLAN)
    string   voteTxt, gateTxt;
   };
 
@@ -86,11 +86,9 @@ public:
       f.live = false; f.dirn = 0; f.branch = ""; f.grade = ""; f.votes = 0;
       f.entry = 0; f.sl = 0; f.tp = 0; f.lots = 0; f.riskDist = 0;
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
-      f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeBase = 0; f.treeAlt = 0;
+      f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
      }
-
-   double BD(CPerception &e, int i) { return(MathAbs(e.r[i].close - e.r[i].open)); }
 
    //----------------------------------------------------------------
    // instrument readings (closed bars)
@@ -118,8 +116,11 @@ public:
    //----------------------------------------------------------------
    double Chandelier(CPerception &eye, int dirn)
      {
-      double ext = (dirn > 0 ? eye.r[1].low : eye.r[1].high);
-      for(int i=2; i<=DC_CH_W && i<eye.n-1; i++)
+      // the trail stands on the 12 bars BEFORE the judging close (bars
+      // 2..13) - seeding with bar 1 itself would make "close beyond the
+      // trail" impossible (the bar's extreme contains its own close)
+      double ext = (dirn > 0 ? eye.r[2].low : eye.r[2].high);
+      for(int i=3; i<=DC_CH_W+1 && i<eye.n-1; i++)
         {
          if(dirn > 0 && eye.r[i].low  < ext) ext = eye.r[i].low;
          if(dirn < 0 && eye.r[i].high > ext) ext = eye.r[i].high;
@@ -169,7 +170,7 @@ public:
 
       //--- votes (5 instruments, each for/against the fire's story)
       bool vVol   = (eye.volAvg > 0 && (double)eye.r[1].tick_volume >= 1.2*eye.volAvg);
-      bool vADX   = (adx >= DC_ADX_LVL && (bull ? pdi > mdi : mdi > pdi));
+      bool vADX   = (adx > DC_ADX_LVL && (bull ? pdi > mdi : mdi > pdi));
       bool vER    = (er >= DC_ER_LVL);
       bool vEMA   = (eye.v.dir == dirn);
       bool vRSI   = (bull ? rsi <= 35 : rsi >= 65);   // exhaustion at edges
@@ -191,6 +192,19 @@ public:
       //--- DEATH: the story falsifier (structure the boss)
       double death = (dirn > 0 ? MathMin(eye.r[1].low, eye.swLoP[0])
                                : MathMax(eye.r[1].high, eye.swHiP[0]));
+      f.treeTxt = (dirn > 0 ?
+         "death: below the " + (eye.swLoP[0] < eye.r[1].low ? "swing low" : "bar low") :
+         "death: above the " + (eye.swHiP[0] > eye.r[1].high ? "swing high" : "bar high"));
+      if(f.branch == "ALT") f.treeTxt += " | waits for the re-kiss";
+
+      //--- the house chop veto (5.2: chop kills every MOMENTUM branch;
+      //    an ALT pullback is left to the ER/RSI votes)
+      if(f.branch == "BASE" && eye.v.jitter >= 5)
+        {
+         f.lastEvent = "refused: chop veto (" + IntegerToString(eye.v.jitter) +
+                       "/10 indecision bars) kills momentum";
+         return(false);
+        }
 
       //--- ENTRY: working branch on close, ALT at the pending re-kiss
       double entry = (f.branch == "ALT" ? hunt.fireLvl : c1);
@@ -229,6 +243,7 @@ public:
       double lossPerLot = risk / tSize * tVal;
       double riskMoney = AccountInfoDouble(ACCOUNT_EQUITY) * DC_RISK / 100.0;
       double lots = MathFloor(riskMoney / lossPerLot / vStep) * vStep;
+      bool minForced = false;
       if(lots < vMin)
         {
          if(vMin * lossPerLot > riskMoney)
@@ -237,7 +252,7 @@ public:
                           " forces risk above " + DoubleToString(DC_RISK, 1) + "%";
             return(false);
            }
-         lots = vMin;
+         lots = vMin; minForced = true;
         }
       if(lots > vMax) lots = vMax;
       double oneRm = lossPerLot * lots;
@@ -256,10 +271,11 @@ public:
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = fireBar; f.durBars = dur;
-      f.treeBase = death; f.treeAlt = hunt.fireLvl;
       f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
-                  " | lot " + DoubleToString(lots, 2) + " (" + DoubleToString(DC_RISK, 1) +
-                  "% = " + DoubleToString(oneRm, 2) + ")";
+                  " | lot: " + (minForced ? "broker minimum (1% holds)" : "1% risk ok");
+      int svLeft = Clock_SecondsLeft();                  // 5.3(b): the horizon
+      if(svLeft > 0 && dur*PeriodSeconds(tf) > svLeft)   // vs the session, words only
+         f.gateTxt += " | horizon past today's close";
       ComposeLine();
       f.lastEvent = "declared " + IntegerToString(f.votes) + "/5 - " + f.gateTxt;
       return(true);
@@ -281,16 +297,19 @@ public:
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
         { Terminate("DEAD: story line crossed at " + DoubleToString(c1, _Digits)); return; }
 
-      //--- touch events: price FACTS on the forming bar (real time)
+      //--- touch events: price FACTS on the forming bar (real time).
+      //    SL checked FIRST: if a missed-tick gap ever spans both lines,
+      //    the honest claim is the loss (No-Promise Law - the exam never
+      //    counts a profit it did not see happen first)
+      if((f.dirn < 0 && eye.r[0].high >= f.sl) || (f.dirn > 0 && eye.r[0].low <= f.sl))
+        { Terminate("STOPPED -1R (-$" + DoubleToString(f.oneRmoney, 2) + ")"); return; }
       if(f.tp > 0 && ((f.dirn < 0 && eye.r[0].low <= f.tp) || (f.dirn > 0 && eye.r[0].high >= f.tp)))
         {
-         Terminate("TP REACHED +" + DoubleToString(f.tpMoney, 2) +
+         Terminate("TP REACHED +$" + DoubleToString(f.tpMoney, 2) +
                    " in " + IntegerToString(age) + " bars (forecast ~" +
                    IntegerToString(f.durBars) + ")");
          return;
         }
-      if((f.dirn < 0 && eye.r[0].high >= f.sl) || (f.dirn > 0 && eye.r[0].low <= f.sl))
-        { Terminate("STOPPED -1R (-" + DoubleToString(f.oneRmoney, 2) + ")"); return; }
 
       //--- reactive exits: structure line OR chandelier, whichever first
       double ch = Chandelier(eye, f.dirn);
@@ -314,12 +333,11 @@ public:
          return;
         }
 
-      //--- expiry: pending never triggered / horizon ended
+      //--- expiry: ONLY the pending that never re-kissed dies by the
+      //    clock (plan expiry, 5.4). A live contract ends reactive -
+      //    never by time ("no time prophecy"); running x may pass y
       if(f.branch == "ALT" && !f.trigged && age >= DC_EXPIRY)
         { Terminate("EXPIRED untriggered (" + IntegerToString(DC_EXPIRY) + " bars)"); return; }
-      if((f.branch == "BASE" || f.trigged) && age >= f.durBars)
-        { Terminate("HORIZON ENDED (" + IntegerToString(f.durBars) +
-                    " bars) at " + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R"); return; }
 
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
@@ -336,10 +354,11 @@ public:
 
    void ComposeLine()
      {
+      string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format
       string dw = (f.dirn > 0 ? "buy" : "sell");
-      string tpPart = (f.tp > 0 ? StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney) : "TP-reac");
-      f.line = StringFormat("%s %s %.2f %.2fl SL%.2f %s ~%db",
-                            f.branch, dw, f.entry, f.lots, f.sl, tpPart, f.durBars);
+      string tpPart = (f.tp > 0 ? StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney) : "TP-react");
+      f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s ~%db",
+                            bl, dw, f.entry, f.lots, f.sl, tpPart, f.durBars);
      }
   };
 #endif // DECISION_MQH

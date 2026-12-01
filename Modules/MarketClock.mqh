@@ -107,6 +107,38 @@ bool Clock_InSession(int day, long svSecs)
    return(false);
   }
 
+//--- 5.3(b): seconds left in today's session (server clock). 0 = unknown
+//--- or unconstrained (24/7) - the Decision's horizon note reads this.
+int Clock_SecondsLeft()
+  {
+   if(g_tt247) return(0);                          // no closing time exists
+   datetime svNow = TimeCurrent();                 // the same clock as Update
+   long     svSecs = (long)svNow % 86400;
+   MqlDateTime dt;
+   TimeToStruct(svNow, dt);
+   int      day = dt.day_of_week;
+   for(int i=0; i<g_tt[day].count; i++)
+     {
+      long f = g_tt[day].from[i], t = g_tt[day].to[i];
+      if(t == f) continue;
+      if(t > f)
+        {
+         if(svSecs >= f && svSecs < t) return((int)(t - svSecs));
+        }
+      else
+        {
+         if(svSecs >= f) return((int)(86400 - svSecs + t));   // overnight: tail past midnight
+        }
+     }
+   int yd = (day + 6) % 7;
+   for(int i=0; i<g_tt[yd].count; i++)
+     {
+      long f = g_tt[yd].from[i], t = g_tt[yd].to[i];
+      if(t <= f && t > 0 && svSecs < t) return((int)(t - svSecs));
+     }
+   return(0);                                      // not in session - no note
+  }
+
 //--- THE tick. Returns true when the state CHANGED (already journaled).
 bool Clock_Update()
   {
