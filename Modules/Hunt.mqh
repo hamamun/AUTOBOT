@@ -296,7 +296,8 @@ public:
                string snap = tfName + " " + eye.v.line + " | " + o1.tfName + " " + o1.v.line +
                              " | " + o2.tfName + " " + o2.v.line;
                Journal_Log("OPPORTUNITY",
-                           tfName + ": " + trig + (isBreak ? " " : " at ") +
+                           tfName + ": " + trig +
+                           (isBreak ? " " : " at " + lname + " ") +
                            DoubleToString(lvl, _Digits) + " [" + gr + "]",
                            snap);
               }

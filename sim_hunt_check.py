@@ -132,7 +132,7 @@ class Hunt:
                 where="" if isBreak else " @ "+lname
                 if key!=s.lastKey:
                     s.lastKey=key
-                    s.journal.append(f"{s.name}: {trig}{' ' if isBreak else ' at '}{dbl(lvl)} [{gr}]")
+                    s.journal.append(f"{s.name}: {trig}{' ' if isBreak else ' at '+lname+' '}{dbl(lvl)} [{gr}]")
                 s.event=f"FIRED: {trig}{where} {dbl(lvl)} [{gr}] - {HN_COOL} bars"
         elif wname!="" and s.watch=="":
             dw={1:"UP",-1:"DOWN",0:"RANGE"}[v.dir]
