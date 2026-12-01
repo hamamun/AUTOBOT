@@ -194,7 +194,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
 | Ch.4 THE HUNT | **APPROVED + BUILT v4.02** (independent scenario simulation of the hunt logic, 15 checks: found and fixed 3 real defects - the FLOW-gate refusal message was clobbered by the watching branch, FIRED flashed to cooldown mid-bar on the fire bar, T5 wording doubled the level 'break of LL @ LL'; S1-S12 scenarios all pass, journal rows exact) (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Ch4 polish v4.03 (from the user's FIRST LIVE SCREENSHOT) | **BUILT** - (1) WIDTH LAW upgraded: per-char width MEASURED once via TextGetSize (v2-proven API) with safe fallback to 10px - the fixed 8px guess cut real text on DPI-scaled Windows; cap 900->1100. (2) FLOW wording: a RANGE eye is now 'M15 flat while M5 ^' - 'against' is reserved for true opposition. |
-| Ch.5 THE DECISION | **SPEC COMPLETE - BUILD PENDING** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only) |
+| Ch.5 THE DECISION | **APPROVED (7-amendment panel contract) + BUILT v5.00** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only) |
 
 ---
 
@@ -337,6 +337,29 @@ bars at the measured pace" - never as certainty.
   combinations validated best.
 - STILL ADVISOR-ONLY: no orders. The hands remain a future chapter,
   built only on user approval.
+
+### 5.5-FINAL PANEL CONTRACT (the user's 7 amendments - LAW)
+
+1. SECONDARY panel: the P L A N section = HOW it decided, in detail
+   (tree, votes, gates) - the reasoning, NOT the entry/SL/TP numbers.
+2. MAIN panel: new F O R E C A S T section - 3 lines, one per TF, in
+   the exact order ENTRY > LOT > SL > TP price + $amount > duration.
+3. Three timeframes -> three independent forecasts, declared separately.
+4. No forecast on a TF -> the line stays, blank ("M5  -").
+5. THE FORECAST IS NEVER ONE-SHOT: it stays live like the trader's eye -
+   updated every closed bar, touched events tracked real time, withdrawn
+   on death, revised while conditions change.
+6. THREE MORE LINES under the same group: the LAST EVENT of each TF
+   (real-time): declared / running (bar x of y) / TP REACHED +$ /
+   STOPPED -1R / EXITED (structure or chandelier) / DEAD / EXPIRED.
+7. THE FORECAST IS THE CORE OF THE PROJECT: the future hands chapter
+   may place orders ONLY on a live declared FORECAST - nothing else.
+   (This is the single source of truth for auto-trading.)
+
+Main FORECAST row format (illustrative):
+  M5  B sell 3655.00 0.05 SL3657.80 TP3642.60 +$9.80 ~6b
+Last-event row format:
+  M5  last: TP REACHED +$9.80 in 5 bars (forecast ~6)
 
 ### 5.6 Defaults pending user override
 
