@@ -9,6 +9,15 @@
 
 ## Chapter 0 - What AUTOBOT inherits (the lessons, paid in full)
 
+**THE TYPE-LEVEL LESSON (v3.17, paid for with five failed F7s):** name-resolution
+audits, brace balance, string inventories and logic simulations CANNOT catch an
+API SIGNATURE MISMATCH. Clock_BuildTimetable passed `datetime` where
+SymbolInfoSessionTrade demands `MqlDateTime&` - five audit methods all passed
+while every F7 failed with 'parameter conversion not allowed'. Final defense,
+mandatory before any build ships: a LINE-BY-LINE COMPILE-SIMULATION READ of
+every changed file, checking each API call's signature against the MQL5
+reference. The user's repeated 'still got error' was the trigger that found it.
+
 The 21-PR SmartTrader history is not code to copy - it is *knowledge*. The paid-for
 truths that shape everything below:
 
@@ -200,7 +209,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED - user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.16** (all 6 steps AS TAUGHT incl. the H4 tide; final contract audit PASS - 4 latent defects found and fixed: Identity AND MarketClock include guards, FLOW with-tide wording, stale agePrevDir assignment (F7 undeclared identifier - the user's reported error; caught by the NEW identifier-resolution audit)) (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.17** (all 6 steps AS TAUGHT incl. the H4 tide; full re-verification of ALL chapters: 5 defects fixed - Identity + MarketClock include guards, FLOW with-tide wording, stale agePrevDir, and THE CHAPTER-1 COMPILE BLOCKER: SymbolInfoSessionTrade needs MqlDateTime& not datetime - every F7 died on 'parameter conversion not allowed' since the first build) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
