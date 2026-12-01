@@ -23,6 +23,9 @@
 // needs: Journal.mqh (transitions are journaled here - declared, guarded)
 #include "Journal.mqh"
 
+#ifndef MARKETCLOCK_MQH
+#define MARKETCLOCK_MQH
+
 enum EClockState { CS_OPEN=0, CS_CLOSED=1, CS_UNKNOWN=2 };
 
 #define CLK_MAX_SESS 8                     // broker windows per weekday (generous)
@@ -189,3 +192,5 @@ string Clock_NextOpenText()
    return(TimeToString(g_svNextOpen, TIME_DATE|TIME_MINUTES) +
           " (~ " + TimeToString(pcApprox, TIME_MINUTES) + " PC)");
   }
+
+#endif // MARKETCLOCK_MQH
