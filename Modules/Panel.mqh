@@ -1,13 +1,19 @@
 //+------------------------------------------------------------------+
-//| Modules/Panel.mqh - the readable face (Chapter 3 scope)          |
-//| A DUMB RENDERER: the orchestrator decides the face and composes  |
+//| Modules/Panel.mqh - the readable face (Ch1 + Ch3 + Ch4 scope)    |
+//| A DUMB RENDERER: the orchestrator decides the faces and composes |
 //| the rows; this module only paints. It derives NO time, NO facts, |
-//| NO verdicts.                                                     |
+//| NO verdicts, NO opportunities.                                   |
+//|                                                                  |
+//| TWO PANELS (Ch4 contract, user-specified):                       |
+//|   MAIN panel  - prefix AB1_, x=8: brand header, live row, TREND. |
+//|   SECONDARY   - prefix AB2_, RIGHT of the main panel: the        |
+//|   OPPORTUNITY section (calculation / working progress - never a  |
+//|   decision). Shown only when the orchestrator asks (the input    |
+//|   "secondary panel", default false).                             |
 //|                                                                  |
 //| WIDTH LAW (v2 lesson, carried): char-count sizing with a safe    |
 //| constant - NO TextGetSize (silent zero on some PCs), no DPI      |
-//| guesses. Truncation is impossible at current row sizes.          |
-//| DIVIDER convention: a row of exactly "---" renders as a 1px line.|
+//| guesses. DIVIDER: a row of exactly "---" renders as a 1px line.  |
 //| Palette: the user-approved Midnight Slate (v2 contract).         |
 //| NEEDS: AutoVer.mqh (AB_VER) - included by the orchestrator first.|
 //+------------------------------------------------------------------+
@@ -16,6 +22,7 @@
 #include "AutoVer.mqh"
 
 #define OBJ_P     "AB1_"
+#define OBJ_S     "AB2_"
 #define P_FONT    10
 #define P_ROWH    (P_FONT + 7)
 #define P_CHARW   8                                  // safe per-char px (see WIDTH LAW)
@@ -28,9 +35,15 @@
 #define CLR_DIM   C'122,132,146'                     // labels, idle
 #define CLR_UP    C'72,187,133'                      // jade  - up
 #define CLR_DN    C'231,111,92'                      // coral - down
-#define CLR_INFO  C'110,168,220'                     // steel - info (flow line)
+#define CLR_INFO  C'110,168,220'                     // steel - info (flow/cooldown)
 
-void Panel_Paint(string &rows[], color &cols[], int n)
+int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
+
+//----------------------------------------------------------------
+// the one painter (internal): a column of rows at x0
+// returns the panel width so the caller can place the next panel
+//----------------------------------------------------------------
+int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], int n)
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
    int maxLen = 0;
@@ -42,7 +55,7 @@ void Panel_Paint(string &rows[], color &cols[], int n)
    if(w > 900) w = 900;
    int h = n * P_ROWH + 14;
 
-   string bg = OBJ_P + "BG";
+   string bg = pfx + "BG";
    if(ObjectFind(0, bg) < 0)
      {
       ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);
@@ -54,33 +67,36 @@ void Panel_Paint(string &rows[], color &cols[], int n)
       ObjectSetInteger(0, bg, OBJPROP_BACK, false);
      }
    ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, 8);
+   ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, x0);
    ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, 8);
    ObjectSetInteger(0, bg, OBJPROP_XSIZE, w);
    ObjectSetInteger(0, bg, OBJPROP_YSIZE, h);
 
-   //--- title strip behind row 0 (the brand header sits on it)
-   string tb = OBJ_P + "TBG";
-   if(ObjectFind(0, tb) < 0)
+   //--- title strip behind row 0 (main panel only - the brand header)
+   if(strip)
      {
-      ObjectCreate(0, tb, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, tb, OBJPROP_BGCOLOR, C'26,32,42');
-      ObjectSetInteger(0, tb, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-      ObjectSetInteger(0, tb, OBJPROP_COLOR, C'26,32,42');
-      ObjectSetInteger(0, tb, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, tb, OBJPROP_HIDDEN, true);
-      ObjectSetInteger(0, tb, OBJPROP_BACK, false);
+      string tb = pfx + "TBG";
+      if(ObjectFind(0, tb) < 0)
+        {
+         ObjectCreate(0, tb, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+         ObjectSetInteger(0, tb, OBJPROP_BGCOLOR, C'26,32,42');
+         ObjectSetInteger(0, tb, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+         ObjectSetInteger(0, tb, OBJPROP_COLOR, C'26,32,42');
+         ObjectSetInteger(0, tb, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, tb, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, tb, OBJPROP_BACK, false);
+        }
+      ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
+      ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, 8);
+      ObjectSetInteger(0, tb, OBJPROP_XSIZE, w);
+      ObjectSetInteger(0, tb, OBJPROP_YSIZE, 4 + P_ROWH + 4);
      }
-   ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-   ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, 8);
-   ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, 8);
-   ObjectSetInteger(0, tb, OBJPROP_XSIZE, w);
-   ObjectSetInteger(0, tb, OBJPROP_YSIZE, 4 + P_ROWH + 4);
 
    for(int i=0; i<P_MAXROWS; i++)
      {
-      string nm = OBJ_P + "R" + IntegerToString(i);
-      string dv = OBJ_P + "DV" + IntegerToString(i);
+      string nm = pfx + "R" + IntegerToString(i);
+      string dv = pfx + "DV" + IntegerToString(i);
       if(i >= n)
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
@@ -101,7 +117,7 @@ void Panel_Paint(string &rows[], color &cols[], int n)
             ObjectSetInteger(0, dv, OBJPROP_BACK, false);
            }
          ObjectSetInteger(0, dv, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-         ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, 18);
+         ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, x0 + 10);
          ObjectSetInteger(0, dv, OBJPROP_YDISTANCE, 12 + i * P_ROWH + P_ROWH/2);
          ObjectSetInteger(0, dv, OBJPROP_XSIZE, w - 28);
          ObjectSetInteger(0, dv, OBJPROP_YSIZE, 1);
@@ -118,17 +134,35 @@ void Panel_Paint(string &rows[], color &cols[], int n)
          ObjectSetInteger(0, nm, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
         }
       ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, 18);
+      ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x0 + 10);
       ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
       ObjectSetString(0, nm, OBJPROP_TEXT, rows[i]);
       ObjectSetInteger(0, nm, OBJPROP_COLOR, cols[i]);
      }
+   ChartRedraw(0);
+   return(w);
+  }
+
+void Panel_Paint(string &rows[], color &cols[], int n)
+  {
+   g_mainW = Panel_Draw(OBJ_P, 8, true, rows, cols, n);
+  }
+
+void Panel_Paint2(string &rows[], color &cols[], int n)   // secondary: right of main
+  {
+   Panel_Draw(OBJ_S, 8 + g_mainW + 12, false, rows, cols, n);
+  }
+
+void Panel_Wipe2()                                        // remove secondary only
+  {
+   ObjectsDeleteAll(0, OBJ_S);
    ChartRedraw(0);
   }
 
 void Panel_Wipe()
   {
    ObjectsDeleteAll(0, OBJ_P);
+   ObjectsDeleteAll(0, OBJ_S);
    ChartRedraw(0);
   }
 #endif // PANEL_MQH

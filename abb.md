@@ -192,6 +192,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
+| Ch.4 THE HUNT | **APPROVED + BUILT v4.02** (independent scenario simulation of the hunt logic, 15 checks: found and fixed 3 real defects - the FLOW-gate refusal message was clobbered by the watching branch, FIRED flashed to cooldown mid-bar on the fire bar, T5 wording doubled the level 'break of LL @ LL'; S1-S12 scenarios all pass, journal rows exact) (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
@@ -360,6 +361,108 @@ higher frame confirms whether the change is real (slow, honest). Most
 M5 flips against the tide die within hours (pullbacks) - and the
 pullback against the tide is where the tide trader joins at a discount.
 Chain of truth: fast eyes find it, slow eyes bless it.
+
+---
+
+## Chapter 4 - THE HUNT (locations + triggers)
+
+> User question that opened this chapter: "next, candle watching for trade
+> opportunity - how does an expert look for an entry and what does he look
+> for?" The agent taught the 4-stage hunt (WHERE -> WAIT -> disqualifiers ->
+> trigger); the user then correctly demanded the full quarry list FIRST
+> ("if autobot does not know what to look for and where, he has nothing to
+> do"). The agent gave the full zoo and its collapse; the user APPROVED:
+> "6 triggers, 5 locations ... the whole working set of a professional
+> intraday eye."
+
+### 4.1 THE WHAT - six triggers (objective rules, CLOSED-BAR only)
+
+T1 PIN BAR (rejection): body <= 1/3 of the bar's range; one wick >= 2x the
+   body; the long wick names the rejected side (lower wick = buyers defended
+   below; upper wick = sellers defended above).
+T2 ENGULFING: this body completely swallows the previous body (opposite
+   colors); the closing direction names who took over.
+T3 INSIDE-BAR BREAK: a bar fully contained in the previous bar's range
+   (compression), then a close beyond the mother's high/low within the next
+   3 closed bars (pressure released).
+T4 DECISIVE CONTINUATION: body >= 0.60 of range, wicks each <= 0.15 of
+   range, in the trend direction, after a shallow/normal pullback (health).
+   (UPG-9's impulse filter - body + volume surge - is the v2-proven seed.)
+T5 STRUCTURE BREAK: a close beyond the last opposing swing (above the last
+   Lower High in a downtrend / below the last Higher Low in an uptrend), or
+   beyond the range ceiling/floor. The breakout entry family.
+T6 TWEEZER (double test): two of the last ~6 bars reject the SAME level
+   within 0.2 ATR of each other - the level is proven, not lucky.
+
+### 4.2 THE WHERE - five locations (all from data we already own)
+
+L1 THE LINE IN THE SAND: the last Higher Low (uptrend) / Lower High
+   (downtrend) - already detected by the eyes (Ch3).
+L2 THE PULLBACK ZONE: 38.2-61.8% depth of the last leg - already computed
+   (health).
+L3 THE RANGE EDGES: floor and ceiling with touch counts - already computed.
+L4 ROUND NUMBERS: the 00/50 price levels within 0.5 ATR of price - human
+   order clusters (NEW).
+L5 YESTERDAY'S HIGH/LOW: the daily boundaries (NEW; daily traders' anchors).
+"AT a location" = within 0.5 ATR of the level, closed-bar basis.
+
+### 4.3 THE COMBINATION LAW (what an opportunity IS)
+
+OPPORTUNITY = (price AT a watched location) x (one of the 6 triggers) x
+(context clean). Context = the Ch3 verdict agrees per the FLOW rules
+   (BUILD v4.01 gate: momentum triggers - inside-break, decisive,
+   structure break - are refused while the H4 tide is against them;
+   rejection triggers - pin, engulfing, tweezer - stay allowed, they
+   ARE the pullback play the FLOW line recommends against the tide),
+   spread sane vs the Identity facts, market open (Clock), jitter not
+   chop, zone not cooling. Coincident levels STACK (round number + yesterday's low
++ a swing low = a triple-weighted location) and upgrade the grade.
+
+### 4.4 THE COOLDOWN LAW (the autopsy's 7-fades lesson)
+
+A level that FIRES an opportunity goes silent for 20 closed bars on that
+TF (journaled). If price re-enters a cooling zone, AUTOBOT says so instead
+of re-arming: "that zone already spoke - cooldown". The same-zone-faded-
+7-times killer is banned by construction.
+
+### 4.5 THE NO-PROMISE EXTENSION + ADVISOR-ONLY LAW
+
+An opportunity is a CONDITION, never a promise: no target, no quantity, no
+ETA ever leaves the hunt (No-Promise Law extends word for word). Chapter 4
+NEVER places orders - advisor only. Placing, sizing, protecting = the later
+"hands" chapter, built only on user approval.
+
+### 4.6 Panel contract (FINAL, user-specified)
+
+THE HUNT LIVES ON A SECONDARY PANEL - the user's amendment: the hunt is
+calculation and working progress, NOT a decision, so it never sits on the
+main panel. Contract:
+- SECONDARY panel opens RIGHT OF the main panel (placed after the main's
+  painted width).
+- NEW INPUT: "secondary panel" (bool, DEFAULT FALSE) - the user opts in.
+- The OPPORTUNITY header and its details (watching / need / skip /
+  cooldown / FIRED rows for M5, M15, M30) live ONLY there.
+- The MAIN panel contract (Ch1.5 + Ch3.3) is UNCHANGED: brand header,
+  live row, TREND section.
+- Rendered rows (values illustrative):
+
+  O P P O R T U N I T Y
+  M5  watching: HL line 5990.40 (UP, intact)
+      need: rejection / engulfing / inside-break / tweezer
+  M15 skip: spread blown out (950 pts)
+  M30 cooldown: 6032.70 - 12 bars left
+
+- FIRED rows carry the grade ([A] = 2+ stacked locations, [B] = single)
+  and every fire is journaled with the full 3-TF verdict snapshot.
+
+### 4.7 Sources & the new module
+
+New module: Modules/Hunt.mqh - the WATCHMAN. Reads Perception (map +
+verdict), Clock (open?), Identity (spread facts); modifies nothing; owns
+the trigger detectors, the location map, the cooldown memory, the
+OPPORTUNITY journal rows (with the full 3-TF verdict snapshot - evidence
+law). Architecture rules Ch2 unchanged: orchestrator stays wiring-only.
+
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*
