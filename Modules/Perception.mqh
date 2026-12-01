@@ -31,6 +31,8 @@ struct SVerdict
    double floorPx;        // range edges (range state only)
    double ceilPx;
    int    touches;
+   double bodyFrac;       // step 4: conviction = mean body/range, last 10 CLOSED bars
+   int    jitter;         // step 4: both-sided-wick indecision bars (of 10)
    bool   ready;
    string line;           // the human verdict sentence
   };
@@ -72,6 +74,7 @@ public:
      {
       v.dir = 0; v.conf = 0; v.age = 0; v.ageBars = 0; v.health = 1;
       v.intact = true; v.floorPx = 0; v.ceilPx = 0; v.touches = 0;
+      v.bodyFrac = 0; v.jitter = 0;
       v.ready = false; v.line = "";
      }
 
@@ -89,7 +92,10 @@ public:
       int pT[];  double pP[];  int pB[];
       ArrayResize(pT,0); ArrayResize(pP,0); ArrayResize(pB,0);
       int np = 0;
-      for(int i=2; i<=n-3; i++)
+      // CLOSED BARS ONLY: the scan starts at i=3, so the two confirming
+      // bars behind every pivot (i-1, i-2) are always closed candles -
+      // the forming candle is watched, never judged (user law).
+      for(int i=3; i<=n-3; i++)
         {
          double a = (atr[i] > 0 ? atr[i] : _Point);
          bool ph = r[i].high > r[i-1].high && r[i].high > r[i-2].high &&
@@ -154,12 +160,38 @@ public:
       if(e20[1] > e50[1] && c1 > e50[1]) edir =  1;
       if(e20[1] < e50[1] && c1 < e50[1]) edir = -1;
 
-      //--- direction + confidence (structure the boss, anchor confirms)
-      if(sdir == 0)       v.conf = 0;                // no staircase -> weak/range
-      else if(sdir == edir) v.conf = 2;
-      else if(edir == 0)  v.conf = 1;
-      else                v.conf = 0;                // tools contradict the eyes
+      //--- step 4: candle character over the last 10 CLOSED bars
+      //    decisive bodies = conviction; both-sided wicks = indecision/chop
+      int    jitter = 0;
+      double bodySum = 0, rngSum = 0;
+      for(int i=1; i<=10 && i<n-1; i++)
+        {
+         double rg = Rng(i);
+         bodySum += Body(i); rngSum += rg;
+         double upW = r[i].high - MathMax(r[i].open, r[i].close);
+         double dnW = MathMin(r[i].open, r[i].close) - r[i].low;
+         if(rg > 0 && upW >= 0.30*rg && dnW >= 0.30*rg) jitter++;
+        }
+      v.bodyFrac = (rngSum > 0 ? bodySum/rngSum : 0);
+      v.jitter   = jitter;
+      bool charOK   = (jitter <= 2 && v.bodyFrac >= 0.40);  // the candles believe it
+      bool chopVeto = (jitter >= 5);                        // indecision mess
+
+      //--- direction + confidence (Ch3 law: structure the boss)
+      //    strong   = staircase + anchor + decisive candles ALL agree
+      //    moderate = staircase + one supporter
+      //    weak     = the staircase alone (or no staircase)
       v.dir = sdir;
+      if(sdir == 0)
+         v.conf = 0;
+      else
+        {
+         int votes = 1;                        // the staircase is the base vote
+         if(edir == sdir) votes++;             // the anchor agrees
+         if(charOK)       votes++;             // the candles believe it
+         if(chopVeto && votes > 1) votes = 1;  // chop caps the read (jitter mess)
+         v.conf = (votes >= 3 ? 2 : (votes == 2 ? 1 : 0));
+        }
 
       //--- age (bars since the staircase last flipped direction)
       //    (lastDir holds the PREVIOUS bar's staircase - compare, then store)

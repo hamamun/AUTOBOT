@@ -13,7 +13,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "3.10"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "3.11"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v3 - identity + market clock + the eyes (trend reading)."
 #property description "One instance reads M5, M15 and M30 - each on its own nature (F2 law)."
 #property description "The verdict: direction + confidence + age + intact + health. No promises."

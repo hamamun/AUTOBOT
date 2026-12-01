@@ -199,7 +199,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED — will be re-admitted module-by-module with their chapters |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.10** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) — pending user F7 + live verification |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.11** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) — pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
 
 ---
@@ -275,10 +275,16 @@ Modules/
 6. **Bigger flow agrees?** - the higher working TFs' staircase vs this one.
 
 **THE VERDICT = direction + 3 qualifiers + the intact flag** (user-approved):
-direction (UP/DOWN/RANGE), confidence (strong/moderate/weak - stairs +
-character + anchor agreement), age (young/mature/old - bars since the
-staircase last flipped), health (pullback shallow/normal/deep - retracement
-depth into the last leg), intact (line in the sand unbroken or not).
+direction (UP/DOWN/RANGE), confidence (strong/moderate/weak - VOTING:
+strong = staircase + EMA anchor + decisive candles ALL agree; moderate =
+staircase + one supporter; weak = staircase alone or none; chop caps the
+read), age (young/mature/old - bars since the staircase last flipped),
+health (pullback shallow/normal/deep - retracement depth into the last
+leg), intact (line in the sand unbroken or not).
+
+**CLOSED-BAR LAW (user confirmed):** every verdict number reads the last
+CLOSED bar only - the forming candle is watched, never judged. Swing
+confirmation too: a pivot needs two CLOSED bars behind it.
 
 ### 3.2 THE NO-PROMISE LAW (this chapter's constitution)
 
