@@ -199,7 +199,8 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED - user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.12** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
+| EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.13** (all 6 steps AS TAUGHT incl. the H4 tide) (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
@@ -272,7 +273,14 @@ Modules/
    both-sided wicks = chop. (v2 body/speed/chop measures carried.)
 5. **One reference line, never a signal** - a 50 EMA as sanity anchor only.
    (v2 law kept: structure is the boss, EMA confirms.)
-6. **Bigger flow agrees?** - the higher working TFs' staircase vs this one.
+6. **Bigger flow agrees?** - AS TAUGHT: zoom to the higher timeframe
+   (H4/D1) - is this staircase happening inside a bigger flow, or against
+   it? The expert does not swim against the larger tide. BUILD (v3.13):
+   a 4th eye reads the H4 tide (internal, journaled like the others);
+   the panel shows it as the TIDE line and the FLOW consequence uses it.
+   (The agent's earlier narrowing to the three working TFs was challenged
+   by the user and corrected - lesson: when the taught method names a
+   timeframe, the build matches it exactly or says so openly.)
 
 **THE VERDICT = direction + 3 qualifiers + the intact flag** (user-approved):
 direction (UP/DOWN/RANGE), confidence (strong/moderate/weak - VOTING:
@@ -308,7 +316,8 @@ M5   - RANGE   floor 5989.4 | ceiling 6032.7 | 3 touches
 ```
 Cross-timeframe flow line (the expert's "big picture agrees?"):
 ```
-FLOW:  M30 v against | M15/M5 ^ with-tide - trade pullbacks only
+TIDE:  H4 v down-flow - intact
+FLOW:  H4 tide v against | M15/M5 ^ with-tide - trade pullbacks only
 ```
 
 **ENCODING LAW (v3.12):** every AUTOBOT source file and panel string is
@@ -331,7 +340,10 @@ become measurable, never decorative.
 - Character -> body fraction, overlap, choppiness index (v2 chop carried),
   per-bar speed
 - Anchor -> EMA50 vs price and EMA20 vs EMA50 (confirm only)
-- Flow -> the three TFs' directions crossed; consequence text on the panel
+- Tide (step 6 AS TAUGHT) -> a 4th eye on H4, journaled like the others;
+  a D1 tide is a later-chapter option
+- Flow -> the working TFs' directions crossed WITH the H4 tide;
+  consequence text on the panel
 - Range edges -> recent swing floor/ceiling prices + touch counts
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user

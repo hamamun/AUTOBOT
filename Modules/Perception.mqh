@@ -313,23 +313,43 @@ public:
   };
 
 //----------------------------------------------------------------
-// the cross-timeframe flow line (step 6: the bigger flow)
-// Ch3.3 contract form: direction arrows + the human consequence
+// step 6 AS TAUGHT: the bigger flow - the H4 tide
+// (user re-affirmed: the expert zooms to H4/D1 and does not swim
+//  against the larger tide. The earlier narrowing to the three
+//  working TFs was the agent's error. H4 = the intraday tide;
+//  a D1 tide can join in a later chapter if wanted.)
 //----------------------------------------------------------------
-string Perception_FlowLine(CPerception &m5, CPerception &m15, CPerception &m30)
+string Perception_TideText(CPerception &h4)
   {
-   if(!m5.v.ready || !m15.v.ready || !m30.v.ready)
+   if(!h4.v.ready)
+      return("TIDE: H4 warming up...");
+   if(h4.v.dir > 0)
+      return("TIDE: H4 ^ up-flow" + (h4.v.intact ? " - intact" : " - BROKEN"));
+   if(h4.v.dir < 0)
+      return("TIDE: H4 v down-flow" + (h4.v.intact ? " - intact" : " - BROKEN"));
+   return("TIDE: H4 flat - work the edges");
+  }
+
+string Perception_FlowText(CPerception &m5, CPerception &m15,
+                           CPerception &m30, CPerception &h4)
+  {
+   if(!m5.v.ready || !m15.v.ready || !m30.v.ready || !h4.v.ready)
       return("FLOW: warming up - the eyes need history");
-   int d5 = m5.v.dir, d15 = m15.v.dir, d30 = m30.v.dir;
+   int d5 = m5.v.dir, d15 = m15.v.dir, d30 = m30.v.dir, tide = h4.v.dir;
    string a5  = (d5  > 0 ? "^" : (d5  < 0 ? "v" : "-"));
    string a15 = (d15 > 0 ? "^" : (d15 < 0 ? "v" : "-"));
-   string a30 = (d30 > 0 ? "^" : (d30 < 0 ? "v" : "-"));
-   if(d5 == d15 && d15 == d30 && d5 != 0)
-      return("FLOW: M5/M15/M30 " + a5 + " aligned - ride the tide");
-   if(d30 != 0 && d30 == -d5 && d5 != 0 && d15 == d5)
-      return("FLOW: M30 " + a30 + " against | M15/M5 " + a5 +
-             " with-tide - trade pullbacks only");
-   if(d15 != 0 && d15 == -d5)
+   // working TFs and the tide all agree: the expert rides
+   if(d5 != 0 && d5 == d15 && d15 == d30 && d5 == tide)
+      return("FLOW: all four aligned " + a5 + " - ride the tide");
+   // the small stairs run against the big tide: pullbacks only
+   if(d5 != 0 && d5 == d15 && tide == -d5)
+      return("FLOW: H4 tide " + (tide > 0 ? "^" : "v") + " against " + a5 +
+             " M5/M15 - trade pullbacks only");
+   // a real move inside a directionless tide: edges and patience
+   if(d5 != 0 && d5 == d15 && tide == 0)
+      return("FLOW: " + a5 + " M5/M15 inside a flat H4 tide - edges and patience");
+   // the two fast eyes disagree: dust
+   if(d5 != d15)
       return("FLOW: M15 " + a15 + " against M5 " + a5 +
              " - wait for the dust to settle");
    return("FLOW: mixed - edges and patience");

@@ -13,9 +13,9 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "3.12"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "3.13"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v3 - identity + market clock + the eyes (trend reading)."
-#property description "One instance reads M5, M15 and M30 - each on its own nature (F2 law)."
+#property description "Four eyes: M5/M15/M30 on their own nature + the H4 tide (step 6)."
 #property description "The verdict: direction + confidence + age + intact + health. No promises."
 
 //--------------------------------------------------------------------
@@ -30,7 +30,7 @@
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
-CPerception g_eye[3];            // 0=M5 1=M15 2=M30 - F2 law: one instance reads all
+CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 
 //--------------------------------------------------------------------
 // the F1 guard, AUTOBOT edition (abb.md Ch1.5)
@@ -60,7 +60,9 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
          n++;
         }
      }
-   rows[n] = Perception_FlowLine(g_eye[0], g_eye[1], g_eye[2]);
+   rows[n] = Perception_TideText(g_eye[3]);          // step 6: the big tide
+   cols[n] = CLR_INFO; n++;
+   rows[n] = Perception_FlowText(g_eye[0], g_eye[1], g_eye[2], g_eye[3]);
    cols[n] = CLR_INFO; n++;
   }
 
@@ -114,6 +116,7 @@ int OnInit()
    g_eye[0].Configure(PERIOD_M5,  "M5",  0);
    g_eye[1].Configure(PERIOD_M15, "M15", 1);
    g_eye[2].Configure(PERIOD_M30, "M30", 2);
+   g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
 
    if(!TFAllowed())
      {
@@ -132,7 +135,7 @@ int OnInit()
 
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
-         "] chart ", EnumToString(_Period), " - eyes on M5/M15/M30.");
+         "] chart ", EnumToString(_Period), " - eyes on M5/M15/M30 + H4 tide.");
    UpdateFace();
    return(INIT_SUCCEEDED);
   }
@@ -154,6 +157,6 @@ void OnTimer()                         // 1-second heartbeat: clock + face
 void OnTick()                          // candle cadence for the eyes (F2 law)
   {
    Clock_Update();
-   for(int i=0; i<3; i++) g_eye[i].Update();
+   for(int i=0; i<4; i++) g_eye[i].Update();
    UpdateFace();
   }
