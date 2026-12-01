@@ -9,37 +9,19 @@
 
 ## Chapter 0 - What AUTOBOT inherits (the lessons, paid in full)
 
-**THE TYPE-LEVEL LESSON (v3.17, paid for with five failed F7s):** name-resolution
-audits, brace balance, string inventories and logic simulations CANNOT catch an
-API SIGNATURE MISMATCH. Clock_BuildTimetable passed `datetime` where
-SymbolInfoSessionTrade demands `MqlDateTime&` - five audit methods all passed
-while every F7 failed with 'parameter conversion not allowed'. Final defense,
-mandatory before any build ships: a LINE-BY-LINE COMPILE-SIMULATION READ of
-every changed file, checking each API call's signature against the MQL5
-reference. The user's repeated 'still got error' was the trigger that found it.
-
-The 21-PR SmartTrader history is not code to copy - it is *knowledge*. The paid-for
-truths that shape everything below:
-
-1. **Prediction is the first failure.** 45 long declarations (12–16 bars, ~$6
-   bridges) hit their target 16% of the time. A forecast the engine cannot prove
-   is a guess, and guesses must never carry money.
-2. **Frequency is a cost.** M5 across six symbols bled ~$27; M15 earned ~$18.
-   More trades = more spread, more mistakes, more churn.
-3. **Win/loss asymmetry decides survival.** 48% hit rate with −1R losses and
-   ~+0.2R wins was arithmetic death (needed 53%). Any exit profile must pass
-   this arithmetic BEFORE going live.
-4. **The same wound repeats without memory.** One gold zone ate 7+ entries.
-   Systems need memory of where they were wrong.
-5. **Plumbing was never the problem.** SL/TP obeyed, locks fired, the human
-   close cut rotting trades, journals captured everything, and a broker-side
-   symbol rescale was survived safely. The hands are trustworthy; the promises
-   above them were not.
-6. **Exam before deployment.** Step 5 was always "later"; it should have been
-   "first." AUTOBOT inverts this: nothing trades live until the exam harness
-   has graded it on recorded evidence.
-
----
+**THE EXACT-TEXT LAW (v3.18, paid for dearly):** when the user reports a
+compiler error, GET THE EXACT TEXT FIRST - the compiler's own quoted
+built-in signature outranks memory, docs, and every audit. The true
+error history: v3.10-v3.15 failed on ONE real bug (the stale agePrevDir
+assignment - undeclared identifier, fixed v3.16); v3.17 then MISSED
+nothing and BROKE something - the agent misremembered
+SymbolInfoSessionTrade as taking MqlDateTime& and 'fixed' a CORRECT
+datetime& call, creating 'cannot convert parameter MqlDateTime to
+datetime&'. Five audit methods passed v3.17 because they all checked
+the code against the same wrong memory. Audits verify consistency;
+the compiler verifies truth - and its exact words are the only ground
+truth to code against. The user's one paste ended in a minute what
+five audit rounds could not.
 
 ## Chapter 1 - Market Identity & Market Clock (FIRST, as the user directs)
 
@@ -209,7 +191,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED - user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.17** (all 6 steps AS TAUGHT incl. the H4 tide; full re-verification of ALL chapters: 5 defects fixed - Identity + MarketClock include guards, FLOW with-tide wording, stale agePrevDir, and THE CHAPTER-1 COMPILE BLOCKER: SymbolInfoSessionTrade needs MqlDateTime& not datetime - every F7 died on 'parameter conversion not allowed' since the first build) - pending user F7 + live verification |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
