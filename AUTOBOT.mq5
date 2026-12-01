@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "4.02"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "4.03"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v4 - identity + market clock + the eyes + THE HUNT (advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."

@@ -25,7 +25,7 @@
 #define OBJ_S     "AB2_"
 #define P_FONT    10
 #define P_ROWH    (P_FONT + 7)
-#define P_CHARW   8                                  // safe per-char px (see WIDTH LAW)
+#define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
 #define P_MAXROWS 16
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
@@ -40,19 +40,40 @@
 int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
 
 //----------------------------------------------------------------
+// WIDTH LAW v4.03: the per-char width is MEASURED ONCE with
+// TextGetSize (v2-proven API) so Windows DPI scaling is respected -
+// the fixed 8px guess cut real text on scaled screens (user's live
+// screenshot). If the measure silently fails (the known v2 trap:
+// returns 0), we fall back to the safe constant P_CHARW=10.
+//----------------------------------------------------------------
+int  g_charw    = P_CHARW;
+bool g_charwOK  = false;
+
+void Panel_MeasureChar()
+  {
+   if(g_charwOK) return;
+   g_charwOK = true;
+   string probe = "XAUUSDm | metals | OPEN | spread 0000 pts | sv 00:00:00";
+   uint pw = 0, ph = 0;
+   if(TextGetSize(probe, pw, ph) && pw > 0)
+      g_charw = (int)((pw + StringLen(probe) - 1) / StringLen(probe));
+  }
+
+//----------------------------------------------------------------
 // the one painter (internal): a column of rows at x0
 // returns the panel width so the caller can place the next panel
 //----------------------------------------------------------------
 int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], int n)
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
+   Panel_MeasureChar();
    int maxLen = 0;
    for(int i=0; i<n; i++)
       if(rows[i] != "---" && StringLen(rows[i]) > maxLen)
          maxLen = StringLen(rows[i]);
-   int w = maxLen * P_CHARW + 30;
+   int w = maxLen * g_charw + 30;
    if(w < 300) w = 300;
-   if(w > 900) w = 900;
+   if(w > 1100) w = 1100;
    int h = n * P_ROWH + 14;
 
    string bg = pfx + "BG";

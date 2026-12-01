@@ -351,10 +351,20 @@ string Perception_FlowText(CPerception &m5, CPerception &m15,
    // a real move inside a directionless tide: edges and patience
    if(d5 != 0 && d5 == d15 && tide == 0)
       return("FLOW: " + a5 + " M5/M15 inside a flat H4 tide - edges and patience");
-   // the two fast eyes disagree: dust
+   // the two fast eyes disagree: dust - "flat" is not "against"
+   // (v4.03 wording fix from the user's live screenshot: a RANGE eye
+   //  was printed with a floating "-" arrow and the word "against")
    if(d5 != d15)
+     {
+      if(d15 == 0)
+         return("FLOW: M15 flat while M5 " + a5 +
+                " - wait for the dust to settle");
+      if(d5  == 0)
+         return("FLOW: M5 flat while M15 " + a15 +
+                " - wait for the dust to settle");
       return("FLOW: M15 " + a15 + " against M5 " + a5 +
              " - wait for the dust to settle");
+     }
    return("FLOW: mixed - edges and patience");
   }
 
