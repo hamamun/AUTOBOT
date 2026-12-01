@@ -53,7 +53,7 @@ public:
    //----------------------------------------------------------------
    // THE UPDATE - one TF, on each new closed bar
    //----------------------------------------------------------------
-   bool Update(CPerception &eye, CPerception &o1, CPerception &o2, EClockState clk)
+   bool Update(CPerception &eye, CPerception &o1, CPerception &o2, CPerception &tide, EClockState clk)
      {
       sWatch = ""; sNeed = ""; sEvent = "";
 
@@ -144,10 +144,19 @@ public:
       bool bullEng = (cl1 > o1p && cl2 < o2p && bd1 >= bd2 && o1p <= cl2 && cl1 >= o2p); // T2
       bool bearEng = (cl1 < o1p && cl2 > o2p && bd1 >= bd2 && o1p >= cl2 && cl1 <= o2p); // T2
 
-      bool inA  = (h2 <= h3 && l2 >= l3);                            // T3: mother=3, inside=2
-      bool inB  = (h3 <= h4 && l3 >= l4);                            // T3: mother=4, inside=3
-      bool bullInBr = (inA && cl1 > h3) || (inB && (cl1 > h4 || cl2 > h4));
-      bool bearInBr = (inA && cl1 < l3) || (inB && (cl1 < l4 || cl2 < l4));
+      // T3: mother/inside pairs at +1/+2/+3 after the inside bar - the FULL
+      // approved window ("within the next 3 closed bars"). Only the FIRST
+      // crossing close fires (cl2 still inside the mother - no repeats).
+      double h5 = eye.r[5].high, l5 = eye.r[5].low;
+      bool inA  = (h2 <= h3 && l2 >= l3);                            // mother=3, inside=2
+      bool inB  = (h3 <= h4 && l3 >= l4);                            // mother=4, inside=3
+      bool inC  = (h4 <= h5 && l4 >= l5);                            // mother=5, inside=4
+      bool bullInBr = (inA && cl1 > h3) ||
+                      (inB && cl1 > h4 && cl2 <= h4 && cl2 >= l4) ||
+                      (inC && cl1 > h5 && cl2 <= h5 && cl2 >= l5);
+      bool bearInBr = (inA && cl1 < l3) ||
+                      (inB && cl1 < l4 && cl2 >= l4 && cl2 <= h4) ||
+                      (inC && cl1 < l5 && cl2 >= l5 && cl2 <= h5);
 
       double tv1 = (double)eye.r[1].tick_volume;
       bool volOK = (eye.volAvg > 0 && tv1 >= 1.2*eye.volAvg);
@@ -237,6 +246,23 @@ public:
            }
         }
 
+      //--- THE FLOW GATE (abb 4.3): momentum triggers (inside-break,
+      //    decisive, structure break) need the H4 tide NOT against them;
+      //    rejection triggers (pin, engulfing, tweezer) are the pullback
+      //    play the FLOW line itself recommends against the tide - allowed.
+      if(matched)
+        {
+         bool momentumTrig = (StringFind(trig, "inside-break") >= 0 ||
+                              StringFind(trig, "decisive") >= 0 ||
+                              StringFind(trig, "break of") >= 0);
+         int tSide = (bullSide ? 1 : -1);
+         if(momentumTrig && tide.v.ready && tide.v.dir != 0 && tide.v.dir != tSide)
+           {
+            matched = false;
+            sWatch = "skip: against the H4 tide - pullbacks only (rejections still hunted)";
+            cw = CLR_DN;
+           }
+        }
       //--- cooldown expiry (zone memory, per TF)
       if(hasFire && iBarShift(_Symbol, tf, fireT) > HN_COOL)
          hasFire = false;

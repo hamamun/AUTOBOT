@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "4.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "4.01"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v4 - identity + market clock + the eyes + THE HUNT (advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
@@ -190,8 +190,8 @@ void OnTick()                          // candle cadence: eyes + hunt (F2 law)
    for(int i=0; i<4; i++) g_eye[i].Update();
    // the hunt reads each working TF with the full verdict context
    // (self, other two working eyes) - evidence law: snapshots journaled
-   g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_clkState);
-   g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_clkState);
-   g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_clkState);
+   g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
+   g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
+   g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
    UpdateFace();
   }

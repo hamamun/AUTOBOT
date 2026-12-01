@@ -192,7 +192,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
-| Ch.4 THE HUNT | **APPROVED + BUILT v4.00** (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
+| Ch.4 THE HUNT | **APPROVED + BUILT v4.01** (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
@@ -409,9 +409,13 @@ L5 YESTERDAY'S HIGH/LOW: the daily boundaries (NEW; daily traders' anchors).
 ### 4.3 THE COMBINATION LAW (what an opportunity IS)
 
 OPPORTUNITY = (price AT a watched location) x (one of the 6 triggers) x
-(context clean). Context = the Ch3 verdict agrees per the FLOW rules,
-spread sane vs the Identity facts, market open (Clock), jitter not chop,
-zone not cooling. Coincident levels STACK (round number + yesterday's low
+(context clean). Context = the Ch3 verdict agrees per the FLOW rules
+   (BUILD v4.01 gate: momentum triggers - inside-break, decisive,
+   structure break - are refused while the H4 tide is against them;
+   rejection triggers - pin, engulfing, tweezer - stay allowed, they
+   ARE the pullback play the FLOW line recommends against the tide),
+   spread sane vs the Identity facts, market open (Clock), jitter not
+   chop, zone not cooling. Coincident levels STACK (round number + yesterday's low
 + a swing low = a triple-weighted location) and upgrade the grade.
 
 ### 4.4 THE COOLDOWN LAW (the autopsy's 7-fades lesson)
