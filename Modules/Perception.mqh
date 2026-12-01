@@ -298,7 +298,10 @@ public:
 
       DetectSwings();
       Compute();
-      agePrevDir = v.dir;
+      // (age tracking lives inside Compute: lastDir compare + store.
+      //  v3.16: stale 'agePrevDir = v.dir;' removed here - it referenced
+      //  the deleted helper variable and failed F7 with an undeclared
+      //  identifier. Found by the identifier-resolution audit.)
 
       //--- evidence law: the staircase flip is journaled (the exam reads it)
       if(v.ready && v.dir != 0 && lastJournaledDir != v.dir)

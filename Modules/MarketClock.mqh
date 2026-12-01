@@ -21,10 +21,10 @@
 //|   any strategy grading.                                          |
 //+------------------------------------------------------------------+
 // needs: Journal.mqh (transitions are journaled here - declared, guarded)
-#include "Journal.mqh"
-
 #ifndef MARKETCLOCK_MQH
 #define MARKETCLOCK_MQH
+#include "Journal.mqh"
+
 
 enum EClockState { CS_OPEN=0, CS_CLOSED=1, CS_UNKNOWN=2 };
 
