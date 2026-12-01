@@ -1,15 +1,15 @@
-# AUTOBOT — Build Document (abb.md)
+# AUTOBOT - Build Document (abb.md)
 
-> AUTOBOT — the rebuild. New charter, new knowledge, new document.
+> AUTOBOT - the rebuild. New charter, new knowledge, new document.
 > Old law kept: **user learns → user asks → agent advises → user approves → agent builds.**
 > Everything in this file is KNOWLEDGE + DESIGN until the user marks it APPROVED.
 > Nothing is built before that mark.
 
 ---
 
-## Chapter 0 — What AUTOBOT inherits (the lessons, paid in full)
+## Chapter 0 - What AUTOBOT inherits (the lessons, paid in full)
 
-The 21-PR SmartTrader history is not code to copy — it is *knowledge*. The paid-for
+The 21-PR SmartTrader history is not code to copy - it is *knowledge*. The paid-for
 truths that shape everything below:
 
 1. **Prediction is the first failure.** 45 long declarations (12–16 bars, ~$6
@@ -32,15 +32,15 @@ truths that shape everything below:
 
 ---
 
-## Chapter 1 — Market Identity & Market Clock (FIRST, as the user directs)
+## Chapter 1 - Market Identity & Market Clock (FIRST, as the user directs)
 
-> AUTOBOT must first know: WHAT market is this, and IS it open — and if closed,
+> AUTOBOT must first know: WHAT market is this, and IS it open - and if closed,
 > WHEN does it open? This chapter records HOW, WITH WHAT ELEMENTS, and FROM WHERE.
 
-### 1.1 Market identity — what the instrument IS
+### 1.1 Market identity - what the instrument IS
 
 **From where:** the symbol name string itself + the broker's own symbol
-properties (no external service, no web call — everything the broker already
+properties (no external service, no web call - everything the broker already
 tells MT5, FREE and reliable, available at OnInit and refreshable).
 
 **The elements (each is one broker API call):**
@@ -53,23 +53,23 @@ tells MT5, FREE and reliable, available at OnInit and refreshable).
 | Digits / point | `_Digits`, `_Point` | price grid of this instrument |
 | Tick size / value | `SYMBOL_TRADE_TICK_SIZE / _VALUE` | what one point of move is worth in money |
 | Volume min/step/max | `SYMBOL_VOLUME_*` | smallest tradable size → risk granularity |
-| Spread | `SYMBOL_SPREAD` | the toll booth — measured live, per symbol |
+| Spread | `SYMBOL_SPREAD` | the toll booth - measured live, per symbol |
 | Contract size | `SYMBOL_TRADE_CONTRACT_SIZE` | units per 1.0 lot |
 
-**The classification logic (v2 engine, already proven — reused):** the symbol
+**The classification logic (v2 engine, already proven - reused):** the symbol
 string maps to an identity: crypto (BTC/ETH/SOL…), metals (XAU/XAG…),
 energy (OIL/GAS…), index (US30/UK100/GER40…), forex (6-letter pair), other.
 Each identity carries its own profile: typical session shape, typical spread
 class, tick size behavior, weekend behavior.
 
-**What AUTOBOT will know as a result:** "I am XAUUSD — metals, USD-quoted gold,
+**What AUTOBOT will know as a result:** "I am XAUUSD - metals, USD-quoted gold,
 tradeable FULL, 3 digits, tick $0.01, min lot 0.01, sessions Mon–Fri with a
 daily break, spread currently 640 points."
 
-### 1.2 The market clock — open / closed / opens-when
+### 1.2 The market clock - open / closed / opens-when
 
-**From where:** `SymbolInfoSessionTrade()` — the broker's per-weekday session
-book — crossed with the **server clock** `TimeCurrent()`. NOT the PC clock:
+**From where:** `SymbolInfoSessionTrade()` - the broker's per-weekday session
+book - crossed with the **server clock** `TimeCurrent()`. NOT the PC clock:
 the sessions live in server time, and confusing the two was a historic bug
 class (v2 kept them strictly separate; AUTOBOT inherits that law).
 
@@ -84,18 +84,18 @@ class (v2 kept them strictly separate; AUTOBOT inherits that law).
   honest state UNKNOWN (AUTOBOT says so; it does not guess).
 
 **The three states AUTOBOT announces (and what each ALLOWS):**
-- **OPEN** — normal operation (observe → maybe act).
-- **CLOSED** — forecasting paused, positions still protected by the broker
+- **OPEN** - normal operation (observe → maybe act).
+- **CLOSED** - forecasting paused, positions still protected by the broker
   (SL/TP live at the server regardless). The clock keeps computing.
-- **OPENS IN** — a computed countdown to the next session start, stated in
+- **OPENS IN** - a computed countdown to the next session start, stated in
   server time AND translated to the user's PC time for display.
 
 The v2 session-matching engine (weekday loop + overnight handling + next-open
 search) is proven in live trading and will be carried into AUTOBOT nearly
-unchanged — this is inherited knowledge, not new risk.
+unchanged - this is inherited knowledge, not new risk.
 
 **Edge honesty (recorded now, tested at exam time):** quoted sessions are the
-BROKER's schedule — real liquidity can differ (holidays, thin Fridays,
+BROKER's schedule - real liquidity can differ (holidays, thin Fridays,
 rolldaily breaks). The clock answers "is the broker's gate open," never
 "is the market truly liquid." AUTOBOT will say OPEN only when the broker's
 gate is open, and the exam harness will grade whether OPEN-state behavior
@@ -112,25 +112,25 @@ TIMETABLE : Mon..Sun -> list of server-time windows (cached at init)
 ```
 
 Journals record: identity once per day (config fingerprint), clock-state
-transitions (OPEN↔CLOSED with timestamps) — so the exam can later ask
+transitions (OPEN↔CLOSED with timestamps) - so the exam can later ask
 "did AUTOBOT ever act while closed?" and get a data answer.
 
 ### 1.5 PANEL CONTRACT for Chapter 1 (user-specified, FINAL after correction)
 
-**The HEADER is always the brand — every state, no exceptions:**
+**The HEADER is always the brand - every state, no exceptions:**
 ```
 AUTOBOT vxx
 ```
 The identity line is NOT the header (user correction: "this is not correct,
 header will have only AUTOBOT vxx").
 
-**Working timeframes — the F1 guard, AUTOBOT edition:**
+**Working timeframes - the F1 guard, AUTOBOT edition:**
 AUTOBOT operates on **M5 / M15 / M30 only**. Attached to anything else:
 ```
 AUTOBOT vxx
-OUT OF RANGE — return to M5 / M15 / M30
+OUT OF RANGE - return to M5 / M15 / M30
 ```
-(the EA stays attached and self-restores when the chart returns —
+(the EA stays attached and self-restores when the chart returns -
 v2-proven pattern). NOTE for later chapters: M30 is a THIRD working
 timeframe; Ch1 is TF-independent, but the perception chapter must design
 for 3 TFs (v2 had 2).
@@ -138,23 +138,23 @@ for 3 TFs (v2 had 2).
 **OPEN-state panel (Chapter-1 scope):**
 ```
 AUTOBOT vxx                                              <- header (brand only)
-XAUUSDm · metals · OPEN · spread 640 pts · sv 14:07:29   <- one live row
+XAUUSDm | metals | OPEN | spread 640 pts | sv 14:07:29   <- one live row
 ```
 The single live row carries ALL realtime facts: symbol, type, open/closed,
-live spread, LIVE SERVER CLOCK (sv-owned by MarketClock — Clock Law: one
+live spread, LIVE SERVER CLOCK (sv-owned by MarketClock - Clock Law: one
 owner). Identity details (min lot, digits, tick) live in the identity card
-/journal — the panel row stays one honest line.
+/journal - the panel row stays one honest line.
 
 **CLOSED-state panel (minimal, user-specified):**
 ```
 AUTOBOT vxx
-market is closed · will open on <date sv time> (≈ PC hh:mm)
+market is closed | will open on <date sv time> (~ PC hh:mm)
 ```
-The whole panel collapses to these two lines while closed — no forecast
+The whole panel collapses to these two lines while closed - no forecast
 rows, no noise. (v2 pattern, carried: broker SL/TP keep guarding positions
 even while the panel sleeps.)
 
-**What Ch1 does NOT yet show:** trend, declarations, trading rows — those
+**What Ch1 does NOT yet show:** trend, declarations, trading rows - those
 belong to their own future chapters. The Ch1 panel is header + identity/clock
 row only.
 
@@ -164,7 +164,7 @@ The user is right: clocks were the most-patched area of the old build. The
 v2 clock failure record, kept here as the list of sins never to repeat:
 
 - **The awake clock:** plan age counted only candles seen while the terminal
-  was awake — a restart granted a dead plan a full fresh runway. Fixed late
+  was awake - a restart granted a dead plan a full fresh runway. Fixed late
   (honest wall-clock re-derivation), patched after the fact.
 - **The borrowed clock:** both timeframes displayed the CHART's bar countdown
   (M15 row reading the M5 chart's bar). A display sharing one variable that
@@ -174,17 +174,17 @@ v2 clock failure record, kept here as the list of sins never to repeat:
 
 THE LAW (every AUTOBOT clock must satisfy all five):
 
-1. **One written definition before code** — what the clock measures, in which
-   timezone, and exactly when it ticks — recorded in abb.md, not in the
+1. **One written definition before code** - what the clock measures, in which
+   timezone, and exactly when it ticks - recorded in abb.md, not in the
    coder's head.
-2. **One owner** — each clock is computed in exactly ONE function in ONE
+2. **One owner** - each clock is computed in exactly ONE function in ONE
    module; everything else reads it. No display re-derives a clock.
-3. **Timezone named in the name** — every time variable/event carries its
+3. **Timezone named in the name** - every time variable/event carries its
    origin suffix (`sv` = server, `pc` = PC, `srv-open` etc.). "Time" is
    banned as a bare name.
-4. **Clocks are journaled** — transitions (open/closed, plan age jumps) are
+4. **Clocks are journaled** - transitions (open/closed, plan age jumps) are
    recorded, so the exam can audit every clock's claims against reality.
-5. **The exam tests clocks first** — before any strategy grading, the harness
+5. **The exam tests clocks first** - before any strategy grading, the harness
    verifies clock semantics: after a simulated restart, ages stay honest;
    state flips match the timetable; no plan acts while CLOSED.
 
@@ -194,30 +194,30 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 
 | Item | State |
 |---|---|
-| Ch.1 Market identity + clock (incl. 1.4 Clock Discipline, 1.5 Panel contract FINAL) | **APPROVED + BUILT v3.00** — pending user F7 + live verification |
-| Ch.2 ARCHITECTURE (module layout) | **APPROVED (Ch1 scope) + BUILT v3.00** — orchestrator + 6 modules live; Hands/Perception/Protection/Exam arrive with their chapters |
+| Ch.1 Market identity + clock (incl. 1.4 Clock Discipline, 1.5 Panel contract FINAL) | **APPROVED + BUILT v3.00** - pending user F7 + live verification |
+| Ch.2 ARCHITECTURE (module layout) | **APPROVED (Ch1 scope) + BUILT v3.00** - orchestrator + 6 modules live; Hands/Perception/Protection/Exam arrive with their chapters |
 | BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
-| v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
-| Engine reuse decision (hands/protection carried) | PROPOSED — will be re-admitted module-by-module with their chapters |
-| Ch.3 TREND READING | **APPROVED + BUILT v3.11** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) — pending user F7 + live verification |
-| Chapters 4+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
+| v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED - user has not ruled |
+| Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
+| Ch.3 TREND READING | **APPROVED + BUILT v3.12** (Perception.mqh 3 eyes M5/M15/M30, FLOW line, TREND journal) - pending user F7 + live verification |
+| Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
 
-## Chapter 2 — ARCHITECTURE: one brain, many files (the module decision)
+## Chapter 2 - ARCHITECTURE: one brain, many files (the module decision)
 
 **The user's question:** one big file (v2 was a single 3,100-line .mq5) or
 separate .mqh files per core item? **The expert call: separate modules.**
 
 **Why modular (the honest reasons):**
-- v2's single file grew by accretion across 21 PRs — the compile-placement
+- v2's single file grew by accretion across 21 PRs - the compile-placement
   bug (a block landing outside its function) is exactly what file boundaries
   prevent: a module must expose clean functions, it cannot silently reach
   into everything.
 - The user WANTS to learn the system: "the protection module" is learnable;
   "line 1,914 of a 3,100-line file" is not.
 - Commits and reviews become local: a clock fix touches Clock.mqh only.
-- The F7 compiler reports errors per file — smaller files localize errors.
+- The F7 compiler reports errors per file - smaller files localize errors.
 
 **The module map (each file = one core item, one owner):**
 
@@ -236,29 +236,29 @@ Modules/
 
 **The wiring rules (so modules stay clean):**
 1. Each module owns its globals/structs INSIDE its file; nothing else reaches
-   into module internals — communication only through exposed functions
+   into module internals - communication only through exposed functions
    (`Clock_GetState()`, `Journal_Log(...)`, `Protection_Scope()`...).
-2. The orchestrator (AUTOBOT.mq5) contains no logic — only the event loop
+2. The orchestrator (AUTOBOT.mq5) contains no logic - only the event loop
    calling module entry points in the defined order.
 3. Include order is fixed and declared here; every module compiles standalone
-   (a module that needs another declares it — no hidden chains).
+   (a module that needs another declares it - no hidden chains).
 4. The Journal module is callable from all; the Exam module may read all
-   journals but may not modify behavior — it GRADES, it does not drive.
+   journals but may not modify behavior - it GRADES, it does not drive.
 5. Clock law applies module-wide: only MarketClock.mqh may compute time
-   semantics (Ch1.4 — one owner).
+   semantics (Ch1.4 - one owner).
 
 **Status: APPROVED (Ch1 scope) + BUILT v3.00.**
 
 ---
 
-## Chapter 3 — TREND READING (the eyes)
+## Chapter 3 - TREND READING (the eyes)
 
 > User question that opened this chapter: "next what a human trader do first?
-> look at the chart and try to find the market trend — how does an expert do it?"
+> look at the chart and try to find the market trend - how does an expert do it?"
 > The method below was taught, the user agreed ("i agreed with above 6 and 3
 > qualifiers"), then specified the panel. This chapter = that agreement.
 
-### 3.1 The method — the expert's 6-step eye (all broker data, zero external)
+### 3.1 The method - the expert's 6-step eye (all broker data, zero external)
 
 1. **Zoom out before judging** - the last candles are meaningless without the
    recent story. (v2 carried: 420-bar working window.)
@@ -298,18 +298,23 @@ section's honesty alarm - it says the stairs cracked before anyone asks.
 
 ```
 TREND
-M5   ▲ UP   strong · young  · intact · pullback shallow
-M15  ▲ UP   strong · mature · intact · pullback shallow
-M30  ▼ DOWN weak   · old    · broken · pullback deep
+M5   ^ UP   strong | young  | intact | pullback shallow
+M15  ^ UP   strong | mature | intact | pullback shallow
+M30  v DOWN weak   | old    | broken | pullback deep
 ```
 RANGE state names the edges (the two lines the human eye draws):
 ```
-M5   — RANGE   floor 5989.4 · ceiling 6032.7 · 3 touches
+M5   - RANGE   floor 5989.4 | ceiling 6032.7 | 3 touches
 ```
 Cross-timeframe flow line (the expert's "big picture agrees?"):
 ```
-FLOW:  M30 ▼ against · M15/M5 ▲ with-tide - trade pullbacks only
+FLOW:  M30 v against | M15/M5 ^ with-tide - trade pullbacks only
 ```
+
+**ENCODING LAW (v3.12):** every AUTOBOT source file and panel string is
+pure ASCII - MT5/MetaEditor encoding safety (the UTF-8 glyphs first used
+garble on some codepages). On the panel: ^ up, v down, | separator,
+~ approximately. Width law uses ASCII char counts, so it stays exact.
 
 ### 3.4 Evidence law
 

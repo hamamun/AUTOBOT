@@ -187,5 +187,5 @@ string Clock_NextOpenText()
    long pcOffset  = (long)TimeLocal() - (long)TimeCurrent();   // sv->pc shift, approx
    datetime pcApprox = (datetime)((long)g_svNextOpen + pcOffset);
    return(TimeToString(g_svNextOpen, TIME_DATE|TIME_MINUTES) +
-          " (≈ " + TimeToString(pcApprox, TIME_MINUTES) + " PC)");
+          " (~ " + TimeToString(pcApprox, TIME_MINUTES) + " PC)");
   }

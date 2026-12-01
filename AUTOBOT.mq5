@@ -13,7 +13,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "3.11"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "3.12"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v3 - identity + market clock + the eyes (trend reading)."
 #property description "One instance reads M5, M15 and M30 - each on its own nature (F2 law)."
 #property description "The verdict: direction + confidence + age + intact + health. No promises."
@@ -48,7 +48,7 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
    rows[n] = "T R E N D";            cols[n] = CLR_HEAD; n++;
    for(int i=0; i<3; i++)
      {
-      string ar = (g_eye[i].v.dir > 0 ? "▲" : (g_eye[i].v.dir < 0 ? "▼" : "—"));
+      string ar = (g_eye[i].v.dir > 0 ? "^" : (g_eye[i].v.dir < 0 ? "v" : "-"));
       color  c  = (g_eye[i].v.dir > 0 ? CLR_UP :
                    (g_eye[i].v.dir < 0 ? CLR_DN : CLR_DIM));
       if(!g_eye[i].v.ready)
@@ -86,9 +86,9 @@ void UpdateFace()
    else
      {
       long sp = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-      rows[n] = _Symbol + " · " + g_id.typeName + " · " + Clock_StateText(g_clkState) +
-                " · spread " + IntegerToString((int)sp) +
-                " pts · sv " + Clock_SvClockText();
+      rows[n] = _Symbol + " | " + g_id.typeName + " | " + Clock_StateText(g_clkState) +
+                " | spread " + IntegerToString((int)sp) +
+                " pts | sv " + Clock_SvClockText();
       cols[n] = CLR_NEUT; n++;
       if(g_clkNote != "")
         { rows[n] = g_clkNote; cols[n] = CLR_DIM; n++; }

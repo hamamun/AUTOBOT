@@ -314,18 +314,25 @@ public:
 
 //----------------------------------------------------------------
 // the cross-timeframe flow line (step 6: the bigger flow)
+// Ch3.3 contract form: direction arrows + the human consequence
 //----------------------------------------------------------------
 string Perception_FlowLine(CPerception &m5, CPerception &m15, CPerception &m30)
   {
    if(!m5.v.ready || !m15.v.ready || !m30.v.ready)
       return("FLOW: warming up - the eyes need history");
    int d5 = m5.v.dir, d15 = m15.v.dir, d30 = m30.v.dir;
+   string a5  = (d5  > 0 ? "^" : (d5  < 0 ? "v" : "-"));
+   string a15 = (d15 > 0 ? "^" : (d15 < 0 ? "v" : "-"));
+   string a30 = (d30 > 0 ? "^" : (d30 < 0 ? "v" : "-"));
    if(d5 == d15 && d15 == d30 && d5 != 0)
-      return("FLOW: all three aligned " + (d5 > 0 ? "UP" : "DOWN") + " - ride the tide");
+      return("FLOW: M5/M15/M30 " + a5 + " aligned - ride the tide");
    if(d30 != 0 && d30 == -d5 && d5 != 0 && d15 == d5)
-      return("FLOW: M30 against " + (d5 > 0 ? "UP" : "DOWN") + " - trade pullbacks only");
+      return("FLOW: M30 " + a30 + " against | M15/M5 " + a5 +
+             " with-tide - trade pullbacks only");
    if(d15 != 0 && d15 == -d5)
-      return("FLOW: M15 against M5 - wait for the dust to settle");
+      return("FLOW: M15 " + a15 + " against M5 " + a5 +
+             " - wait for the dust to settle");
    return("FLOW: mixed - edges and patience");
   }
+
 #endif // PERCEPTION_MQH
