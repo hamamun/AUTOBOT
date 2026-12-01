@@ -192,7 +192,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Engine reuse decision (hands/protection carried) | PROPOSED - will be re-admitted module-by-module with their chapters |
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
-| Ch.4 THE HUNT (6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only) | **APPROVED - BUILD PENDING** (user approved the vocabulary; build starts on the user's go) |
+| Ch.4 THE HUNT | **APPROVED + BUILT v4.00** (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---
@@ -428,13 +428,28 @@ ETA ever leaves the hunt (No-Promise Law extends word for word). Chapter 4
 NEVER places orders - advisor only. Placing, sizing, protecting = the later
 "hands" chapter, built only on user approval.
 
-### 4.6 Panel contract (draft - final after user review)
+### 4.6 Panel contract (FINAL, user-specified)
 
-O P P O R T U N I T Y
-watching: pullback into M15 HL 5990.4 (UP, intact)
-need:     rejection candle at the level
-skip now: spread 950 pts - blown out
-(cooldown rows: "M15 6032 ceiling - cooldown 12 bars left")
+THE HUNT LIVES ON A SECONDARY PANEL - the user's amendment: the hunt is
+calculation and working progress, NOT a decision, so it never sits on the
+main panel. Contract:
+- SECONDARY panel opens RIGHT OF the main panel (placed after the main's
+  painted width).
+- NEW INPUT: "secondary panel" (bool, DEFAULT FALSE) - the user opts in.
+- The OPPORTUNITY header and its details (watching / need / skip /
+  cooldown / FIRED rows for M5, M15, M30) live ONLY there.
+- The MAIN panel contract (Ch1.5 + Ch3.3) is UNCHANGED: brand header,
+  live row, TREND section.
+- Rendered rows (values illustrative):
+
+  O P P O R T U N I T Y
+  M5  watching: HL line 5990.40 (UP, intact)
+      need: rejection / engulfing / inside-break / tweezer
+  M15 skip: spread blown out (950 pts)
+  M30 cooldown: 6032.70 - 12 bars left
+
+- FIRED rows carry the grade ([A] = 2+ stacked locations, [B] = single)
+  and every fire is journaled with the full 3-TF verdict snapshot.
 
 ### 4.7 Sources & the new module
 

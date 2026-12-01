@@ -1,25 +1,27 @@
 //+------------------------------------------------------------------+
 //|                                                   AUTOBOT.mq5    |
-//|         AUTOBOT v3 - the rebuild. Charter: abb.md.               |
-//|         Ch1: identity + clock. Ch3: the eyes (trend reading).    |
+//|         AUTOBOT v4 - the rebuild. Charter: abb.md.               |
+//|         Ch1: identity + clock. Ch3: the eyes. Ch4: THE HUNT.     |
 //+------------------------------------------------------------------+
 //| LAW (abb.md): the user learns -> asks -> agent advises ->        |
-//| user approves -> agent builds. This build = Ch1 + Ch2 + Ch3.     |
+//| user approves -> agent builds. This build = Ch1+Ch2+Ch3+Ch4.     |
 //| Orchestrator rule (Ch2.2): event handlers + wiring ONLY -        |
 //| no strategy logic lives here.                                    |
 //| Clock Law (Ch1.4): only MarketClock.mqh derives time meaning.    |
-//| No-Promise Law (Ch3.2): the trend verdict qualifies, never       |
-//| promises. No target, no bar count ever leaves the eyes.          |
+//| No-Promise Law (Ch3.2 + Ch4.5): verdicts and opportunities       |
+//| qualify - they never promise.                                    |
+//| Advisor-Only Law (Ch4.5): the hunt NEVER places orders.          |
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "3.18"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
-#property description "AUTOBOT v3 - identity + market clock + the eyes (trend reading)."
-#property description "Four eyes: M5/M15/M30 on their own nature + the H4 tide (step 6)."
-#property description "The verdict: direction + confidence + age + intact + health. No promises."
+#property version     "4.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property description "AUTOBOT v4 - identity + market clock + the eyes + THE HUNT (advisor only)."
+#property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
+#property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
 
 //--------------------------------------------------------------------
 // Ch2 wiring rule 3: fixed include order, dependencies declared
+// (Hunt last: it reads Perception types and the Panel palette)
 //--------------------------------------------------------------------
 #include "Modules/AutoVer.mqh"
 #include "Modules/Journal.mqh"
@@ -27,10 +29,14 @@
 #include "Modules/MarketClock.mqh" // needs Journal (declared inside)
 #include "Modules/Perception.mqh"  // needs Journal (declared inside)
 #include "Modules/Panel.mqh"       // needs AutoVer (declared inside)
+#include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
+
+input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
+CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
 
 //--------------------------------------------------------------------
 // the F1 guard, AUTOBOT edition (abb.md Ch1.5)
@@ -41,7 +47,7 @@ bool TFAllowed()
   }
 
 //--------------------------------------------------------------------
-// the TREND section (Ch3.3 contract): 3 verdict rows + the flow line
+// the TREND section (Ch3.3 contract): 3 verdict rows + tide + flow
 //--------------------------------------------------------------------
 void ComposeTrend(string &rows[], color &cols[], int &n)
   {
@@ -64,6 +70,24 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
    cols[n] = CLR_INFO; n++;
    rows[n] = Perception_FlowText(g_eye[0], g_eye[1], g_eye[2], g_eye[3]);
    cols[n] = CLR_INFO; n++;
+  }
+
+//--------------------------------------------------------------------
+// the SECONDARY panel (Ch4.6 contract, user-specified): the hunt's
+// working progress lives here, right of the main panel, only when
+// the input "secondary panel" is true (default false).
+//--------------------------------------------------------------------
+void UpdateSecondary()
+  {
+   if(!InpSecondaryPanel)
+     {
+      Panel_Wipe2();
+      return;
+     }
+   string r2[P_MAXROWS]; color c2[P_MAXROWS];
+   int n2 = Hunt_SecondaryRows(g_hunt[0], g_hunt[1], g_hunt[2], r2, c2);
+   if(n2 > P_MAXROWS - 1) n2 = P_MAXROWS - 1;
+   Panel_Paint2(r2, c2, n2);
   }
 
 //--------------------------------------------------------------------
@@ -98,6 +122,7 @@ void UpdateFace()
       ComposeTrend(rows, cols, n);
      }
    Panel_Paint(rows, cols, n);
+   UpdateSecondary();
   }
 
 //--------------------------------------------------------------------
@@ -117,6 +142,9 @@ int OnInit()
    g_eye[1].Configure(PERIOD_M15, "M15", 1);
    g_eye[2].Configure(PERIOD_M30, "M30", 2);
    g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
+   g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
+   g_hunt[1].Configure(PERIOD_M15, "M15", 1);
+   g_hunt[2].Configure(PERIOD_M30, "M30", 2);
 
    if(!TFAllowed())
      {
@@ -130,12 +158,14 @@ int OnInit()
 
    Clock_Update();
    Journal_Log("CLOCK", "initial state: " + Clock_StateText(g_clkState),
-               "Chapter 1 - the market clock is watching");
+               "the market clock is watching");
    JournalIdentityDaily();
 
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
-         "] chart ", EnumToString(_Period), " - eyes on M5/M15/M30 + H4 tide.");
+         "] chart ", EnumToString(_Period),
+         " - eyes on M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
+         " (advisor only, no orders).");
    UpdateFace();
    return(INIT_SUCCEEDED);
   }
@@ -154,9 +184,14 @@ void OnTimer()                         // 1-second heartbeat: clock + face
    UpdateFace();
   }
 
-void OnTick()                          // candle cadence for the eyes (F2 law)
+void OnTick()                          // candle cadence: eyes + hunt (F2 law)
   {
    Clock_Update();
    for(int i=0; i<4; i++) g_eye[i].Update();
+   // the hunt reads each working TF with the full verdict context
+   // (self, other two working eyes) - evidence law: snapshots journaled
+   g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_clkState);
+   g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_clkState);
+   g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_clkState);
    UpdateFace();
   }
