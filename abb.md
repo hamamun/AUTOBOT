@@ -346,5 +346,29 @@ become measurable, never decorative.
   consequence text on the panel
 - Range edges -> recent swing floor/ceiling prices + touch counts
 
+### 3.6 WHY the tide matters (the user's question - the natural reasoning)
+
+The user asked the deep one: "the LOWER frame changes first, so why watch
+the higher one?" The expert's three answers, now part of the chapter:
+
+1. WHOSE money moves. Big players cannot work on M5 - their size needs
+   hours; their real position lives on H4/D1. The tide = the big money.
+   An M5 reversal against the tide is usually small money taking profit,
+   not the big money turning.
+2. WHICH lines matter. An M5 swing low can break and mean nothing; an H4
+   swing low has days of real orders defending it. Same flag, different
+   weight.
+3. THE FILTER. The slow frame sees fewer things but truer things - it
+   selects, it does not predict. PROOF FROM THE USER'S OWN MONEY
+   (autopsy): M5 bled -27.4, M15 earned +18.3. Trading lower-frame
+   signals only WITH the tide discards roughly the losing half.
+
+And the resolution of the apparent contradiction: lower frames DO change
+first - that is their job. They detect change early (fast, noisy); the
+higher frame confirms whether the change is real (slow, honest). Most
+M5 flips against the tide die within hours (pullbacks) - and the
+pullback against the tide is where the tide trader joins at a discount.
+Chain of truth: fast eyes find it, slow eyes bless it.
+
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*
