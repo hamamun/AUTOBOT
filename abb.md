@@ -194,6 +194,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
 | Ch.4 THE HUNT | **APPROVED + BUILT v4.02** (independent scenario simulation of the hunt logic, 15 checks: found and fixed 3 real defects - the FLOW-gate refusal message was clobbered by the watching branch, FIRED flashed to cooldown mid-bar on the fire bar, T5 wording doubled the level 'break of LL @ LL'; S1-S12 scenarios all pass, journal rows exact) (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
 | Ch4 polish v4.03 (from the user's FIRST LIVE SCREENSHOT) | **BUILT** - (1) WIDTH LAW upgraded: per-char width MEASURED once via TextGetSize (v2-proven API) with safe fallback to 10px - the fixed 8px guess cut real text on DPI-scaled Windows; cap 900->1100. (2) FLOW wording: a RANGE eye is now 'M15 flat while M5 ^' - 'against' is reserved for true opposition. |
+| Ch.5 THE DECISION | **SPEC COMPLETE - BUILD PENDING** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only) |
 
 ---
 
@@ -241,7 +242,7 @@ level quality, side agreement, candle conviction, freshness, context,
 entry technique, room-to-target (nearest opposing structure must be
 further than 1R, else the gate refuses its own fire).
 
-### 5.2-EXPANDED THE ADOPTED ARSENAL (web-evidence review, agent recommendation; FINAL on user approval)
+### 5.2-EXPANDED THE ADOPTED ARSENAL (web-evidence review; FINAL - the user delegated the instrument decision to the agent as the researcher)
 
 The user demanded a deep web analysis per validation job. Evidence-driven
 adoptions - every instrument ROLE-LOCKED as a vote or a ruler, none a
