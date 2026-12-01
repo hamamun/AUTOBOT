@@ -199,7 +199,8 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | BUILT v3.00: AUTOBOT.mq5 + Modules/{AutoVer, Journal, Identity, MarketClock, Panel}.mqh | balance OK, Clock Law checks PASS, 6 files ~580 lines |
 | v3 charter (Honesty Law, reactive exits, chart map, exam-first) | PROPOSED — user has not ruled |
 | Engine reuse decision (hands/protection carried) | PROPOSED — will be re-admitted module-by-module with their chapters |
-| Chapters 3+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
+| Ch.3 TREND READING (6-step eyes, 3 qualifiers + intact, NO-PROMISE law, panel contract, evidence law) | **APPROVED + BUILT v3.10** — pending user F7 + live verification |
+| Chapters 4+ (to be named by the user's learning path) | EMPTY — will be written one question at a time |
 
 ---
 
@@ -246,7 +247,81 @@ Modules/
 5. Clock law applies module-wide: only MarketClock.mqh may compute time
    semantics (Ch1.4 — one owner).
 
-**Status: KNOWLEDGE COMPLETE — buildable when the user marks Ch.1 + Ch.2 APPROVED.**
+**Status: APPROVED (Ch1 scope) + BUILT v3.00.**
+
+---
+
+## Chapter 3 — TREND READING (the eyes)
+
+> User question that opened this chapter: "next what a human trader do first?
+> look at the chart and try to find the market trend — how does an expert do it?"
+> The method below was taught, the user agreed ("i agreed with above 6 and 3
+> qualifiers"), then specified the panel. This chapter = that agreement.
+
+### 3.1 The method — the expert's 6-step eye (all broker data, zero external)
+
+1. **Zoom out before judging** - the last candles are meaningless without the
+   recent story. (v2 carried: 420-bar working window.)
+2. **Trace the staircase** - swing pivots: HH+HL = up, LH+LL = down, equal =
+   range. THE primary read. (v2-proven swing engine carried: ATR-adaptive,
+   alternation-enforced.)
+3. **Is the staircase intact?** - the last Higher Low (up) / Lower High (down)
+   is the line in the sand; broken = the stairs cracked. NEW as an explicit
+   panel flag (v2 implied it, never said it).
+4. **Candle character** - big bodies/small pullbacks = conviction; overlap +
+   both-sided wicks = chop. (v2 body/speed/chop measures carried.)
+5. **One reference line, never a signal** - a 50 EMA as sanity anchor only.
+   (v2 law kept: structure is the boss, EMA confirms.)
+6. **Bigger flow agrees?** - the higher working TFs' staircase vs this one.
+
+**THE VERDICT = direction + 3 qualifiers + the intact flag** (user-approved):
+direction (UP/DOWN/RANGE), confidence (strong/moderate/weak - stairs +
+character + anchor agreement), age (young/mature/old - bars since the
+staircase last flipped), health (pullback shallow/normal/deep - retracement
+depth into the last leg), intact (line in the sand unbroken or not).
+
+### 3.2 THE NO-PROMISE LAW (this chapter's constitution)
+
+The trend read may QUALIFY setups but may NEVER PROMISE prices: no target,
+no bar count, no journey ever leaves the trend section. v2's death was the
+promise layer (16% target-hit on far bridges); the eyes were never the
+problem (the journals showed no trend-read failures). `broken` is the
+section's honesty alarm - it says the stairs cracked before anyone asks.
+
+### 3.3 Panel contract (user-specified format, values illustrative)
+
+```
+TREND
+M5   ▲ UP   strong · young  · intact · pullback shallow
+M15  ▲ UP   strong · mature · intact · pullback shallow
+M30  ▼ DOWN weak   · old    · broken · pullback deep
+```
+RANGE state names the edges (the two lines the human eye draws):
+```
+M5   — RANGE   floor 5989.4 · ceiling 6032.7 · 3 touches
+```
+Cross-timeframe flow line (the expert's "big picture agrees?"):
+```
+FLOW:  M30 ▼ against · M15/M5 ▲ with-tide - trade pullbacks only
+```
+
+### 3.4 Evidence law
+
+Every future signal row journals the full verdict of ALL THREE timeframes
+at declaration time - the exam can then ask "when the eyes said
+strong-young-intact, did it win more than weak-old-broken?" The qualifiers
+become measurable, never decorative.
+
+### 3.5 Sources & elements
+
+- Candles -> swing pivots (v2 engine: ATR-adaptive significance, 2-bar
+  confirmation each side, alternation enforcement, newest-first)
+- Staircase -> direction + age bars; intact check -> last HL/LH vs closes
+- Character -> body fraction, overlap, choppiness index (v2 chop carried),
+  per-bar speed
+- Anchor -> EMA50 vs price and EMA20 vs EMA50 (confirm only)
+- Flow -> the three TFs' directions crossed; consequence text on the panel
+- Range edges -> recent swing floor/ceiling prices + touch counts
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*
