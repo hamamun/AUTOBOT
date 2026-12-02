@@ -281,14 +281,15 @@ public:
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
       f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
-                  " | lot: " + (riskBy ? "RISK BYPASSED - min " + DoubleToString(lots, 2) +
-                                 " = " + DoubleToString(byPct, 1) + "% of equity (user override)" :
+                  " | lot: " + (riskBy ? "BYPASSED min " + DoubleToString(lots, 2) +
+                                 " = " + DoubleToString(byPct, 1) + "% eq (user)" :
                                  (minForced ? "broker minimum (1% holds)" : "1% risk ok"));
       int svLeft = Clock_SecondsLeft();                  // 5.3(b): the horizon
       if(svLeft > 0 && dur*PeriodSeconds(tf) > svLeft)   // vs the session, words only
          f.gateTxt += " | horizon past today's close";
       ComposeLine();
-      f.lastEvent = "declared " + IntegerToString(f.votes) + "/5 - " + f.gateTxt;
+      f.lastEvent = "declared " + f.grade + " " + IntegerToString(f.votes) + "/5 - " +
+                    (riskBy ? "BYPASSED " + DoubleToString(byPct, 1) + "% eq" : f.gateTxt);
       return(true);
      }
 
