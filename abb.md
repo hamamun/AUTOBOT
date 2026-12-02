@@ -228,7 +228,7 @@ VERIFICATION: sim 111/111 - S30-S38 the coupling state machine against a
 FAKE BROKER (open/no-duplicate, ALT pending->fill->adopt, retire->close,
 TP-sync follows + silence when equal, no forecast->no order, netting refuse,
 hands off, broker TP close read from history honestly, 5-attempt surrender);
-caught during build: a double-else in OnInit (my own edit - caught by the
+caught during build: a double-else in OnInit (my own edit - caught by the - DEEP RECHECK (user demanded an error hunt before F7) found 4 REAL bugs in Hands.mqh, all fixed: (1) Update called OnRetire() never defined in the MQL class (only the sim port had it) - a guaranteed undeclared-identifier halt, caught by the line-by-line read; (2) CTrade::BuyLimit/SellLimit 6th parameter is ENUM_ORDER_TYPE_TIME, not the comment string - now ORDER_TIME_GTC, 0, cmt; (3) a broker SL/TP close on the same beat as forecast retirement left lastEvent stale with history unread - fixed by THE RETIREMENT SWEEP: with no live forecast ALL same-magic positions/pendings are swept (S40 untracked orphans die, S40b other magics untouched) and a broker-beat-us close is caught by the found-flag and reported from deal history (S39 "CLOSED SL -0.50 (real)"); (4) volume float fuzz normalized (no broker 10014); CloseFor/CancelPending/OnRetire removed - ONE retirement path; unused justRetired removed (0-warnings standard); sim mirrored: 115/115
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 
