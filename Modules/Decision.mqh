@@ -270,7 +270,7 @@ public:
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
-      f.death = death; f.born = fireBar; f.durBars = dur;
+      f.death = death; f.born = hunt.fireT; f.durBars = dur;
       f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
                   " | lot: " + (minForced ? "broker minimum (1% holds)" : "1% risk ok");
       int svLeft = Clock_SecondsLeft();                  // 5.3(b): the horizon
