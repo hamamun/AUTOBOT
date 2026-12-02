@@ -171,14 +171,15 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
     f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM
     f.death = death; f.born = hunt["fireT"]; f.durBars = dur
-    lot_txt = ("RISK BYPASSED - min %.2f = %.1f%% of equity (user override)" % (lots, byPct)
+    lot_txt = ("BYPASSED min %.2f = %.1f%% eq (user)" % (lots, byPct)
                if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
     f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
         " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
-    f.lastEvent = "declared %d/5 - %s" % (f.votes, f.gateTxt)
+    f.lastEvent = "declared %s %d/5 - %s" % (
+        f.grade, f.votes, ("BYPASSED %.1f%% eq" % byPct) if riskBy else f.gateTxt)
     dec["journal"].append(("FORECAST", "M5 declared: " + f.line))
     return True
 
@@ -321,7 +322,7 @@ check("S1 durBars", f.durBars, 12)
 check("S1 line (5.5-FINAL exact)", f.line,
       "B sell 3654.00 0.21 SL3658.60 TP3642.00 +$252.00 ~12b")
 check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt, "room 2.6R | lot: 1% risk ok")
-check("S1 lastEvent", f.lastEvent, "declared 4/5 - room 2.6R | lot: 1% risk ok")
+check("S1 lastEvent", f.lastEvent, "declared A 4/5 - room 2.6R | lot: 1% risk ok")
 check("S1 journal FORECAST", dec["journal"][0][0], "FORECAST")
 
 print("=== S2: votes < 2 refused ===")
@@ -426,8 +427,10 @@ ok = try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
 check("S23 declared under bypass", ok, True)
 check("S23 lots = broker minimum", round(dec["f"].lots, 2), 0.01)
 check("S23 one honest 1R = 230.00", round(dec["f"].oneRmoney, 2), 230.0)
-check("S23 gateTxt marks the override", dec["f"].gateTxt,
-      "room 2.6R | lot: RISK BYPASSED - min 0.01 = 2.3% of equity (user override)")
+check("S23 gateTxt marks the override (fits the panel cap)", dec["f"].gateTxt,
+      "room 2.6R | lot: BYPASSED min 0.01 = 2.3% eq (user)")
+check("S23 declare last-event short + graded", dec["f"].lastEvent,
+      "declared A 4/5 - BYPASSED 2.3% eq")
 # S24: bypass ON but min lot NOT forced -> identical to the normal path
 dec = new_dec(bypass=True)
 try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
