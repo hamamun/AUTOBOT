@@ -75,8 +75,7 @@ public:
      {
       //--- life-sign detection FIRST (works even while disabled, so a
       //    mid-flight enable never opens an old forecast by surprise)
-      bool justRetired = (prevLive && !dec.f.live);
-      bool justBorn    = (!prevLive && dec.f.live);
+      bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
       prevLive = dec.f.live;
       if(justBorn) tries = 0;               // a fresh forecast, fresh attempts
 
@@ -102,9 +101,7 @@ public:
             AdoptPosition(dec, "pending filled");
            }
 
-         //--- THE COUPLING: birth opens, retirement closes
-         if(justRetired)
-            OnRetire(dec);
+         //--- THE COUPLING: birth opens; retirement closes (below)
          if(dec.f.live)
            {
             if(ticket == 0 && pendTicket == 0) OpenFor(dec);
@@ -112,10 +109,51 @@ public:
            }
          else
            {
-            //--- the safety net: a position or pending without a live
-            //    forecast must not survive one update (never revenge)
-            if(ticket > 0)     CloseFor(dec, "forecast retired");
-            if(pendTicket > 0) CancelPending(dec, "forecast retired");
+            //--- THE RETIREMENT SWEEP (the strongest form of the safety
+            //    net): with no live forecast, NO trade of ours may exist
+            //    - tracked or not. An orphan left by a clean start is
+            //    still ours and still illegal; the broker's own SL/TP
+            //    close is caught by the found-flag and reported from
+            //    the deal history - the truth is never lost.
+            bool found = false;
+            for(int i=PositionsTotal()-1; i>=0; i--)
+              {
+               ulong t = PositionGetTicket(i);
+               if(t == 0) continue;
+               if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+               if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
+               if(t == ticket) found = true;
+               long pid = (long)PositionGetInteger(POSITION_IDENTIFIER);
+               if(trade.PositionClose(t))
+                 {
+                  lastEvent = "trade: CLOSED by the forecast (forecast retired)";
+                  JournalClosed(pid, "forecast retired");
+                 }
+               else
+                 {
+                  lastEvent = "trade: close FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                              " (" + trade.ResultRetcodeDescription() + ")";
+                  Journal_Log("TRADE", tfName + " close failed: " +
+                              IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
+                 }
+              }
+            bool foundP = false;
+            for(int i=OrdersTotal()-1; i>=0; i--)
+              {
+               ulong t = OrderGetTicket(i);
+               if(t == 0) continue;
+               if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
+               if(OrderGetInteger(ORDER_MAGIC) != magic)   continue;
+               if(t == pendTicket) foundP = true;
+               if(trade.OrderDelete(t))
+                  lastEvent = "trade: pending canceled (forecast retired)";
+               else
+                  lastEvent = "trade: cancel FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                              " (" + trade.ResultRetcodeDescription() + ")";
+              }
+            if(ticket > 0 && !found)     OnPositionGone();   // the broker beat us to it
+            if(pendTicket > 0 && !foundP) pendTicket = 0;    // vanished: filled->adopt above, or gone
+            ticket = 0; posId = 0; pendTicket = 0;
            }
 
          //--- did the position vanish broker-side (TP/SL/manual)?
@@ -153,6 +191,7 @@ public:
 
       double sl = NormalizeDouble(dec.f.sl, _Digits);
       double tp = NormalizeDouble(dec.f.tp, _Digits);
+      double lots = NormalizeDouble(dec.f.lots, 8);   // kill float fuzz: no 10014 surprises
       string cmt = "AUTOBOT " + tfName + " " + dec.f.branch;
       bool ok = false;
       bool pending = (dec.f.branch == "ALT" && !dec.f.trigged);
@@ -164,19 +203,19 @@ public:
          double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
          if(dec.f.dirn > 0)
            {
-            if(px < ask) ok = trade.BuyLimit(dec.f.lots, px, _Symbol, sl, tp, cmt);
-            else         ok = trade.Buy(dec.f.lots, _Symbol, 0, sl, tp, cmt);   // re-kiss is NOW
+            if(px < ask) ok = trade.BuyLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt);
+            else         ok = trade.Buy(lots, _Symbol, 0, sl, tp, cmt);   // re-kiss is NOW
            }
          else
            {
-            if(px > bid) ok = trade.SellLimit(dec.f.lots, px, _Symbol, sl, tp, cmt);
-            else         ok = trade.Sell(dec.f.lots, _Symbol, 0, sl, tp, cmt);
+            if(px > bid) ok = trade.SellLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt);
+            else         ok = trade.Sell(lots, _Symbol, 0, sl, tp, cmt);
            }
         }
       else             // BASE: live at the close - market, stops attached
         {
-         if(dec.f.dirn > 0) ok = trade.Buy(dec.f.lots, _Symbol, 0, sl, tp, cmt);
-         else               ok = trade.Sell(dec.f.lots, _Symbol, 0, sl, tp, cmt);
+         if(dec.f.dirn > 0) ok = trade.Buy(lots, _Symbol, 0, sl, tp, cmt);
+         else               ok = trade.Sell(lots, _Symbol, 0, sl, tp, cmt);
         }
 
       if(ok)
@@ -186,7 +225,7 @@ public:
             pendTicket = trade.ResultOrder();
             lastEvent = "trade: pending placed @ " + DoubleToString(px, _Digits);
             Journal_Log("TRADE", tfName + " pending placed @ " + DoubleToString(px, _Digits) +
-                        " lots " + DoubleToString(dec.f.lots, 2) + " SL" + DoubleToString(sl, _Digits) +
+                        " lots " + DoubleToString(lots, 2) + " SL" + DoubleToString(sl, _Digits) +
                         " TP" + DoubleToString(tp, _Digits),
                         "forecast " + dec.f.branch + "/" + dec.f.grade + " " +
                         IntegerToString(dec.f.votes) + "/5 - the hands follow");
@@ -264,28 +303,6 @@ public:
      }
 
    //----------------------------------------------------------------
-   // CLOSE - the forecast retired, the trade follows
-   //----------------------------------------------------------------
-   void CloseFor(CDecision &dec, string why)
-     {
-      if(!PositionSelectByTicket(ticket)) { ticket = 0; posId = 0; return; }
-      long pid = posId;
-      if(trade.PositionClose(ticket))
-        {
-         ticket = 0; posId = 0;
-         lastEvent = "trade: CLOSED by the forecast (" + why + ")";
-         JournalClosed(pid, why);
-        }
-      else
-        {
-         lastEvent = "trade: close FAILED " + IntegerToString((int)trade.ResultRetcode()) +
-                     " (" + trade.ResultRetcodeDescription() + ")";
-         Journal_Log("TRADE", tfName + " close failed: " +
-                     IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
-        }
-     }
-
-   //----------------------------------------------------------------
    // GONE - the broker closed it (TP/SL) or the user did: read the
    // history and tell the truth about which door and how much
    //----------------------------------------------------------------
@@ -312,31 +329,6 @@ public:
                      DoubleToString(profit, 2) + " (real)",
                      "the broker executed - the exam compares with the forecast");
         }
-     }
-
-   //----------------------------------------------------------------
-   // CANCEL - the pending follows its forecast into retirement
-   //----------------------------------------------------------------
-   void CancelPending(CDecision &dec, string why)
-     {
-      if(OrderSelect(pendTicket))
-        {
-         if(trade.OrderDelete(pendTicket))
-           {
-            lastEvent = "trade: pending canceled (" + why + ")";
-            Journal_Log("TRADE", tfName + " pending canceled (" + why + ")",
-                        "nothing was ever risked - the pending died with its forecast");
-           }
-         else
-           {
-            lastEvent = "trade: cancel FAILED " + IntegerToString((int)trade.ResultRetcode()) +
-                        " (" + trade.ResultRetcodeDescription() + ")";
-            Journal_Log("TRADE", tfName + " cancel failed: " +
-                        IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
-            return;                        // pendTicket kept - retry next update
-           }
-        }
-      pendTicket = 0;
      }
 
    //----------------------------------------------------------------

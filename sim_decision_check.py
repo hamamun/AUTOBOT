@@ -577,22 +577,6 @@ def sync_stops(h, dec, fb):
     h["ev"] = "trade: stops synced (SL %.2f TP %.2f)" % (round(f.sl, 2), round(f.tp, 2))
     h["journal"].append(("TRADE", "M5 synced"))
 
-def close_for(h, dec, fb, why):
-    if h["ticket"] not in fb.pos:
-        h["ticket"] = 0; h["posid"] = 0; return
-    pid = h["posid"]
-    fb.close(h["ticket"])
-    h["ticket"] = 0; h["posid"] = 0
-    h["ev"] = "trade: CLOSED by the forecast (%s)" % why
-    h["journal"].append(("TRADE", "M5 closed (%s)" % why))
-
-def cancel_pending(h, dec, fb, why):
-    if h["pend"] in fb.ords:
-        fb.delete(h["pend"])
-        h["ev"] = "trade: pending canceled (%s)" % why
-        h["journal"].append(("TRADE", "M5 canceled"))
-    h["pend"] = 0
-
 def on_position_gone(h, dec, fb):
     pid = h["posid"]
     h["ticket"] = 0; h["posid"] = 0
@@ -602,10 +586,28 @@ def on_position_gone(h, dec, fb):
     h["ev"] = "trade: CLOSED %s %+.2f (real)" % (reason, profit)
     h["journal"].append(("TRADE", "M5 closed %s" % reason))
 
-def on_retire(h, dec, fb):
-    if h["pend"] > 0: cancel_pending(h, dec, fb, "forecast retired")
-    if h["ticket"] > 0: close_for(h, dec, fb, "forecast retired")
-    h["tries"] = 0
+def hands_sweep(h, dec, fb):
+    # THE RETIREMENT SWEEP (mirrors Hands.mqh): no live forecast -> NO
+    # trade of ours may exist, tracked or not; a broker-beat-us close is
+    # reported from the history (found-flag law)
+    found = False
+    for t in sorted(fb.pos.keys()):
+        p = fb.pos[t]
+        if p["magic"] != h["magic"]: continue
+        if t == h["ticket"]: found = True
+        fb.close(t)
+        h["ev"] = "trade: CLOSED by the forecast (forecast retired)"
+        h["journal"].append(("TRADE", "M5 closed (forecast retired)"))
+    foundP = False
+    for t in sorted(fb.ords.keys()):
+        if fb.ords[t]["magic"] != h["magic"]: continue
+        if t == h["pend"]: foundP = True
+        fb.delete(t)
+        h["ev"] = "trade: pending canceled (forecast retired)"
+        h["journal"].append(("TRADE", "M5 canceled"))
+    if h["ticket"] > 0 and not found: on_position_gone(h, dec, fb)
+    if h["pend"] > 0 and not foundP: h["pend"] = 0
+    h["ticket"] = 0; h["posid"] = 0; h["pend"] = 0
 
 def compose(h, fb):
     if h["ticket"] in fb.pos:
@@ -641,13 +643,11 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
         if h["pend"] > 0 and h["pend"] not in fb.ords:
             h["pend"] = 0
             adopt(h, dec, fb, "pending filled")
-        if justRetired: on_retire(h, dec, fb)
         if f.live:
             if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
             elif h["ticket"] > 0: sync_stops(h, dec, fb)
         else:
-            if h["ticket"] > 0: close_for(h, dec, fb, "forecast retired")
-            if h["pend"] > 0: cancel_pending(h, dec, fb, "forecast retired")
+            hands_sweep(h, dec, fb)
         if h["ticket"] > 0 and h["ticket"] not in fb.pos:
             on_position_gone(h, dec, fb)
     compose(h, fb)
@@ -724,6 +724,28 @@ for b in range(1, 6): hands_update(h, dec, fb, bar=b)   # 5 attempts, 5 bars
 hands_update(h, dec, fb, bar=6)                          # the next update surrenders
 check("S38 gave up after 5 attempts", h["ev"], "trade: hands gave up after 5 attempts")
 check("S38 the forecast stays live (no fake success)", dec["f"].live, True)
+
+print("=== S39-S40: the recheck fixes (v5.07) ===")
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+pid = h["ticket"]
+p = fb.pos.pop(pid); fb.hist.append({"pos": pid, "profit": -0.5, "reason": "SL"})
+dec["f"].live = False
+hands_update(h, dec, fb, bar=2)
+check("S39 broker-close at retirement is reported", h["ev"],
+      "trade: CLOSED SL -0.50 (real)")
+check("S39 tracked state reset", (h["ticket"], h["pend"]), (0, 0))
+fb = FakeBroker(); h = new_hands()
+fb.pos[777] = {"magic": h["magic"], "dirn": 1, "lots": 0.2, "sl": 3648.6,
+               "tp": 3664.0, "open": 3654.0, "profit": 0.0}
+hands_update(h, {"f": F()}, fb)
+check("S40 orphan swept (no live forecast -> no trade)", (len(fb.pos), h["ev"]),
+      (0, "trade: CLOSED by the forecast (forecast retired)"))
+fb = FakeBroker(); h = new_hands()
+fb.pos[888] = {"magic": h["magic"] + 7, "dirn": 1, "lots": 0.2, "sl": 3648.6,
+               "tp": 3664.0, "open": 3654.0, "profit": 0.0}
+hands_update(h, {"f": F()}, fb)
+check("S40b other magic untouched", (len(fb.pos), h["ev"]), (1, ""))
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
