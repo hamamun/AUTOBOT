@@ -16,6 +16,7 @@ DC_EXPIRY = 10
 DC_SLBUF = 0.30
 DC_RISK = 1.0
 DC_MINROOM = 1.0
+DC_REACH = 5
 DC_CH_W = 12
 DC_CH_K = 2.2
 DC_ER_W = 12
@@ -64,7 +65,7 @@ def compose_line(f):
     # mirrors ComposeLine (the 5.5-FINAL law format)
     bl = "B" if f.branch == "BASE" else "A"
     dw = "buy" if f.dirn > 0 else "sell"
-    tp_part = ("TP%.2f +$%.2f" % (f.tp, f.tpMoney)) if f.tp > 0 else "TP-react"
+    tp_part = "TP%.2f +$%.2f" % (f.tp, f.tpMoney)
     f.line = "%s %s %.2f %.2f SL%.2f %s ~%db" % (bl, dw, f.entry, f.lots, f.sl,
                                                  tp_part, f.durBars)
 
@@ -124,6 +125,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         return False
 
     tp = 0.0
+    tpReach = False
     if dirn < 0:
         for i in range(eye["nLo"]):
             if eye["swLoP"][i] < entry:
@@ -132,7 +134,10 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         for i in range(eye["nHi"]):
             if eye["swHiP"][i] > entry:
                 tp = eye["swHiP"][i]; break
-    if tp > 0 and abs(entry - tp) < DC_MINROOM * risk:
+    if tp <= 0:
+        tp = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
+        tpReach = True
+    if abs(entry - tp) < DC_MINROOM * risk:
         f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
@@ -162,7 +167,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     oneRm = lossPerLot * lots
     tpM = abs(tp - entry) / tSize * tVal * lots if tp > 0 else 0.0
 
-    dur = 2 * int(math.ceil(abs(tp - entry) / atr)) if tp > 0 else DC_EXPIRY
+    dur = 2 * int(math.ceil(abs(tp - entry) / atr))   # reach = exactly 2x5
     if dur < 3:
         dur = 3
 
@@ -173,8 +178,8 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     f.death = death; f.born = hunt["fireT"]; f.durBars = dur
     lot_txt = ("BYPASSED min %.2f = %.1f%% eq (user)" % (lots, byPct)
                if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
-    f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
-        " | lot: " + lot_txt
+    f.gateTxt = "room " + ("%.1fR" % (abs(entry - tp) / risk)) + \
+        (" | target: ATR reach" if tpReach else "") + " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
@@ -290,6 +295,8 @@ SYM = {"tSize": 0.01, "tVal": 1.0, "vMin": 0.01, "vMax": 100.0, "vStep": 0.01,
        "equity": 10000.0, "psec": 300}
 HUNT_SELL_ENG = {"fireNow": True, "fireTrig": "bearish engulfing",
                  "fireBull": False, "fireLvl": 3655.5, "fireT": 1000}
+HUNT_BULL_ENG = {"fireNow": True, "fireTrig": "bullish engulfing",
+                 "fireBull": True, "fireLvl": 3653.5, "fireT": 1000}
 HUNT_SELL_HAM = {"fireNow": True, "fireTrig": "hammer",
                  "fireBull": False, "fireLvl": 3650.4, "fireT": 1000}
 
@@ -462,6 +469,283 @@ check("S27e fresh attach starts clean (g_lastDeinit=-1)", should_restore(-1, "XA
 check("S27f recompile starts clean (REASON_RECOMPILE=2)", should_restore(2, "XAUUSDm", "XAUUSDm"), False)
 check("S27g chart close->reattach starts clean (REASON_CHARTCLOSE=4)", should_restore(4, "XAUUSDm", "XAUUSDm"), False)
 check("S27h first ever attach (no symbol recorded)", should_restore(-1, "", "XAUUSDm"), False)
+
+print("=== S28-S29: the ATR REACH target (v5.06 - every contract complete) ===")
+# S28: SELL with NO structure below (price left the map) -> reach target.
+# hand: entry 3654, atr 2 -> tp = 3654 - 5*2 = 3644.00; risk 4.6;
+# room 10/4.6 = 2.2R; lots 0.21; oneR 96.60; tp$ 210.00; dur = 2*ceil(10/2) = 10
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, swLo=())          # nLo = 0: no structure below
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+f = dec["f"]
+check("S28 declared with reach target", ok, True)
+check("S28 tp = entry - 5*ATR", round(f.tp, 2), 3644.0)
+check("S28 line complete (no TP-react)", f.line,
+      "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b")
+check("S28 PLAN names the kind", f.gateTxt,
+      "room 2.2R | target: ATR reach | lot: 1% risk ok")
+check("S28 duration is true arithmetic", f.durBars, 10)
+# S29: BUY reach vs a WIDE risk -> the room gate still refuses (0.79R < 1R).
+# hand: death 3642 (far swing), sl 3641.4, risk 12.6; tp = 3654+10 = 3664;
+# room 10/12.6 = 0.8R -> refuse. No laundering a cramped setup.
+dec = new_dec()
+eye = mk_eye(vdir=1, rsi=30.0, pdi=30.0, mdi=20.0, swHi=())
+ok = try_declare(eye, HUNT_BULL_ENG, dec, SYM)
+check("S29 reach still obeys the room gate", (ok, dec["f"].lastEvent),
+      (False, "refused: no room to breathe (0.8R < 1R)"))
+check("S29 refused attempt keeps its grade", dec["f"].grade, "A")
+
+print("=== S30-S38: THE HANDS - the coupling law against a fake broker (v5.07) ===")
+FB_ASK, FB_BID = 3655.0, 3654.0
+
+class FakeBroker:
+    def __init__(s):
+        s.pos = {}; s.ords = {}; s.next = 1000; s.hist = []; s.fail = False
+    def market(s, magic, dirn, lots, sl, tp):
+        if s.fail: return None
+        s.next += 1; t = s.next
+        s.pos[t] = {"magic": magic, "dirn": dirn, "lots": lots, "sl": sl,
+                    "tp": tp, "open": 3654.0, "profit": 0.0}
+        return t
+    def limit(s, magic, dirn, price, lots, sl, tp):
+        if s.fail: return None
+        s.next += 1; t = s.next
+        s.ords[t] = {"magic": magic, "dirn": dirn, "price": price, "lots": lots, "sl": sl, "tp": tp}
+        return t
+    def modify(s, t, sl, tp):
+        s.pos[t]["sl"] = sl; s.pos[t]["tp"] = tp; return True
+    def close(s, t):
+        p = s.pos.pop(t); s.hist.append({"pos": t, "profit": p["profit"], "reason": "hands"}); return True
+    def delete(s, t):
+        s.ords.pop(t, None); return True
+
+def new_hands(enabled=True, hedge=True, magic=865001):
+    return {"magic": magic, "enabled": enabled, "hedge": hedge,
+            "line": "", "ev": "", "ticket": 0, "pend": 0, "posid": 0,
+            "prevLive": False, "tries": 0, "lastTryBar": 0, "journal": []}
+
+def adopt(h, dec, fb, how):
+    for t, p in sorted(fb.pos.items()):
+        if p["magic"] == h["magic"]:
+            h["ticket"] = t; h["posid"] = t
+            h["ev"] = "trade: %s lots %.2f @ %.2f" % (how, p["lots"], p["open"])
+            h["journal"].append(("TRADE", "M5 %s" % how))
+            return
+
+def open_for(h, dec, fb, bar):
+    if h["lastTryBar"] == bar: return
+    if h["tries"] >= 5:
+        h["ev"] = "trade: hands gave up after 5 attempts"
+        h["journal"].append(("TRADE", "M5 gave up"))
+        return
+    h["lastTryBar"] = bar; h["tries"] += 1
+    f = dec["f"]
+    sl, tp = round(f.sl, 2), round(f.tp, 2)
+    pending = (f.branch == "ALT" and not f.trigged)
+    ok = None; kind = ""
+    if pending:
+        px = round(f.entry, 2)
+        if f.dirn > 0:
+            if px < FB_ASK: ok = fb.limit(h["magic"], 1, px, f.lots, sl, tp); kind = "limit"
+            else: ok = fb.market(h["magic"], 1, f.lots, sl, tp); kind = "market"
+        else:
+            if px > FB_BID: ok = fb.limit(h["magic"], -1, px, f.lots, sl, tp); kind = "limit"
+            else: ok = fb.market(h["magic"], -1, f.lots, sl, tp); kind = "market"
+        if ok is not None:
+            if kind == "limit":
+                h["pend"] = ok
+                h["ev"] = "trade: pending placed @ %.2f" % px
+                h["journal"].append(("TRADE", "M5 pending @ %.2f" % px))
+            else:
+                adopt(h, dec, fb, "opened")
+        else:
+            h["ev"] = "trade: ORDER FAILED (attempt %d/5)" % h["tries"]
+            h["journal"].append(("TRADE", "M5 failed"))
+    else:
+        ok = fb.market(h["magic"], f.dirn, f.lots, sl, tp)
+        if ok is not None: adopt(h, dec, fb, "opened")
+        else:
+            h["ev"] = "trade: ORDER FAILED (attempt %d/5)" % h["tries"]
+            h["journal"].append(("TRADE", "M5 failed"))
+
+def sync_stops(h, dec, fb):
+    if h["ticket"] not in fb.pos: return
+    f = dec["f"]
+    p = fb.pos[h["ticket"]]
+    if abs(round(f.tp, 2) - p["tp"]) < 0.005 and abs(round(f.sl, 2) - p["sl"]) < 0.005: return
+    fb.modify(h["ticket"], round(f.sl, 2), round(f.tp, 2))
+    h["ev"] = "trade: stops synced (SL %.2f TP %.2f)" % (round(f.sl, 2), round(f.tp, 2))
+    h["journal"].append(("TRADE", "M5 synced"))
+
+def on_position_gone(h, dec, fb):
+    pid = h["posid"]
+    h["ticket"] = 0; h["posid"] = 0
+    profit, reason = 0.0, "unknown"
+    for d in fb.hist:
+        if d["pos"] == pid: profit, reason = d["profit"], d["reason"]
+    h["ev"] = "trade: CLOSED %s %+.2f (real)" % (reason, profit)
+    h["journal"].append(("TRADE", "M5 closed %s" % reason))
+
+def hands_sweep(h, dec, fb):
+    # THE RETIREMENT SWEEP (mirrors Hands.mqh): no live forecast -> NO
+    # trade of ours may exist, tracked or not; a broker-beat-us close is
+    # reported from the history (found-flag law)
+    found = False
+    for t in sorted(fb.pos.keys()):
+        p = fb.pos[t]
+        if p["magic"] != h["magic"]: continue
+        if t == h["ticket"]: found = True
+        fb.close(t)
+        h["ev"] = "trade: CLOSED by the forecast (forecast retired)"
+        h["journal"].append(("TRADE", "M5 closed (forecast retired)"))
+    foundP = False
+    for t in sorted(fb.ords.keys()):
+        if fb.ords[t]["magic"] != h["magic"]: continue
+        if t == h["pend"]: foundP = True
+        fb.delete(t)
+        h["ev"] = "trade: pending canceled (forecast retired)"
+        h["journal"].append(("TRADE", "M5 canceled"))
+    if h["ticket"] > 0 and not found: on_position_gone(h, dec, fb)
+    if h["pend"] > 0 and not foundP: h["pend"] = 0
+    h["ticket"] = 0; h["posid"] = 0; h["pend"] = 0
+
+def compose(h, fb):
+    if h["ticket"] in fb.pos:
+        p = fb.pos[h["ticket"]]
+        h["line"] = "M5  %s %.2f %.2f SL%.2f TP%.2f %s$%.2f %s%.2f" % (
+            "B buy" if p["dirn"] > 0 else "S sell", p["open"], p["lots"],
+            p["sl"], p["tp"], "+" if p["profit"] >= 0 else "-", abs(p["profit"]),
+            "a" if p["dirn"] > 0 else "b", FB_ASK if p["dirn"] > 0 else FB_BID)
+    elif h["pend"] in fb.ords:
+        o = fb.ords[h["pend"]]
+        h["line"] = "M5  %s pending %.2f %.2f SL%.2f TP%.2f %s%.2f" % (
+            "B buy" if o["dirn"] > 0 else "S sell", o["price"], o["lots"],
+            o["sl"], o["tp"], "a" if o["dirn"] > 0 else "b",
+            FB_ASK if o["dirn"] > 0 else FB_BID)
+    else:
+        h["line"] = ""
+
+def hands_update(h, dec, fb, clk="OPEN", bar=1):
+    f = dec["f"]
+    justRetired = h["prevLive"] and not f.live
+    justBorn = (not h["prevLive"]) and f.live
+    h["prevLive"] = f.live
+    if justBorn: h["tries"] = 0
+    if not h["enabled"]:
+        h["line"] = ""
+        if h["ev"] == "": h["ev"] = "hands off (advisor only)"
+        return
+    if not h["hedge"]:
+        h["line"] = ""
+        h["ev"] = "netting account - hedging required, hands refuse"
+        return
+    if clk != "CLOSED":
+        if h["pend"] > 0 and h["pend"] not in fb.ords:
+            h["pend"] = 0
+            adopt(h, dec, fb, "pending filled")
+        if f.live:
+            if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
+            elif h["ticket"] > 0: sync_stops(h, dec, fb)
+        else:
+            hands_sweep(h, dec, fb)
+        if h["ticket"] > 0 and h["ticket"] not in fb.pos:
+            on_position_gone(h, dec, fb)
+    compose(h, fb)
+
+def base_forecast():
+    f = F()
+    f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+    f.entry = 3654.0; f.sl = 3648.6; f.tp = 3664.0; f.lots = 0.2; f.trigged = True
+    f.riskDist = 5.4
+    return {"f": f}
+
+def alt_forecast2():
+    f = F()
+    f.live = True; f.dirn = -1; f.branch = "ALT"; f.grade = "A"; f.votes = 4
+    f.entry = 3656.0; f.sl = 3658.6; f.tp = 3642.0; f.lots = 0.2; f.trigged = False
+    f.riskDist = 2.6
+    return {"f": f}
+
+# S30: BASE declares -> market opens with stops attached, no duplicates
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+check("S30 opened with stops attached", (len(fb.pos), len(fb.ords)), (1, 0))
+t0 = h["ticket"]
+hands_update(h, dec, fb, bar=2)
+check("S30 no duplicate on the next tick", (h["ticket"], len(fb.pos)), (t0, 1))
+check("S30 row shows the real trade", h["line"].startswith("M5  B buy "), True)
+check("S30 row ends with the ask (buy law)", " a3655.00" in h["line"], True)
+# S31: ALT declares -> pending at the re-kiss; fills -> adopted
+fb = FakeBroker(); h = new_hands(); dec = alt_forecast2()
+hands_update(h, dec, fb, bar=1)
+check("S31 pending placed at the re-kiss level", (len(fb.ords), h["pend"] != 0), (1, True))
+check("S31 pending row", "pending 3656.00" in h["line"] and " b3654.00" in h["line"], True)
+p0 = h["pend"]
+o = fb.ords.pop(p0)                                  # the broker fills it
+fb.pos[p0] = {"magic": h["magic"], "dirn": -1, "lots": o["lots"], "sl": o["sl"],
+              "tp": o["tp"], "open": 3656.0, "profit": 0.0}
+hands_update(h, dec, fb, bar=2)
+check("S31 filled pending adopted", (h["pend"], h["ticket"] == p0), (0, True))
+# S32: the forecast retires (DEAD) -> the trade closes, never revenge
+dec["f"].live = False; dec["f"].lastEvent = "DEAD: story line crossed"
+hands_update(h, dec, fb, bar=3)
+check("S32 forecast retired -> trade closed", (len(fb.pos), h["ticket"]), (0, 0))
+check("S32 event says why", h["ev"], "trade: CLOSED by the forecast (forecast retired)")
+# S33: the forecast updates its TP while running -> the trade follows
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+dec["f"].tp = 3666.0                                 # the forecast updated its target
+hands_update(h, dec, fb, bar=2)
+check("S33 TP synced to the trade", fb.pos[h["ticket"]]["tp"], 3666.0)
+check("S33 event says synced", "stops synced" in h["ev"], True)
+# S34: no forecast -> no order, ever
+fb = FakeBroker(); h = new_hands(); dec = {"f": F()}
+hands_update(h, dec, fb)
+check("S34 no forecast -> no order", (len(fb.pos), len(fb.ords)), (0, 0))
+# S35: netting account -> refuse forever
+fb = FakeBroker(); h = new_hands(hedge=False); dec = base_forecast()
+hands_update(h, dec, fb)
+check("S35 netting refused", (len(fb.pos), h["ev"]),
+      (0, "netting account - hedging required, hands refuse"))
+# S36: hands off -> nothing, honestly
+fb = FakeBroker(); h = new_hands(enabled=False); dec = base_forecast()
+hands_update(h, dec, fb)
+check("S36 hands off", (len(fb.pos), h["ev"]), (0, "hands off (advisor only)"))
+# S37: the broker closed it (TP) -> the history tells the truth
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+pid = h["ticket"]
+p = fb.pos.pop(pid); fb.hist.append({"pos": pid, "profit": 0.42, "reason": "TP"})
+hands_update(h, dec, fb, bar=2)
+check("S37 broker TP close reported honestly", h["ev"], "trade: CLOSED TP +0.42 (real)")
+# S38: persistent broker refusal -> honest surrender after 5 attempts
+fb = FakeBroker(); fb.fail = True; h = new_hands(); dec = base_forecast()
+for b in range(1, 6): hands_update(h, dec, fb, bar=b)   # 5 attempts, 5 bars
+hands_update(h, dec, fb, bar=6)                          # the next update surrenders
+check("S38 gave up after 5 attempts", h["ev"], "trade: hands gave up after 5 attempts")
+check("S38 the forecast stays live (no fake success)", dec["f"].live, True)
+
+print("=== S39-S40: the recheck fixes (v5.07) ===")
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+pid = h["ticket"]
+p = fb.pos.pop(pid); fb.hist.append({"pos": pid, "profit": -0.5, "reason": "SL"})
+dec["f"].live = False
+hands_update(h, dec, fb, bar=2)
+check("S39 broker-close at retirement is reported", h["ev"],
+      "trade: CLOSED SL -0.50 (real)")
+check("S39 tracked state reset", (h["ticket"], h["pend"]), (0, 0))
+fb = FakeBroker(); h = new_hands()
+fb.pos[777] = {"magic": h["magic"], "dirn": 1, "lots": 0.2, "sl": 3648.6,
+               "tp": 3664.0, "open": 3654.0, "profit": 0.0}
+hands_update(h, {"f": F()}, fb)
+check("S40 orphan swept (no live forecast -> no trade)", (len(fb.pos), h["ev"]),
+      (0, "trade: CLOSED by the forecast (forecast retired)"))
+fb = FakeBroker(); h = new_hands()
+fb.pos[888] = {"magic": h["magic"] + 7, "dirn": 1, "lots": 0.2, "sl": 3648.6,
+               "tp": 3664.0, "open": 3654.0, "profit": 0.0}
+hands_update(h, {"f": F()}, fb)
+check("S40b other magic untouched", (len(fb.pos), h["ev"]), (1, ""))
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
