@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.02"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast, advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
@@ -33,6 +33,7 @@
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
+input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
@@ -179,7 +180,8 @@ void rows2hdr(string &rows[], color &cols[], int &n)
          "tree: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
       rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
-                 g_dec[i].f.voteTxt + " -> " + g_dec[i].f.grade + " " +
+                 g_dec[i].f.voteTxt + " -> " +
+                 (g_dec[i].f.grade == "" ? "" : g_dec[i].f.grade + " ") +
                  IntegerToString(g_dec[i].f.votes) + "/5");
       cols[n] = CLR_DIM; n++;
       rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
@@ -207,9 +209,9 @@ int OnInit()
    g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
    g_hunt[1].Configure(PERIOD_M15, "M15", 1);
    g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-   g_dec[0].Configure(PERIOD_M5,  "M5");
-   g_dec[1].Configure(PERIOD_M15, "M15");
-   g_dec[2].Configure(PERIOD_M30, "M30");
+   g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
+   g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
+   g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
 
    if(!TFAllowed())
      {

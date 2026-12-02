@@ -68,13 +68,14 @@ public:
    ENUM_TIMEFRAMES tf;
    string   tfName;
    int      hADX, hRSI;
+   bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
      {
-      tf = a_tf; tfName = a_name;
+      tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -162,7 +163,7 @@ public:
    //----------------------------------------------------------------
    bool TryDeclare(CPerception &eye, CHunt &hunt)
      {
-      f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = "";
+      f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""; f.votes = 0; f.grade = "";
       double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       double c1 = eye.r[1].close;
       bool bull = hunt.fireBull;
@@ -175,11 +176,15 @@ public:
       bool vEMA   = (eye.v.dir == dirn);
       bool vRSI   = (bull ? rsi <= 35 : rsi >= 65);   // exhaustion at edges
       int votes = (vVol?1:0) + (vADX?1:0) + (vER?1:0) + (vEMA?1:0) + (vRSI?1:0);
-      f.voteTxt = "vol" + (vVol?"+":"-") + " adx" + (vADX?"+":"-") + " er" + (vER?"+":"-") +
-                  " ema" + (vEMA?"+":"-") + " rsi" + (vRSI?"+":"-");
+      f.voteTxt = "vol " + (vVol?"PASS":"FAIL") + " adx " + (vADX?"PASS":"FAIL") +
+                  " er " + (vER?"PASS":"FAIL") + " ema " + (vEMA?"PASS":"FAIL") +
+                  " rsi " + (vRSI?"PASS":"FAIL");
+      f.votes = votes;                        // the attempt's true count, even refused
+      if(votes >= 2)                          // a grade exists only from 2 votes up
+         f.grade = (votes >= 4 ? "A" : (votes == 3 ? "B" : "C"));
       if(votes < 2)
         {
-         f.lastEvent = "refused: instruments against (" + f.voteTxt + ")";
+         f.lastEvent = "refused: instruments against (" + IntegerToString(votes) + "/5)";
          return(false);
         }
 
@@ -244,13 +249,20 @@ public:
       double riskMoney = AccountInfoDouble(ACCOUNT_EQUITY) * DC_RISK / 100.0;
       double lots = MathFloor(riskMoney / lossPerLot / vStep) * vStep;
       bool minForced = false;
+      bool riskBy = false;    // the user's override fired
+      double byPct = 0;       // what the min lot really risks, in % of equity
       if(lots < vMin)
         {
-         if(vMin * lossPerLot > riskMoney)
+         if(vMin * lossPerLot > riskMoney && !bypassRisk)
            {
             f.lastEvent = "refused: min lot " + DoubleToString(vMin, 2) +
                           " forces risk above " + DoubleToString(DC_RISK, 1) + "%";
             return(false);
+           }
+         if(vMin * lossPerLot > riskMoney)   // bypass ON: declare anyway - marked loud
+           {
+            riskBy = true;
+            byPct = vMin * lossPerLot / AccountInfoDouble(ACCOUNT_EQUITY) * 100.0;
            }
          lots = vMin; minForced = true;
         }
@@ -262,17 +274,16 @@ public:
       int dur = (tp > 0 ? 2*(int)MathCeil(MathAbs(tp-entry)/atr) : DC_EXPIRY);
       if(dur < 3) dur = 3;
 
-      //--- grade
-      f.grade = (votes >= 4 ? "A" : (votes == 3 ? "B" : "C"));
-
-      //--- declare
-      f.live = true; f.dirn = dirn; f.votes = votes;
+      //--- declare (votes + grade were stored when the jury voted)
+      f.live = true; f.dirn = dirn;
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
       f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
-                  " | lot: " + (minForced ? "broker minimum (1% holds)" : "1% risk ok");
+                  " | lot: " + (riskBy ? "RISK BYPASSED - min " + DoubleToString(lots, 2) +
+                                 " = " + DoubleToString(byPct, 1) + "% of equity (user override)" :
+                                 (minForced ? "broker minimum (1% holds)" : "1% risk ok"));
       int svLeft = Clock_SecondsLeft();                  // 5.3(b): the horizon
       if(svLeft > 0 && dur*PeriodSeconds(tf) > svLeft)   // vs the session, words only
          f.gateTxt += " | horizon past today's close";

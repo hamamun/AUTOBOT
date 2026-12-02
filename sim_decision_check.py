@@ -45,9 +45,9 @@ class F:
         s.voteTxt = ""; s.gateTxt = ""
 
 
-def new_dec():
+def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": []}
+            "journal": [], "bypass": bypass}
 
 
 def read_instruments(eye, dec):
@@ -72,7 +72,7 @@ def compose_line(f):
 def try_declare(eye, hunt, dec, sym, sv_left=0):
     # mirrors TryDeclare (post-recheck state)
     f = dec["f"]
-    f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""
+    f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""; f.votes = 0; f.grade = ""
     read_instruments(eye, dec)
     atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
     c1 = eye["r"][1]["close"]
@@ -86,11 +86,15 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     vRSI = dec["rsi"] <= 35 if bull else dec["rsi"] >= 65
     votes = (1 if vVol else 0) + (1 if vADX else 0) + (1 if vER else 0) + \
             (1 if vEMA else 0) + (1 if vRSI else 0)
-    f.voteTxt = "vol%s adx%s er%s ema%s rsi%s" % (
-        "+" if vVol else "-", "+" if vADX else "-", "+" if vER else "-",
-        "+" if vEMA else "-", "+" if vRSI else "-")
+    f.voteTxt = "vol %s adx %s er %s ema %s rsi %s" % (
+        "PASS" if vVol else "FAIL", "PASS" if vADX else "FAIL",
+        "PASS" if vER else "FAIL", "PASS" if vEMA else "FAIL",
+        "PASS" if vRSI else "FAIL")
+    f.votes = votes                     # the attempt's true count, even refused
+    if votes >= 2:
+        f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
     if votes < 2:
-        f.lastEvent = "refused: instruments against (%s)" % f.voteTxt
+        f.lastEvent = "refused: instruments against (%d/5)" % votes
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
 
@@ -142,11 +146,16 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     riskMoney = sym["equity"] * DC_RISK / 100.0
     lots = math.floor(riskMoney / lossPerLot / vStep) * vStep
     minForced = False
+    riskBy = False
+    byPct = 0.0
     if lots < vMin:
-        if vMin * lossPerLot > riskMoney:
+        if vMin * lossPerLot > riskMoney and not dec["bypass"]:
             f.lastEvent = "refused: min lot %.2f forces risk above %.1f%%" % (vMin, DC_RISK)
             dec["journal"].append(("REFUSED", f.lastEvent))
             return False
+        if vMin * lossPerLot > riskMoney:      # bypass ON: declare anyway, marked loud
+            riskBy = True
+            byPct = vMin * lossPerLot / sym["equity"] * 100.0
         lots = vMin; minForced = True
     if lots > vMax:
         lots = vMax
@@ -157,14 +166,15 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     if dur < 3:
         dur = 3
 
-    f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
-    f.live = True; f.dirn = dirn; f.votes = votes
+    f.live = True; f.dirn = dirn      # votes + grade stored when the jury voted
     f.trigged = (f.branch == "BASE")
     f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
     f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM
     f.death = death; f.born = hunt["fireT"]; f.durBars = dur
+    lot_txt = ("RISK BYPASSED - min %.2f = %.1f%% of equity (user override)" % (lots, byPct)
+               if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
     f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
-        " | lot: " + ("broker minimum (1% holds)" if minForced else "1% risk ok")
+        " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
@@ -300,7 +310,7 @@ f = dec["f"]
 check("S1 declared", ok, True)
 check("S1 branch/votes/grade/trigged", (f.branch, f.votes, f.grade, f.trigged),
       ("BASE", 4, "A", True))
-check("S1 voteTxt", f.voteTxt, "vol+ adx+ er+ ema+ rsi-")
+check("S1 voteTxt", f.voteTxt, "vol PASS adx PASS er PASS ema PASS rsi FAIL")
 check("S1 treeTxt (words, no prices)", f.treeTxt, "death: above the swing high")
 check("S1 entry/sl/risk", (round(f.entry, 2), round(f.sl, 2), round(f.riskDist, 2)),
       (3654.0, 3658.6, 4.6))
@@ -319,8 +329,8 @@ dec = new_dec()
 eye = mk_eye(closes=CLOSES_CHOP, volavg=2000.0, adx=18.0)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S2 refused", ok, False)
-check("S2 lastEvent", dec["f"].lastEvent,
-      "refused: instruments against (vol- adx- er- ema+ rsi-)")
+check("S2 lastEvent", dec["f"].lastEvent, "refused: instruments against (1/5)")
+check("S2 true count kept, no grade", (dec["f"].votes, dec["f"].grade), (1, ""))
 check("S2 not live", dec["f"].live, False)
 check("S2 journal REFUSED", dec["journal"][0][0], "REFUSED")
 
@@ -330,6 +340,7 @@ eye = mk_eye(closes=CLOSES_TREND, swLo=(3652.6,))
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S3 refused", ok, False)
 check("S3 lastEvent", dec["f"].lastEvent, "refused: no room to breathe (0.3R < 1R)")
+check("S3 refused attempt keeps its grade", dec["f"].grade, "A")
 
 print("=== S4: min-lot gate (the BTC lesson) ===")
 dec = new_dec()
@@ -338,6 +349,7 @@ ok = try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
 check("S4 refused", ok, False)
 check("S4 lastEvent", dec["f"].lastEvent,
       "refused: min lot 0.01 forces risk above 1.0%")
+check("S4 refused attempt keeps its grade", dec["f"].grade, "A")
 
 print("=== S5: ALT sell declared - pending re-kiss, waits ===")
 dec = new_dec()
@@ -361,6 +373,7 @@ eye = mk_eye(closes=CLOSES_TREND, jitter=6)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S6a BASE vetoed", (ok, dec["f"].lastEvent),
       (False, "refused: chop veto (6/10 indecision bars) kills momentum"))
+check("S6a vetoed attempt keeps its grade", dec["f"].grade, "A")
 dec = new_dec()
 eye = mk_eye(closes=CLOSES_TREND, vdir=1, rsi=68.0, jitter=6)
 ok = try_declare(eye, HUNT_SELL_HAM, dec, SYM)
@@ -372,7 +385,7 @@ dec = new_dec()
 eye = mk_eye(closes=CLOSES_TREND, adx=25.0)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S7 declared with 3 votes", (ok, dec["f"].votes, dec["f"].grade), (True, 3, "B"))
-check("S7 voteTxt adx-", dec["f"].voteTxt, "vol+ adx- er+ ema+ rsi-")
+check("S7 voteTxt adx-", dec["f"].voteTxt, "vol PASS adx FAIL er PASS ema PASS rsi FAIL")
 
 print("=== S8: grade C at 2 votes ===")
 dec = new_dec()
@@ -402,6 +415,35 @@ dec = new_dec()
 try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM, sv_left=7200)
 check("S10b 3600 <= 7200 -> no note", dec["f"].gateTxt,
       "room 2.6R | lot: 1% risk ok")
+
+print("=== S23-S26: the bypass contract (user override, v5.02) ===")
+# S23: bypass ON + min lot forces >1% -> declared at vMin, marked loud.
+# hand: lossPerLot=4.6/0.01*50=23000; vMin*230=230 > 100 riskMoney;
+# lots=0.01, oneR=230.00, real risk = 230/10000 = 2.3% of equity
+dec = new_dec(bypass=True)
+eye = mk_eye(closes=CLOSES_TREND)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S23 declared under bypass", ok, True)
+check("S23 lots = broker minimum", round(dec["f"].lots, 2), 0.01)
+check("S23 one honest 1R = 230.00", round(dec["f"].oneRmoney, 2), 230.0)
+check("S23 gateTxt marks the override", dec["f"].gateTxt,
+      "room 2.6R | lot: RISK BYPASSED - min 0.01 = 2.3% of equity (user override)")
+# S24: bypass ON but min lot NOT forced -> identical to the normal path
+dec = new_dec(bypass=True)
+try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
+check("S24 bypass touches nothing when 1% holds", dec["f"].gateTxt,
+      "room 2.6R | lot: 1% risk ok")
+# S25: bypass OFF -> the gate still refuses (the default law)
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S25 default false still refuses", (ok, dec["f"].lastEvent),
+      (False, "refused: min lot 0.01 forces risk above 1.0%"))
+check("S25 refused keeps its grade", dec["f"].grade, "A")
+# S26: the ROOM gate survives bypass (quality is not money)
+dec = new_dec(bypass=True)
+ok = try_declare(mk_eye(closes=CLOSES_TREND, swLo=(3652.6,)), HUNT_SELL_ENG, dec, SYM)
+check("S26 room gate survives bypass", (ok, dec["f"].lastEvent),
+      (False, "refused: no room to breathe (0.3R < 1R)"))
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
