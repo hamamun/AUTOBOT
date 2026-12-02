@@ -38,6 +38,7 @@
 #define DC_SLBUF    0.30    // SL buffer x ATR (behind-calculation, no indicator)
 #define DC_RISK     1.0     // risk % of equity per forecast
 #define DC_MINROOM  1.0     // room-to-first-structure >= 1R, else refuse
+#define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
 #define DC_ER_W     12      // Kaufman efficiency ratio window
@@ -219,8 +220,14 @@ public:
       double risk = MathAbs(entry - sl);
       if(risk <= 0) { f.lastEvent = "refused: zero risk distance"; return(false); }
 
-      //--- TP: first favorable structure; ROOM GATE >= 1R else refuse
+      //--- TP: first favorable STRUCTURE; when price has left all
+      //    confirmed structure behind, the target is the ATR REACH -
+      //    the measured pace turned into a reachable, falsifiable
+      //    distance (5.3). Structure stays the boss: a found swing
+      //    wins; the room gate is armed in BOTH cases - no laundering
+      //    a cramped setup into a reach trade.
       double tp = 0;
+      bool tpReach = false;
       if(dirn < 0)
         {
          for(int i=0; i<eye.nLo; i++)
@@ -231,7 +238,12 @@ public:
          for(int i=0; i<eye.nHi; i++)
             if(eye.swHiP[i] > entry) { tp = eye.swHiP[i]; break; }
         }
-      if(tp > 0 && MathAbs(entry - tp) < DC_MINROOM*risk)
+      if(tp <= 0)
+        {
+         tp = entry + dirn*DC_REACH*atr;      // the measured pace: 5 bars
+         tpReach = true;
+        }
+      if(MathAbs(entry - tp) < DC_MINROOM*risk)
         {
          f.lastEvent = "refused: no room to breathe (" +
                        DoubleToString(MathAbs(entry-tp)/risk, 1) + "R < 1R)";
@@ -271,7 +283,7 @@ public:
       double tpM = (tp > 0 ? MathAbs(tp - entry)/tSize*tVal*lots : 0);
 
       //--- DURATION: the horizon arithmetic (pace measured, buffer doubled)
-      int dur = (tp > 0 ? 2*(int)MathCeil(MathAbs(tp-entry)/atr) : DC_EXPIRY);
+      int dur = 2*(int)MathCeil(MathAbs(tp-entry)/atr);   // reach = exactly 2x5; structure = measured
       if(dur < 3) dur = 3;
 
       //--- declare (votes + grade were stored when the jury voted)
@@ -280,7 +292,8 @@ public:
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
-      f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
+      f.gateTxt = "room " + DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" +
+                  (tpReach ? " | target: ATR reach" : "") +
                   " | lot: " + (riskBy ? "BYPASSED min " + DoubleToString(lots, 2) +
                                  " = " + DoubleToString(byPct, 1) + "% eq (user)" :
                                  (minForced ? "broker minimum (1% holds)" : "1% risk ok"));
@@ -368,7 +381,7 @@ public:
      {
       string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format
       string dw = (f.dirn > 0 ? "buy" : "sell");
-      string tpPart = (f.tp > 0 ? StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney) : "TP-react");
+      string tpPart = StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney);
       f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s ~%db",
                             bl, dw, f.entry, f.lots, f.sl, tpPart, f.durBars);
      }

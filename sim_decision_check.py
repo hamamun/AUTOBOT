@@ -16,6 +16,7 @@ DC_EXPIRY = 10
 DC_SLBUF = 0.30
 DC_RISK = 1.0
 DC_MINROOM = 1.0
+DC_REACH = 5
 DC_CH_W = 12
 DC_CH_K = 2.2
 DC_ER_W = 12
@@ -64,7 +65,7 @@ def compose_line(f):
     # mirrors ComposeLine (the 5.5-FINAL law format)
     bl = "B" if f.branch == "BASE" else "A"
     dw = "buy" if f.dirn > 0 else "sell"
-    tp_part = ("TP%.2f +$%.2f" % (f.tp, f.tpMoney)) if f.tp > 0 else "TP-react"
+    tp_part = "TP%.2f +$%.2f" % (f.tp, f.tpMoney)
     f.line = "%s %s %.2f %.2f SL%.2f %s ~%db" % (bl, dw, f.entry, f.lots, f.sl,
                                                  tp_part, f.durBars)
 
@@ -124,6 +125,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         return False
 
     tp = 0.0
+    tpReach = False
     if dirn < 0:
         for i in range(eye["nLo"]):
             if eye["swLoP"][i] < entry:
@@ -132,7 +134,10 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         for i in range(eye["nHi"]):
             if eye["swHiP"][i] > entry:
                 tp = eye["swHiP"][i]; break
-    if tp > 0 and abs(entry - tp) < DC_MINROOM * risk:
+    if tp <= 0:
+        tp = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
+        tpReach = True
+    if abs(entry - tp) < DC_MINROOM * risk:
         f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
@@ -162,7 +167,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     oneRm = lossPerLot * lots
     tpM = abs(tp - entry) / tSize * tVal * lots if tp > 0 else 0.0
 
-    dur = 2 * int(math.ceil(abs(tp - entry) / atr)) if tp > 0 else DC_EXPIRY
+    dur = 2 * int(math.ceil(abs(tp - entry) / atr))   # reach = exactly 2x5
     if dur < 3:
         dur = 3
 
@@ -173,8 +178,8 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     f.death = death; f.born = hunt["fireT"]; f.durBars = dur
     lot_txt = ("BYPASSED min %.2f = %.1f%% eq (user)" % (lots, byPct)
                if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
-    f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
-        " | lot: " + lot_txt
+    f.gateTxt = "room " + ("%.1fR" % (abs(entry - tp) / risk)) + \
+        (" | target: ATR reach" if tpReach else "") + " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
@@ -290,6 +295,8 @@ SYM = {"tSize": 0.01, "tVal": 1.0, "vMin": 0.01, "vMax": 100.0, "vStep": 0.01,
        "equity": 10000.0, "psec": 300}
 HUNT_SELL_ENG = {"fireNow": True, "fireTrig": "bearish engulfing",
                  "fireBull": False, "fireLvl": 3655.5, "fireT": 1000}
+HUNT_BULL_ENG = {"fireNow": True, "fireTrig": "bullish engulfing",
+                 "fireBull": True, "fireLvl": 3653.5, "fireT": 1000}
 HUNT_SELL_HAM = {"fireNow": True, "fireTrig": "hammer",
                  "fireBull": False, "fireLvl": 3650.4, "fireT": 1000}
 
@@ -462,6 +469,31 @@ check("S27e fresh attach starts clean (g_lastDeinit=-1)", should_restore(-1, "XA
 check("S27f recompile starts clean (REASON_RECOMPILE=2)", should_restore(2, "XAUUSDm", "XAUUSDm"), False)
 check("S27g chart close->reattach starts clean (REASON_CHARTCLOSE=4)", should_restore(4, "XAUUSDm", "XAUUSDm"), False)
 check("S27h first ever attach (no symbol recorded)", should_restore(-1, "", "XAUUSDm"), False)
+
+print("=== S28-S29: the ATR REACH target (v5.06 - every contract complete) ===")
+# S28: SELL with NO structure below (price left the map) -> reach target.
+# hand: entry 3654, atr 2 -> tp = 3654 - 5*2 = 3644.00; risk 4.6;
+# room 10/4.6 = 2.2R; lots 0.21; oneR 96.60; tp$ 210.00; dur = 2*ceil(10/2) = 10
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, swLo=())          # nLo = 0: no structure below
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+f = dec["f"]
+check("S28 declared with reach target", ok, True)
+check("S28 tp = entry - 5*ATR", round(f.tp, 2), 3644.0)
+check("S28 line complete (no TP-react)", f.line,
+      "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b")
+check("S28 PLAN names the kind", f.gateTxt,
+      "room 2.2R | target: ATR reach | lot: 1% risk ok")
+check("S28 duration is true arithmetic", f.durBars, 10)
+# S29: BUY reach vs a WIDE risk -> the room gate still refuses (0.79R < 1R).
+# hand: death 3642 (far swing), sl 3641.4, risk 12.6; tp = 3654+10 = 3664;
+# room 10/12.6 = 0.8R -> refuse. No laundering a cramped setup.
+dec = new_dec()
+eye = mk_eye(vdir=1, rsi=30.0, pdi=30.0, mdi=20.0, swHi=())
+ok = try_declare(eye, HUNT_BULL_ENG, dec, SYM)
+check("S29 reach still obeys the room gate", (ok, dec["f"].lastEvent),
+      (False, "refused: no room to breathe (0.8R < 1R)"))
+check("S29 refused attempt keeps its grade", dec["f"].grade, "A")
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
