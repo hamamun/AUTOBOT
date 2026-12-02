@@ -68,13 +68,14 @@ public:
    ENUM_TIMEFRAMES tf;
    string   tfName;
    int      hADX, hRSI;
+   bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
      {
-      tf = a_tf; tfName = a_name;
+      tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -248,13 +249,20 @@ public:
       double riskMoney = AccountInfoDouble(ACCOUNT_EQUITY) * DC_RISK / 100.0;
       double lots = MathFloor(riskMoney / lossPerLot / vStep) * vStep;
       bool minForced = false;
+      bool riskBy = false;    // the user's override fired
+      double byPct = 0;       // what the min lot really risks, in % of equity
       if(lots < vMin)
         {
-         if(vMin * lossPerLot > riskMoney)
+         if(vMin * lossPerLot > riskMoney && !bypassRisk)
            {
             f.lastEvent = "refused: min lot " + DoubleToString(vMin, 2) +
                           " forces risk above " + DoubleToString(DC_RISK, 1) + "%";
             return(false);
+           }
+         if(vMin * lossPerLot > riskMoney)   // bypass ON: declare anyway - marked loud
+           {
+            riskBy = true;
+            byPct = vMin * lossPerLot / AccountInfoDouble(ACCOUNT_EQUITY) * 100.0;
            }
          lots = vMin; minForced = true;
         }
@@ -273,7 +281,9 @@ public:
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
       f.gateTxt = "room " + (tp > 0 ? DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" : "open") +
-                  " | lot: " + (minForced ? "broker minimum (1% holds)" : "1% risk ok");
+                  " | lot: " + (riskBy ? "RISK BYPASSED - min " + DoubleToString(lots, 2) +
+                                 " = " + DoubleToString(byPct, 1) + "% of equity (user override)" :
+                                 (minForced ? "broker minimum (1% holds)" : "1% risk ok"));
       int svLeft = Clock_SecondsLeft();                  // 5.3(b): the horizon
       if(svLeft > 0 && dur*PeriodSeconds(tf) > svLeft)   // vs the session, words only
          f.gateTxt += " | horizon past today's close";

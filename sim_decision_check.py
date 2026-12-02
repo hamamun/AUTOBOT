@@ -45,9 +45,9 @@ class F:
         s.voteTxt = ""; s.gateTxt = ""
 
 
-def new_dec():
+def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": []}
+            "journal": [], "bypass": bypass}
 
 
 def read_instruments(eye, dec):
@@ -146,11 +146,16 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     riskMoney = sym["equity"] * DC_RISK / 100.0
     lots = math.floor(riskMoney / lossPerLot / vStep) * vStep
     minForced = False
+    riskBy = False
+    byPct = 0.0
     if lots < vMin:
-        if vMin * lossPerLot > riskMoney:
+        if vMin * lossPerLot > riskMoney and not dec["bypass"]:
             f.lastEvent = "refused: min lot %.2f forces risk above %.1f%%" % (vMin, DC_RISK)
             dec["journal"].append(("REFUSED", f.lastEvent))
             return False
+        if vMin * lossPerLot > riskMoney:      # bypass ON: declare anyway, marked loud
+            riskBy = True
+            byPct = vMin * lossPerLot / sym["equity"] * 100.0
         lots = vMin; minForced = True
     if lots > vMax:
         lots = vMax
@@ -166,8 +171,10 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
     f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM
     f.death = death; f.born = hunt["fireT"]; f.durBars = dur
+    lot_txt = ("RISK BYPASSED - min %.2f = %.1f%% of equity (user override)" % (lots, byPct)
+               if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
     f.gateTxt = "room " + (("%.1fR" % (abs(entry - tp) / risk)) if tp > 0 else "open") + \
-        " | lot: " + ("broker minimum (1% holds)" if minForced else "1% risk ok")
+        " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
@@ -408,6 +415,35 @@ dec = new_dec()
 try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM, sv_left=7200)
 check("S10b 3600 <= 7200 -> no note", dec["f"].gateTxt,
       "room 2.6R | lot: 1% risk ok")
+
+print("=== S23-S26: the bypass contract (user override, v5.02) ===")
+# S23: bypass ON + min lot forces >1% -> declared at vMin, marked loud.
+# hand: lossPerLot=4.6/0.01*50=23000; vMin*230=230 > 100 riskMoney;
+# lots=0.01, oneR=230.00, real risk = 230/10000 = 2.3% of equity
+dec = new_dec(bypass=True)
+eye = mk_eye(closes=CLOSES_TREND)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S23 declared under bypass", ok, True)
+check("S23 lots = broker minimum", round(dec["f"].lots, 2), 0.01)
+check("S23 one honest 1R = 230.00", round(dec["f"].oneRmoney, 2), 230.0)
+check("S23 gateTxt marks the override", dec["f"].gateTxt,
+      "room 2.6R | lot: RISK BYPASSED - min 0.01 = 2.3% of equity (user override)")
+# S24: bypass ON but min lot NOT forced -> identical to the normal path
+dec = new_dec(bypass=True)
+try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
+check("S24 bypass touches nothing when 1% holds", dec["f"].gateTxt,
+      "room 2.6R | lot: 1% risk ok")
+# S25: bypass OFF -> the gate still refuses (the default law)
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S25 default false still refuses", (ok, dec["f"].lastEvent),
+      (False, "refused: min lot 0.01 forces risk above 1.0%"))
+check("S25 refused keeps its grade", dec["f"].grade, "A")
+# S26: the ROOM gate survives bypass (quality is not money)
+dec = new_dec(bypass=True)
+ok = try_declare(mk_eye(closes=CLOSES_TREND, swLo=(3652.6,)), HUNT_SELL_ENG, dec, SYM)
+check("S26 room gate survives bypass", (ok, dec["f"].lastEvent),
+      (False, "refused: no room to breathe (0.3R < 1R)"))
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
