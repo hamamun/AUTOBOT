@@ -448,6 +448,21 @@ ok = try_declare(mk_eye(closes=CLOSES_TREND, swLo=(3652.6,)), HUNT_SELL_ENG, dec
 check("S26 room gate survives bypass", (ok, dec["f"].lastEvent),
       (False, "refused: no room to breathe (0.3R < 1R)"))
 
+print("=== S27: the persistence law - the restore decision (v5.05) ===")
+# port of AUTOBOT.mq5:  restore = (g_lastDeinit == REASON_CHARTCHANGE && g_lastSym == _Symbol)
+# hand-computed truth table over every MT5 lifecycle path:
+def should_restore(last_reason, last_sym, cur_sym):
+    REASON_CHARTCHANGE = 3
+    return (last_reason == REASON_CHARTCHANGE and last_sym == cur_sym)
+check("S27a TF switch M5->H1 restores", should_restore(3, "XAUUSDm", "XAUUSDm"), True)
+check("S27b back H1->M5 restores again", should_restore(3, "XAUUSDm", "XAUUSDm"), True)
+check("S27c SYMBOL switch starts clean", should_restore(3, "XAUUSDm", "EURUSDm"), False)
+check("S27d input change starts clean (REASON_PARAMETERS=5)", should_restore(5, "XAUUSDm", "XAUUSDm"), False)
+check("S27e fresh attach starts clean (g_lastDeinit=-1)", should_restore(-1, "XAUUSDm", "XAUUSDm"), False)
+check("S27f recompile starts clean (REASON_RECOMPILE=2)", should_restore(2, "XAUUSDm", "XAUUSDm"), False)
+check("S27g chart close->reattach starts clean (REASON_CHARTCLOSE=4)", should_restore(4, "XAUUSDm", "XAUUSDm"), False)
+check("S27h first ever attach (no symbol recorded)", should_restore(-1, "", "XAUUSDm"), False)
+
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
 check("S11a inside -> t - now", clock_seconds_left([tt1] * 7, 0, 36000, False), 25200)
