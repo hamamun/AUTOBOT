@@ -162,7 +162,7 @@ public:
    //----------------------------------------------------------------
    bool TryDeclare(CPerception &eye, CHunt &hunt)
      {
-      f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = "";
+      f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""; f.votes = 0; f.grade = "";
       double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       double c1 = eye.r[1].close;
       bool bull = hunt.fireBull;
@@ -175,11 +175,15 @@ public:
       bool vEMA   = (eye.v.dir == dirn);
       bool vRSI   = (bull ? rsi <= 35 : rsi >= 65);   // exhaustion at edges
       int votes = (vVol?1:0) + (vADX?1:0) + (vER?1:0) + (vEMA?1:0) + (vRSI?1:0);
-      f.voteTxt = "vol" + (vVol?"+":"-") + " adx" + (vADX?"+":"-") + " er" + (vER?"+":"-") +
-                  " ema" + (vEMA?"+":"-") + " rsi" + (vRSI?"+":"-");
+      f.voteTxt = "vol " + (vVol?"PASS":"FAIL") + " adx " + (vADX?"PASS":"FAIL") +
+                  " er " + (vER?"PASS":"FAIL") + " ema " + (vEMA?"PASS":"FAIL") +
+                  " rsi " + (vRSI?"PASS":"FAIL");
+      f.votes = votes;                        // the attempt's true count, even refused
+      if(votes >= 2)                          // a grade exists only from 2 votes up
+         f.grade = (votes >= 4 ? "A" : (votes == 3 ? "B" : "C"));
       if(votes < 2)
         {
-         f.lastEvent = "refused: instruments against (" + f.voteTxt + ")";
+         f.lastEvent = "refused: instruments against (" + IntegerToString(votes) + "/5)";
          return(false);
         }
 
@@ -262,11 +266,8 @@ public:
       int dur = (tp > 0 ? 2*(int)MathCeil(MathAbs(tp-entry)/atr) : DC_EXPIRY);
       if(dur < 3) dur = 3;
 
-      //--- grade
-      f.grade = (votes >= 4 ? "A" : (votes == 3 ? "B" : "C"));
-
-      //--- declare
-      f.live = true; f.dirn = dirn; f.votes = votes;
+      //--- declare (votes + grade were stored when the jury voted)
+      f.live = true; f.dirn = dirn;
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;

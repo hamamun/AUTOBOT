@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.01"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast, advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
@@ -179,7 +179,8 @@ void rows2hdr(string &rows[], color &cols[], int &n)
          "tree: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
       rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
-                 g_dec[i].f.voteTxt + " -> " + g_dec[i].f.grade + " " +
+                 g_dec[i].f.voteTxt + " -> " +
+                 (g_dec[i].f.grade == "" ? "" : g_dec[i].f.grade + " ") +
                  IntegerToString(g_dec[i].f.votes) + "/5");
       cols[n] = CLR_DIM; n++;
       rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
