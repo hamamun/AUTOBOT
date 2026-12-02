@@ -193,6 +193,178 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | EMA50/20 confirm vote | **KEPT** (user decision: "keep it") - confirm-only, can never overrule; the exam may re-measure it later |
 | Ch.3 TREND READING | **APPROVED + BUILT v3.18** (all 6 steps AS TAUGHT incl. the H4 tide; error saga CLOSED: v3.10-v3.15 carried one real bug - stale agePrevDir assignment, undeclared identifier, fixed v3.16; v3.17's 'MqlDateTime fix' was a MISDIAGNOSIS that CREATED a conversion error - the compiler's own quoted built-in (datetime&, datetime&) proved the original datetime& call correct; reverted v3.18. EXACT-TEXT LAW added to Ch0) - pending user F7 + live verification |
 | Ch.4 THE HUNT | **APPROVED + BUILT v4.02** (independent scenario simulation of the hunt logic, 15 checks: found and fixed 3 real defects - the FLOW-gate refusal message was clobbered by the watching branch, FIRED flashed to cooldown mid-bar on the fire bar, T5 wording doubled the level 'break of LL @ LL'; S1-S12 scenarios all pass, journal rows exact) (recheck fixes: T3 window completed to the full 3 closed bars with cross-close no-repeat, FLOW gate added per 4.3, H4 tide wired into all hunts) (Hunt.mqh: 6 triggers x 5 locations, combination + cooldown + no-promise laws, advisor-only; SECONDARY panel per user contract, input default false) - pending user F7 + live verification |
+| Ch4 polish v4.03 (from the user's FIRST LIVE SCREENSHOT) | **BUILT** - (1) WIDTH LAW upgraded: per-char width MEASURED once via TextGetSize (v2-proven API) with safe fallback to 10px - the fixed 8px guess cut real text on DPI-scaled Windows; cap 900->1100. (2) FLOW wording: a RANGE eye is now 'M15 flat while M5 ^' - 'against' is reserved for true opposition. |
+| Ch.5 THE DECISION | **APPROVED (7-amendment panel contract) + BUILT v5.00** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only)  - RECHECKED (different-way law): capture verified (every consumed Perception/Hunt field exact); law-vs-code audit fixed 9 deviations (row format "B sell ..." per 5.5-FINAL, ADX>25 strict per 5.2, chop veto added per 5.2 "kills momentum", HORIZON ENDED removed per 5.4 "no time prophecy" - live contracts end reactive only, PLAN words-not-numbers per amendment 1, SL-before-TP touch order per No-Promise, 5.3(b) session sanity note via Clock_SecondsLeft, dead code removed); behavioral sim (sim_decision_check.py, 66/66 PASS) found 2 more MQL bugs - fixed: money sign in TP/STOPPED events per the 5.5-FINAL format line, chandelier exit was dead code (trail seeded with the judging bar itself -> trail now the 12 bars BEFORE the judging close, bars 2..13) |
+
+---
+
+## Chapter 5 - THE DECISION (scenario trees, validated plans)
+
+> The user's question: "after the panel info, what does a human trader do?"
+> The agent taught the 3 questions (where / invalidation / risk); the user
+> then CORRECTED and enriched the method with the SCENARIO TREE model:
+> the expert first sees the future AS BRANCHES ("if within N bars the
+> candle becomes this, then up to N bars it goes there; if not, the other
+> direction or the other path"), THEN validates with the necessary
+> indicators which branch is live, and only then contracts the trade
+> (TP within the horizon, SL from the branch's death, lot from risk %,
+> entry now or as a pending limit). The user's own words: "I know no one
+> can see what will happen, but it's working can guide us to chose path."
+> This model is ADOPTED as the chapter's law. It is the honest form of
+> forecasting - branches, each falsifiable - and it directly repairs
+> v2's sin (single-line declarations, 16% hit, promised lifetimes).
+
+### 5.1 THE SCENARIO TREE LAW (the user's model, exact)
+
+From a FIRED opportunity the decision engine builds exactly 3 branches:
+- BASE: the trigger's story. IF [price holds/breaks X within N bars]
+  THEN path toward T1 (nearest opposing structure) within ~M bars.
+- ALT: the improving pullback. IF [price retraces to Z within N bars]
+  THEN the same story from a better entry (the pending-limit form).
+- DEATH: the falsifier. IF price crosses the story-death line, the tree
+  is dead - no trade; the opposite side may become a NEW hunt (never a
+  revenge trade).
+Every branch is falsifiable BY CONSTRUCTION. A branch with no death
+condition may not exist. (No-Promise Law preserved: banned is certainty-
+without-expiry; required is forecast-with-falsifier.)
+
+### 5.2 THE VALIDATION GATES (the necessary minimum, no new indicators)
+
+The house instruments cross-check each branch - which of the 3 findings
+do they support?
+- the trend verdicts (M5/M15/M30/H4) and the FLOW line,
+- ATR pace (the horizon arithmetic, 5.3),
+- tick volume (conviction on the trigger bar),
+- jitter (chop kills every momentum branch).
+A branch is GRADED by agreement count; the panel names the working
+branch and its grade. The taught 7 gates remain mandatory on top:
+level quality, side agreement, candle conviction, freshness, context,
+entry technique, room-to-target (nearest opposing structure must be
+further than 1R, else the gate refuses its own fire).
+
+### 5.2-EXPANDED THE ADOPTED ARSENAL (web-evidence review; FINAL - the user delegated the instrument decision to the agent as the researcher)
+
+The user demanded a deep web analysis per validation job. Evidence-driven
+adoptions - every instrument ROLE-LOCKED as a vote or a ruler, none a
+decider (structure stays the boss):
+
+JOB 1 - VALIDATE THE TREND (is what traders see real?):
+- ADX(14) - strength VOTE. Evidence: trend systems work in trend regimes
+  and fail in ranges; ADX as a GATE improves selectivity (fewer, better
+  trades; win-rate gaps of ~19pt reported between sub-20 and above-25
+  regimes; 14 period holds out-of-sample). Rule: ADX > 25 validates
+  momentum branches; ADX < 20 favors fade/range branches; between =
+  neutral. It is doubly smoothed (lag ~13 bars) - a vote, never a trigger.
+- Kaufman Efficiency Ratio ER(12) - the noise meter, pure price math:
+  net move / path length, 0 = chop, 1 = clean trend (Kaufman's own
+  framework for choosing trend vs mean-reversion). Rule: high ER
+  validates clean-trend BASE branches; low ER flags chop - fade
+  branches or stand aside. Pairs with ADX as the independent second
+  axis (strength vs efficiency) - regime engines require BOTH to agree.
+  (House jitter remains the bar-level chop veto; ER is the regime vote.)
+
+JOB 2 - VALIDATE THE ENTRY (are the candles telling the truth?):
+- house: candle conviction, tick-volume conviction (>=1.2x avg), EMA
+  anchor confirm-only, the 7 gates, room-to-target >= 1R.
+- RSI(14) - exhaustion VOTE at edge locations ONLY, weight on M15/M30/
+  H4 reads, and only with the confirmation-candle discipline. Evidence:
+  24 backtests (2014-2025) show RSI divergence STANDALONE is weak
+  (5/24 profitable, none passed all robustness checks; intraday 15m
+  lost everywhere); confirmation + edge context is what makes it
+  marginal-positive (Springer FX study risk ratio ~1.69 with EMA
+  context). Standard 30/70 thresholds lose - we use divergence/exhaustion
+  readings, never the naive thresholds. Never standalone, never a gate.
+
+JOB 3 - WALK-FORWARD N-BAR + TP REACHABILITY:
+- ATR pace (house): the horizon arithmetic stays. Honest because
+  volatility clusters - the forecastable part of markets is HOW FAST,
+  not WHERE TO. ATR is the practical gauge for stop sizing, target
+  projection and trailing distance.
+- Chandelier-style trail ADOPTED as the reactive-exit scaffolding:
+  trail = HighestHigh(12) - 2.2 x ATR (shorts mirrored). Evidence:
+  ATR-adaptive trails beat fixed trails decisively (PF 1.61 vs 1.28 vs
+  1.09 on the BTC daily comparison); the 22/3.0 default is daily
+  geometry - for intraday horizons the evidence-backed calibration is
+  ~10-14 lookback with 2.0-2.5x. Our reactive exit law keeps BOTH
+  anchors: the structure line (the stairs) OR the chandelier - whichever
+  says the story died first. SL itself stays pure structure + 0.3 ATR
+  (the user's words: a behind-calculation from entry - no indicator).
+- TP: structure-first within ATR-projected reach (house).
+
+REJECTED (with evidence, the anti-soup discipline):
+- Supertrend as an instrument: 4,052-trade backtest says NOT profitable
+  standalone (43% win, expectancy ~0.2); its useful parts (ATR-banded
+  trail) are already ours via structure + Chandelier.
+- RSI divergence standalone (the 24-backtest verdict above).
+- MACD/Stochastic (redundant with EMA+RSI axes), Bollinger (ATR+jitter
+  already cover regime), Ichimoku (far-promise machine), Fibonacci tools
+  (the 38/62 rhythm already lives in health/PB zone).
+
+### 5.3 THE HORIZON ARITHMETIC (bars-to-target, honestly)
+
+M = ceil(distance-to-target / ATR) x 2  (pace measured, buffer doubled).
+The horizon (a) expires stale plans (not triggered within N bars ->
+dead), (b) sanity-checks room vs the Clock's remaining session time,
+(c) gives the exam a measurable schedule. Displayed only as "about M
+bars at the measured pace" - never as certainty.
+
+### 5.4 THE CONTRACT (SL / TP / lot / duration - the user's list)
+
+- ENTRY: on close of the trigger bar (working branch) or a PENDING
+  level (alt branch) valid N bars - the user's "limit order or wait".
+- SL: the branch's death line + 0.3 ATR buffer (structure, never
+  round pips).
+- TP: first target at real structure within the horizon; the exit
+  stays reactive - the trail follows the line in the sand; no far
+  promises.
+- LOT: fixed-fractional 1% of equity (user may re-rule); lot = risk$ /
+  (SL-distance x value-per-unit-per-lot) - every input already in the
+  Identity card. MIN-LOT GATE: if the broker's minimum lot forces risk
+  above the chosen %, the gate refuses the trade (the BTC lesson).
+- DURATION: plan expiry N bars (default 10); trade lifetime reactive
+  (no time prophecy).
+
+### 5.5 Panel + journal + law
+
+- The P L A N section lives on the SECONDARY panel below OPPORTUNITY
+  (still working progress, not an executed decision; the main panel
+  contract is untouched). Rows in words: working branch + grade, entry
+  (now / pending level + validity), SL, 1R, about-M-bars, TP-or-
+  reactive.
+- Every declared plan is journaled (PLAN rows) with the full tree, the
+  validation grades, and the fire snapshot - the exam will measure
+  scenario hit rates, bars-to-target accuracy, and which indicator
+  combinations validated best.
+- STILL ADVISOR-ONLY: no orders. The hands remain a future chapter,
+  built only on user approval.
+
+### 5.5-FINAL PANEL CONTRACT (the user's 7 amendments - LAW)
+
+1. SECONDARY panel: the P L A N section = HOW it decided, in detail
+   (tree, votes, gates) - the reasoning, NOT the entry/SL/TP numbers.
+2. MAIN panel: new F O R E C A S T section - 3 lines, one per TF, in
+   the exact order ENTRY > LOT > SL > TP price + $amount > duration.
+3. Three timeframes -> three independent forecasts, declared separately.
+4. No forecast on a TF -> the line stays, blank ("M5  -").
+5. THE FORECAST IS NEVER ONE-SHOT: it stays live like the trader's eye -
+   updated every closed bar, touched events tracked real time, withdrawn
+   on death, revised while conditions change.
+6. THREE MORE LINES under the same group: the LAST EVENT of each TF
+   (real-time): declared / running (bar x of y) / TP REACHED +$ /
+   STOPPED -1R / EXITED (structure or chandelier) / DEAD / EXPIRED.
+7. THE FORECAST IS THE CORE OF THE PROJECT: the future hands chapter
+   may place orders ONLY on a live declared FORECAST - nothing else.
+   (This is the single source of truth for auto-trading.)
+
+Main FORECAST row format (illustrative):
+  M5  B sell 3655.00 0.05 SL3657.80 TP3642.60 +$9.80 ~6b
+Last-event row format:
+  M5  last: TP REACHED +$9.80 in 5 bars (forecast ~6)
+
+### 5.6 Defaults pending user override
+
+risk 1% | plan expiry N=10 bars | SL buffer 0.3 ATR | horizon x2 |
+entry-on-close for the working branch, pending for the alt branch.
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
 ---

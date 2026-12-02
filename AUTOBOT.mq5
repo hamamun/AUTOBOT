@@ -14,8 +14,8 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "4.02"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
-#property description "AUTOBOT v4 - identity + market clock + the eyes + THE HUNT (advisor only)."
+#property version     "5.00"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast, advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
 
@@ -30,6 +30,7 @@
 #include "Modules/Perception.mqh"  // needs Journal (declared inside)
 #include "Modules/Panel.mqh"       // needs AutoVer (declared inside)
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
+#include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 
@@ -37,6 +38,7 @@ SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
+CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 
 //--------------------------------------------------------------------
 // the F1 guard, AUTOBOT edition (abb.md Ch1.5)
@@ -73,6 +75,37 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
   }
 
 //--------------------------------------------------------------------
+// the FORECAST section (Ch5.5-FINAL, user contract): 3 contract rows
+// (ENTRY > LOT > SL > TP + $ > duration) + 3 last-event rows, live
+//--------------------------------------------------------------------
+void ComposeForecast(string &rows[], color &cols[], int &n)
+  {
+   rows[n] = "F O R E C A S T"; cols[n] = CLR_HEAD; n++;
+   for(int i=0; i<3; i++)
+     {
+      if(g_dec[i].f.live && g_dec[i].f.line != "")
+        {
+         rows[n] = g_dec[i].tfName + "  " + g_dec[i].f.line;
+         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         n++;
+        }
+      else
+        {
+         rows[n] = g_dec[i].tfName + "  -";   // the line stays, blank (amendment 4)
+         cols[n] = CLR_DIM;
+         n++;
+        }
+     }
+   for(int i=0; i<3; i++)
+     {
+      rows[n] = g_dec[i].tfName + "  last: " +
+                (g_dec[i].f.lastEvent == "" ? "none yet" : g_dec[i].f.lastEvent);
+      cols[n] = CLR_DIM;
+      n++;
+     }
+  }
+
+//--------------------------------------------------------------------
 // the SECONDARY panel (Ch4.6 contract, user-specified): the hunt's
 // working progress lives here, right of the main panel, only when
 // the input "secondary panel" is true (default false).
@@ -86,7 +119,9 @@ void UpdateSecondary()
      }
    string r2[P_MAXROWS]; color c2[P_MAXROWS];
    int n2 = Hunt_SecondaryRows(g_hunt[0], g_hunt[1], g_hunt[2], r2, c2);
-   if(n2 > P_MAXROWS - 1) n2 = P_MAXROWS - 1;
+   // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
+   rows2hdr(r2, c2, n2);
+   if(n2 > P_MAXROWS) n2 = P_MAXROWS;
    Panel_Paint2(r2, c2, n2);
   }
 
@@ -120,9 +155,36 @@ void UpdateFace()
         { rows[n] = g_clkNote; cols[n] = CLR_DIM; n++; }
       rows[n] = "---"; cols[n] = CLR_DIM; n++;
       ComposeTrend(rows, cols, n);
+      rows[n] = "---"; cols[n] = CLR_DIM; n++;
+      ComposeForecast(rows, cols, n);
      }
    Panel_Paint(rows, cols, n);
    UpdateSecondary();
+  }
+
+//--------------------------------------------------------------------
+// the PLAN detail rows (Ch5.5 amendment 1): tree, votes, gates -
+// the reasoning only, never the contract numbers
+//--------------------------------------------------------------------
+void rows2hdr(string &rows[], color &cols[], int &n)
+  {
+   if(n >= P_MAXROWS - 9) return;
+   rows[n] = "P L A N  (how decided)"; cols[n] = CLR_HEAD; n++;
+   for(int i=0; i<3; i++)
+     {
+      string tree = (g_dec[i].f.live ?
+         ("tree: " + g_dec[i].f.branch + " " +
+          (g_dec[i].f.dirn > 0 ? "buy" : "sell") +
+          " - " + g_dec[i].f.treeTxt) :
+         "tree: none live");
+      rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
+      rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
+                 g_dec[i].f.voteTxt + " -> " + g_dec[i].f.grade + " " +
+                 IntegerToString(g_dec[i].f.votes) + "/5");
+      cols[n] = CLR_DIM; n++;
+      rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
+      cols[n] = CLR_DIM; n++;
+     }
   }
 
 //--------------------------------------------------------------------
@@ -145,6 +207,9 @@ int OnInit()
    g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
    g_hunt[1].Configure(PERIOD_M15, "M15", 1);
    g_hunt[2].Configure(PERIOD_M30, "M30", 2);
+   g_dec[0].Configure(PERIOD_M5,  "M5");
+   g_dec[1].Configure(PERIOD_M15, "M15");
+   g_dec[2].Configure(PERIOD_M30, "M30");
 
    if(!TFAllowed())
      {
@@ -164,7 +229,7 @@ int OnInit()
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
          "] chart ", EnumToString(_Period),
-         " - eyes on M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
+         " - eyes M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
          " (advisor only, no orders).");
    UpdateFace();
    return(INIT_SUCCEEDED);
@@ -184,7 +249,7 @@ void OnTimer()                         // 1-second heartbeat: clock + face
    UpdateFace();
   }
 
-void OnTick()                          // candle cadence: eyes + hunt (F2 law)
+void OnTick()                          // candle cadence: eyes + hunt + decision
   {
    Clock_Update();
    for(int i=0; i<4; i++) g_eye[i].Update();
@@ -193,5 +258,9 @@ void OnTick()                          // candle cadence: eyes + hunt (F2 law)
    g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
+   // Ch5: the decision turns fires into validated forecasts (advisor only)
+   g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
+   g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);
+   g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState);
    UpdateFace();
   }

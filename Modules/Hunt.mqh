@@ -42,12 +42,16 @@ public:
    datetime fireT;
    double   fireLvl;
    string   lastKey;
+   bool     fireNow;      // Ch5 consumer: a fire exists on the last closed bar
+   string   fireTrig;     // the trigger name
+   bool     fireBull;     // the trigger's side
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, int a_slot)
      {
       tf = a_tf; tfName = a_name; slot = a_slot;
       sWatch = ""; sNeed = ""; sEvent = "";
       hasFire = false; fireT = 0; fireLvl = 0; lastKey = "";
+      fireNow = false; fireTrig = ""; fireBull = false;
      }
 
    //----------------------------------------------------------------
@@ -56,6 +60,7 @@ public:
    bool Update(CPerception &eye, CPerception &o1, CPerception &o2, CPerception &tide, EClockState clk)
      {
       sWatch = ""; sNeed = ""; sEvent = "";
+      fireNow = false; fireTrig = ""; fireBull = false;
 
       if(!eye.v.ready)
         { sWatch = "warming up..."; cw = CLR_DIM; return(false); }
@@ -301,6 +306,7 @@ public:
                            DoubleToString(lvl, _Digits) + " [" + gr + "]",
                            snap);
               }
+            fireNow = true; fireTrig = trig; fireBull = bullSide;
             sEvent = "FIRED: " + trig + where + " " +
                      DoubleToString(lvl, _Digits) + " [" + gr + "] - " +
                      IntegerToString(HN_COOL) + " bars";
