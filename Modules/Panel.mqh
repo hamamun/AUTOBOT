@@ -26,7 +26,7 @@
 #define P_FONT    10
 #define P_ROWH    (P_FONT + 7)
 #define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
-#define P_MAXROWS 20
+#define P_MAXROWS 26
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber

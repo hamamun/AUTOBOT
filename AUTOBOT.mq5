@@ -14,10 +14,10 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.06"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
-#property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast, advisor only)."
+#property version     "5.07"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
-#property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
+#property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
 
 //--------------------------------------------------------------------
 // Ch2 wiring rule 3: fixed include order, dependencies declared
@@ -31,14 +31,18 @@
 #include "Modules/Panel.mqh"       // needs AutoVer (declared inside)
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
+#include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
+input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
+input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
+CHands      g_hands[3];          // Ch5.7: one pair of hands per working TF (never thinks)
 CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 
 //--------------------------------------------------------------------
@@ -162,6 +166,8 @@ void UpdateFace()
       ComposeTrend(rows, cols, n);
       rows[n] = "---"; cols[n] = CLR_DIM; n++;
       ComposeForecast(rows, cols, n);
+      rows[n] = "---"; cols[n] = CLR_DIM; n++;
+      ComposeAuto(rows, cols, n);
      }
    Panel_Paint(rows, cols, n);
    UpdateSecondary();
@@ -190,6 +196,40 @@ void rows2hdr(string &rows[], color &cols[], int &n)
       cols[n] = CLR_DIM; n++;
       rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
       cols[n] = CLR_DIM; n++;
+     }
+  }
+
+//--------------------------------------------------------------------
+// the AUTOTRADING section (Ch5.7, the user's contract): 3 real-trade
+// rows (filled price, real lots, broker SL/TP, floating $, one live
+// price at the end - ask for buys, bid for sells) + 3 event rows
+// declaring what happened with the last trade. Blank when not trading,
+// like forecast. The hands act ONLY on live declared forecasts.
+//--------------------------------------------------------------------
+void ComposeAuto(string &rows[], color &cols[], int &n)
+  {
+   rows[n] = "A U T O T R A D I N G"; cols[n] = CLR_HEAD; n++;
+   for(int i=0; i<3; i++)
+     {
+      if(g_hands[i].line != "")
+        {
+         rows[n] = g_hands[i].line;
+         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         n++;
+        }
+      else
+        {
+         rows[n] = g_dec[i].tfName + "  -";   // blank stays (the forecast pattern)
+         cols[n] = CLR_DIM;
+         n++;
+        }
+     }
+   for(int i=0; i<3; i++)
+     {
+      rows[n] = g_dec[i].tfName + "  trade: " +
+                (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent);
+      cols[n] = CLR_DIM;
+      n++;
      }
   }
 
@@ -226,10 +266,13 @@ int OnInit()
       g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
       g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
       g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+      g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
+      g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
+      g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
      }
    else
      {
-      Print("AUTOBOT v", AB_VER, " chart switch - state restored (forecast kept).");
+      Print("AUTOBOT v", AB_VER, " chart switch - state restored (forecast kept, hands keep their tickets).");
       Journal_Log("SYSTEM", "chart TF switch - state restored, forecast kept",
                   "the persistence law: the eye never leaves the chart");
      }
@@ -254,7 +297,9 @@ int OnInit()
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
          "] chart ", EnumToString(_Period),
          " - eyes M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
-         (restore ? " (restored)." : " (advisor only, no orders)."));
+         (restore ? " (restored)." :
+          (InpAutoTrade ? " (HANDS ON - real orders on live forecasts)." :
+                          " (advisor only, no orders).")));
    UpdateFace();
    return(INIT_SUCCEEDED);
   }
@@ -268,10 +313,13 @@ void OnDeinit(const int reason)
    Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
   }
 
-void OnTimer()                         // 1-second heartbeat: clock + face
+void OnTimer()                         // 1-second heartbeat: clock + hands + face
   {
    JournalIdentityDaily();
    Clock_Update();
+   g_hands[0].Update(g_dec[0], g_clkState);
+   g_hands[1].Update(g_dec[1], g_clkState);
+   g_hands[2].Update(g_dec[2], g_clkState);
    UpdateFace();
   }
 
@@ -288,5 +336,9 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
    g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);
    g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState);
+   // Ch5.7: the hands act ONLY on the live declared forecasts above
+   g_hands[0].Update(g_dec[0], g_clkState);
+   g_hands[1].Update(g_dec[1], g_clkState);
+   g_hands[2].Update(g_dec[2], g_clkState);
    UpdateFace();
   }

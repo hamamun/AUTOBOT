@@ -1,0 +1,407 @@
+//+------------------------------------------------------------------+
+//| Modules/Hands.mqh - THE HANDS (Chapter 5.7: auto-trading)         |
+//|                                                                   |
+//| THE COUPLING LAW (the user's amendment 7 + 5.7 approvals):        |
+//|   the hands never think. They act ONLY on a live declared         |
+//|   FORECAST - open when it says (BASE on the close, ALT as the     |
+//|   pending re-kiss), follow its stops while it runs (TP/SL sync),  |
+//|   and close/cancel the moment the forecast retires. No forecast,  |
+//|   no order - nothing else can ever open a trade.                  |
+//|                                                                   |
+//| SAFETY LAWS:                                                      |
+//|   - master input default FALSE (advisor mode until the user       |
+//|     turns the hands on)                                           |
+//|   - HEDGING ACCOUNT REQUIRED: on a netting account the hands      |
+//|     refuse loudly forever and never place an order                |
+//|   - SL/TP attached broker-side on every order - no naked          |
+//|     position, not even for one tick                               |
+//|   - ONE position per timeframe, per-TF magic number               |
+//|   - one attempt per closed bar, HD_MAXTRY then give up honestly   |
+//|     (the forecast stays live; the exam sees the failure)          |
+//|   - every action and every broker refusal journaled (TRADE rows)  |
+//|   - close-only symbols refuse new opens but always allow closes   |
+//|                                                                   |
+//| Requires: Decision.mqh (the forecasts), Journal.mqh, and the      |
+//| standard library <Trade\Trade.mqh>. Orchestrator includes all     |
+//| of these BEFORE this file.                                        |
+//+------------------------------------------------------------------+
+#ifndef HANDS_MQH
+#define HANDS_MQH
+#include <Trade\Trade.mqh>
+
+#define HD_MAXTRY   5        // order attempts per forecast, then give up
+#define HD_DEV      50       // slippage tolerance, points
+
+class CHands
+  {
+public:
+   int      slot;
+   string   tfName;
+   long     magic;
+   bool     enabled;        // the master input
+   bool     hedgeOK;        // hedging account?
+   string   line;           // the AUTOTRADING row ("" = blank)
+   string   lastEvent;      // the trade event row
+   ulong    ticket;         // open position ticket (0 = none)
+   ulong    pendTicket;     // pending order ticket (0 = none)
+   long     posId;          // position identifier (history lookups)
+   bool     prevLive;       // the forecast's life sign last update
+   int      tries;          // attempts spent on the current forecast
+   datetime lastTryBar;     // one attempt per closed bar
+
+   CTrade   trade;
+
+   void Configure(int a_slot, string a_name, long a_magic, bool a_enabled)
+     {
+      slot = a_slot; tfName = a_name; magic = a_magic; enabled = a_enabled;
+      line = ""; lastEvent = "";
+      ticket = 0; pendTicket = 0; posId = 0;
+      prevLive = false; tries = 0; lastTryBar = 0;
+      trade.SetExpertMagicNumber(magic);
+      trade.SetDeviationInPoints(HD_DEV);
+      // the filling mode the symbol actually supports (no 10030 surprises)
+      int fm = (int)SymbolInfoInteger(_Symbol, SYMBOL_FILLING_MODE);
+      if((fm & SYMBOL_FILLING_FOK) != 0)      trade.SetTypeFilling(ORDER_FILLING_FOK);
+      else if((fm & SYMBOL_FILLING_IOC) != 0) trade.SetTypeFilling(ORDER_FILLING_IOC);
+      else                                    trade.SetTypeFilling(ORDER_FILLING_RETURN);
+      hedgeOK = ((ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE)
+                 == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+     }
+
+   //----------------------------------------------------------------
+   // THE UPDATE - the coupling law, every tick and every heartbeat
+   //----------------------------------------------------------------
+   void Update(CDecision &dec, EClockState clk)
+     {
+      //--- life-sign detection FIRST (works even while disabled, so a
+      //    mid-flight enable never opens an old forecast by surprise)
+      bool justRetired = (prevLive && !dec.f.live);
+      bool justBorn    = (!prevLive && dec.f.live);
+      prevLive = dec.f.live;
+      if(justBorn) tries = 0;               // a fresh forecast, fresh attempts
+
+      if(!enabled)
+        {
+         line = "";
+         if(lastEvent == "") lastEvent = "hands off (advisor only)";
+         return;
+        }
+      if(!hedgeOK)
+        {
+         line = "";
+         lastEvent = "netting account - hedging required, hands refuse";
+         return;
+        }
+
+      if(clk != CS_CLOSED)
+        {
+         //--- a pending may have filled (order gone -> adopt the position)
+         if(pendTicket > 0 && !OrderSelect(pendTicket))
+           {
+            pendTicket = 0;
+            AdoptPosition(dec, "pending filled");
+           }
+
+         //--- THE COUPLING: birth opens, retirement closes
+         if(justRetired)
+            OnRetire(dec);
+         if(dec.f.live)
+           {
+            if(ticket == 0 && pendTicket == 0) OpenFor(dec);
+            else if(ticket > 0)                SyncStops(dec);
+           }
+         else
+           {
+            //--- the safety net: a position or pending without a live
+            //    forecast must not survive one update (never revenge)
+            if(ticket > 0)     CloseFor(dec, "forecast retired");
+            if(pendTicket > 0) CancelPending(dec, "forecast retired");
+           }
+
+         //--- did the position vanish broker-side (TP/SL/manual)?
+         if(ticket > 0 && !PositionSelectByTicket(ticket))
+            OnPositionGone();
+        }
+
+      Compose();
+     }
+
+   //----------------------------------------------------------------
+   // OPEN - only a live forecast can reach this line of code
+   //----------------------------------------------------------------
+   void OpenFor(CDecision &dec)
+     {
+      //--- close-only symbols: never open, still able to close
+      if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE)
+         != SYMBOL_TRADE_MODE_FULL)
+        {
+         lastEvent = "hands wait: symbol not fully tradeable";
+         return;
+        }
+      //--- one attempt per closed bar, HD_MAXTRY then honest surrender
+      datetime bar1 = iTime(_Symbol, dec.tf, 1);
+      if(lastTryBar == bar1) return;
+      if(tries >= HD_MAXTRY)
+        {
+         lastEvent = "trade: hands gave up after " + IntegerToString(HD_MAXTRY) + " attempts";
+         Journal_Log("TRADE", tfName + " hands gave up (" + IntegerToString(HD_MAXTRY) +
+                     " attempts)", "the forecast stays live - the exam sees the failure");
+         return;
+        }
+      lastTryBar = bar1;
+      tries++;
+
+      double sl = NormalizeDouble(dec.f.sl, _Digits);
+      double tp = NormalizeDouble(dec.f.tp, _Digits);
+      string cmt = "AUTOBOT " + tfName + " " + dec.f.branch;
+      bool ok = false;
+      bool pending = (dec.f.branch == "ALT" && !dec.f.trigged);
+      double px = NormalizeDouble(dec.f.entry, _Digits);
+
+      if(pending)      // the re-kiss form: a limit at the pending level
+        {
+         double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         if(dec.f.dirn > 0)
+           {
+            if(px < ask) ok = trade.BuyLimit(dec.f.lots, px, _Symbol, sl, tp, cmt);
+            else         ok = trade.Buy(dec.f.lots, _Symbol, 0, sl, tp, cmt);   // re-kiss is NOW
+           }
+         else
+           {
+            if(px > bid) ok = trade.SellLimit(dec.f.lots, px, _Symbol, sl, tp, cmt);
+            else         ok = trade.Sell(dec.f.lots, _Symbol, 0, sl, tp, cmt);
+           }
+        }
+      else             // BASE: live at the close - market, stops attached
+        {
+         if(dec.f.dirn > 0) ok = trade.Buy(dec.f.lots, _Symbol, 0, sl, tp, cmt);
+         else               ok = trade.Sell(dec.f.lots, _Symbol, 0, sl, tp, cmt);
+        }
+
+      if(ok)
+        {
+         if(pending)
+           {
+            pendTicket = trade.ResultOrder();
+            lastEvent = "trade: pending placed @ " + DoubleToString(px, _Digits);
+            Journal_Log("TRADE", tfName + " pending placed @ " + DoubleToString(px, _Digits) +
+                        " lots " + DoubleToString(dec.f.lots, 2) + " SL" + DoubleToString(sl, _Digits) +
+                        " TP" + DoubleToString(tp, _Digits),
+                        "forecast " + dec.f.branch + "/" + dec.f.grade + " " +
+                        IntegerToString(dec.f.votes) + "/5 - the hands follow");
+           }
+         else
+            AdoptPosition(dec, "opened");
+        }
+      else
+        {
+         lastEvent = "trade: ORDER FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                     " (" + trade.ResultRetcodeDescription() + ") attempt " +
+                     IntegerToString(tries) + "/" + IntegerToString(HD_MAXTRY);
+         Journal_Log("TRADE", tfName + " order failed: " +
+                     IntegerToString((int)trade.ResultRetcode()) + " " +
+                     trade.ResultRetcodeDescription(),
+                     "the broker refused - honest failure, retry next bar");
+        }
+     }
+
+   //----------------------------------------------------------------
+   // ADOPT - take responsibility for a position with our magic
+   // (also the orphan sweep: a recompile mid-trade re-adopts)
+   //----------------------------------------------------------------
+   void AdoptPosition(CDecision &dec, string how)
+     {
+      for(int i=0; i<PositionsTotal(); i++)
+        {
+         ulong t = PositionGetTicket(i);
+         if(t == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
+         ticket = t;
+         posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
+         lastEvent = "trade: " + how + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
+                     " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits);
+         Journal_Log("TRADE", tfName + " " + how + " lots " +
+                     DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) + " @ " +
+                     DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits) +
+                     " SL" + DoubleToString(PositionGetDouble(POSITION_SL), _Digits) +
+                     " TP" + DoubleToString(PositionGetDouble(POSITION_TP), _Digits),
+                     "forecast " + dec.f.branch + "/" + dec.f.grade + " " +
+                     IntegerToString(dec.f.votes) + "/5 - stops live broker-side");
+         return;
+        }
+     }
+
+   //----------------------------------------------------------------
+   // THE SYNC WIRE (the user's law): if the forecast's stops change
+   // while the trade runs, the trade's stops follow. Silence when
+   // equal - the wire never touches a matching contract.
+   //----------------------------------------------------------------
+   void SyncStops(CDecision &dec)
+     {
+      if(!PositionSelectByTicket(ticket)) return;
+      double wantTp = NormalizeDouble(dec.f.tp, _Digits);
+      double wantSl = NormalizeDouble(dec.f.sl, _Digits);
+      double pTp = PositionGetDouble(POSITION_TP);
+      double pSl = PositionGetDouble(POSITION_SL);
+      if(MathAbs(wantTp - pTp) < _Point/2 && MathAbs(wantSl - pSl) < _Point/2) return;
+      if(trade.PositionModify(ticket, wantSl, wantTp))
+        {
+         lastEvent = "trade: stops synced to the forecast (SL " +
+                     DoubleToString(wantSl, _Digits) + " TP " + DoubleToString(wantTp, _Digits) + ")";
+         Journal_Log("TRADE", tfName + " stops synced: SL " + DoubleToString(wantSl, _Digits) +
+                     " TP " + DoubleToString(wantTp, _Digits),
+                     "the coupling law: the trade follows the forecast");
+        }
+      else
+        {
+         lastEvent = "trade: sync FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                     " (" + trade.ResultRetcodeDescription() + ")";
+         Journal_Log("TRADE", tfName + " sync failed: " +
+                     IntegerToString((int)trade.ResultRetcode()), "the wire reports, never lies");
+        }
+     }
+
+   //----------------------------------------------------------------
+   // CLOSE - the forecast retired, the trade follows
+   //----------------------------------------------------------------
+   void CloseFor(CDecision &dec, string why)
+     {
+      if(!PositionSelectByTicket(ticket)) { ticket = 0; posId = 0; return; }
+      long pid = posId;
+      if(trade.PositionClose(ticket))
+        {
+         ticket = 0; posId = 0;
+         lastEvent = "trade: CLOSED by the forecast (" + why + ")";
+         JournalClosed(pid, why);
+        }
+      else
+        {
+         lastEvent = "trade: close FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                     " (" + trade.ResultRetcodeDescription() + ")";
+         Journal_Log("TRADE", tfName + " close failed: " +
+                     IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
+        }
+     }
+
+   //----------------------------------------------------------------
+   // GONE - the broker closed it (TP/SL) or the user did: read the
+   // history and tell the truth about which door and how much
+   //----------------------------------------------------------------
+   void OnPositionGone()
+     {
+      long pid = posId;
+      ticket = 0; posId = 0;
+      if(HistorySelectByPosition(pid))
+        {
+         int total = HistoryDealsTotal();
+         double profit = 0; string rTxt = "unknown";
+         for(int i=0; i<total; i++)
+           {
+            ulong dt = HistoryDealGetTicket(i);
+            if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+            profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
+            long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
+            rTxt = (r == DEAL_REASON_TP ? "TP" :
+                    (r == DEAL_REASON_SL ? "SL" : "manual/broker"));
+           }
+         lastEvent = "trade: CLOSED " + rTxt + " " + (profit >= 0 ? "+" : "") +
+                     DoubleToString(profit, 2) + " (real)";
+         Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
+                     DoubleToString(profit, 2) + " (real)",
+                     "the broker executed - the exam compares with the forecast");
+        }
+     }
+
+   //----------------------------------------------------------------
+   // CANCEL - the pending follows its forecast into retirement
+   //----------------------------------------------------------------
+   void CancelPending(CDecision &dec, string why)
+     {
+      if(OrderSelect(pendTicket))
+        {
+         if(trade.OrderDelete(pendTicket))
+           {
+            lastEvent = "trade: pending canceled (" + why + ")";
+            Journal_Log("TRADE", tfName + " pending canceled (" + why + ")",
+                        "nothing was ever risked - the pending died with its forecast");
+           }
+         else
+           {
+            lastEvent = "trade: cancel FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                        " (" + trade.ResultRetcodeDescription() + ")";
+            Journal_Log("TRADE", tfName + " cancel failed: " +
+                        IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
+            return;                        // pendTicket kept - retry next update
+           }
+        }
+      pendTicket = 0;
+     }
+
+   //----------------------------------------------------------------
+   void JournalClosed(long pid, string why)
+     {
+      double profit = 0; string rTxt = "unknown";
+      if(HistorySelectByPosition(pid))
+        {
+         int total = HistoryDealsTotal();
+         for(int i=0; i<total; i++)
+           {
+            ulong dt = HistoryDealGetTicket(i);
+            if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+            profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
+            long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
+            rTxt = (r == DEAL_REASON_TP ? "TP" :
+                    (r == DEAL_REASON_SL ? "SL" :
+                    (r == DEAL_REASON_EXPERT ? "hands" : "manual/broker")));
+           }
+        }
+      Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
+                  (profit >= 0 ? "+" : "") + DoubleToString(profit, 2) + " (real)",
+                  "the forecast retired (" + why + ") - the trade followed");
+     }
+
+   //----------------------------------------------------------------
+   // THE ROW - the real trade; ONE price at the end: ask for buys,
+   // bid for sells (the user's law)
+   //----------------------------------------------------------------
+   void Compose()
+     {
+      if(ticket > 0 && PositionSelectByTicket(ticket))
+        {
+         double op = PositionGetDouble(POSITION_PRICE_OPEN);
+         double vl = PositionGetDouble(POSITION_VOLUME);
+         double sl = PositionGetDouble(POSITION_SL);
+         double tp = PositionGetDouble(POSITION_TP);
+         double pf = PositionGetDouble(POSITION_PROFIT);
+         long   pt = PositionGetInteger(POSITION_TYPE);
+         bool   buy = (pt == POSITION_TYPE_BUY);
+         double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                           : SymbolInfoDouble(_Symbol, SYMBOL_BID));
+         line = tfName + "  " + (buy ? "B buy " : "S sell ") +
+                DoubleToString(op, _Digits) + " " + DoubleToString(vl, 2) +
+                " SL" + DoubleToString(sl, _Digits) + " TP" + DoubleToString(tp, _Digits) +
+                (pf >= 0 ? " +$" : " -$") + DoubleToString(MathAbs(pf), 2) +
+                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+        }
+      else if(pendTicket > 0 && OrderSelect(pendTicket))
+        {
+         long   otype = OrderGetInteger(ORDER_TYPE);
+         double opx = OrderGetDouble(ORDER_PRICE_OPEN);
+         double osl = OrderGetDouble(ORDER_SL);
+         double otp = OrderGetDouble(ORDER_TP);
+         double ovl = OrderGetDouble(ORDER_VOLUME_CURRENT);
+         bool   buy = (otype == ORDER_TYPE_BUY_LIMIT);
+         double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                           : SymbolInfoDouble(_Symbol, SYMBOL_BID));
+         line = tfName + "  " + (buy ? "B buy pending " : "S sell pending ") +
+                DoubleToString(opx, _Digits) + " " + DoubleToString(ovl, 2) +
+                " SL" + DoubleToString(osl, _Digits) + " TP" + DoubleToString(otp, _Digits) +
+                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+        }
+      else
+         line = "";                        // the blank stays, like forecast
+     }
+  };
+#endif // HANDS_MQH
