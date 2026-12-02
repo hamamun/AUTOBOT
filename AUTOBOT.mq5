@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.04"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.05"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast, advisor only)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Opportunities live on the secondary panel (input, default off). No orders are placed."
@@ -44,6 +44,9 @@ CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 //--------------------------------------------------------------------
 // the F1 guard, AUTOBOT edition (abb.md Ch1.5)
 //--------------------------------------------------------------------
+int    g_lastDeinit = -1;     // the previous OnDeinit reason (persistence law)
+string g_lastSym    = "";    // and the symbol it happened on
+
 bool TFAllowed()
   {
    return(_Period == PERIOD_M5 || _Period == PERIOD_M15 || _Period == PERIOD_M30);
@@ -136,11 +139,12 @@ void UpdateFace()
    // the HEADER is always the brand - every state (user contract Ch1.5)
    rows[n] = "AUTOBOT v" + AB_VER; cols[n] = CLR_TITLE; n++;
 
-   if(!TFAllowed())
-     {
-      rows[n] = "OUT OF RANGE - return to M5 / M15 / M30"; cols[n] = CLR_ATT; n++;
+   if(!TFAllowed())     // PERSISTENCE LAW: warn, but keep the whole face -
+     {                  // the eyes/hunt/forecast run on their OWN clocks
+      rows[n] = "OUT OF RANGE - return to M5 / M15 / M30 (state kept)";
+      cols[n] = CLR_ATT; n++;
      }
-   else if(g_clkState == CS_CLOSED)
+   if(g_clkState == CS_CLOSED)
      {
       rows[n] = "market is closed - will open on " + Clock_NextOpenText();
       cols[n] = CLR_ATT; n++;
@@ -202,16 +206,42 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
-   g_eye[0].Configure(PERIOD_M5,  "M5",  0);
-   g_eye[1].Configure(PERIOD_M15, "M15", 1);
-   g_eye[2].Configure(PERIOD_M30, "M30", 2);
-   g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
-   g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
-   g_hunt[1].Configure(PERIOD_M15, "M15", 1);
-   g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-   g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
-   g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
-   g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+   // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
+   // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
+   // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
+   // skip every Configure wipe and resume with eyes, hunts and the live
+   // FORECAST intact. A symbol switch or a fresh attach starts clean
+   // (a forecast belongs to one market; an input change needs re-read).
+   bool restore = (g_lastDeinit == REASON_CHARTCHANGE && g_lastSym == _Symbol);
+   g_lastDeinit = -1;                       // consume once
+   if(!restore)
+     {
+      g_eye[0].Configure(PERIOD_M5,  "M5",  0);
+      g_eye[1].Configure(PERIOD_M15, "M15", 1);
+      g_eye[2].Configure(PERIOD_M30, "M30", 2);
+      g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
+      g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
+      g_hunt[1].Configure(PERIOD_M15, "M15", 1);
+      g_hunt[2].Configure(PERIOD_M30, "M30", 2);
+      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
+      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
+      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+     }
+   else
+     {
+      Print("AUTOBOT v", AB_VER, " chart switch - state restored (forecast kept).");
+      Journal_Log("SYSTEM", "chart TF switch - state restored, forecast kept",
+                  "the persistence law: the eye never leaves the chart");
+     }
+
+   if(!Identity_Build(g_id))
+      Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
+
+   Clock_Update();
+   if(!restore)                             // a birth record, not a switch record
+      Journal_Log("CLOCK", "initial state: " + Clock_StateText(g_clkState),
+                  "the market clock is watching");
+   JournalIdentityDaily();
 
    if(!TFAllowed())
      {
@@ -220,25 +250,19 @@ int OnInit()
       return(INIT_SUCCEEDED);          // stay attached, say why, self-restore
      }
 
-   if(!Identity_Build(g_id))
-      Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
-
-   Clock_Update();
-   Journal_Log("CLOCK", "initial state: " + Clock_StateText(g_clkState),
-               "the market clock is watching");
-   JournalIdentityDaily();
-
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
          "] chart ", EnumToString(_Period),
          " - eyes M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
-         " (advisor only, no orders).");
+         (restore ? " (restored)." : " (advisor only, no orders)."));
    UpdateFace();
    return(INIT_SUCCEEDED);
   }
 
 void OnDeinit(const int reason)
   {
+   g_lastDeinit = reason;               // a chart switch comes back through OnInit
+   g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
    EventKillTimer();
    Panel_Wipe();
    Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
