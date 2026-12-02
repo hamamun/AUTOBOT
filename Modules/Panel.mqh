@@ -73,7 +73,12 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
          maxLen = StringLen(rows[i]);
    int w = maxLen * g_charw + 30;
    if(w < 300) w = 300;
-   if(w > 1100) w = 1100;
+   // WIDTH LAW v2: the panel may use the whole chart, never more than the
+   // chart (x0 aware, so the secondary column right of the main obeys too).
+   // Fallback 1100 only when the chart width cannot be read yet.
+   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
+   if(w > cap) w = cap;
    int h = n * P_ROWH + 14;
 
    string bg = pfx + "BG";
