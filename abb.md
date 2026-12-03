@@ -310,6 +310,34 @@ clock death remains the ALT pending expiry (nothing risked).
 SIM 123/123 (S8 reverted to declaration - the floor is gone; S41 re-entry
 free; S12/S18/S19/S20 sign-flips - the old expectations encoded the bug;
 S44 the screenshot proof; S45 the door). Sweeps + scope clean. v5.09.
+
+### 5.10 TRAIL-FOLLOW (v5.10 - the user liked the refinement, approved the design)
+
+THE USER'S OWN REPLAY (now the law): the forecast decision remains the
+main factor; the broker SL is SET ALONG WITH it; once set ahead it never
+goes behind - same as the forecast's stop. One input: InpTrailFollow,
+default FALSE (byte-identical behavior when off: stops born fixed).
+
+MECHANICS: on every closed bar of a live forecast (after the chandelier
+exit door - so a valid stop is always beyond price by construction):
+cand = chandelier + DC_TRLBUF 0.30 x ATR (the breath, the SL-buffer
+philosophy - hair-thin wicks do not ring the bell); adopt ONLY if it
+IMPROVES the stop (sell: lower, buy: higher) - never widens risk, never
+behind its best stop; the walk starts only when the trail beats the birth
+stop (until the story earns distance, the original structural SL stands).
+The v5.07 SYNC WIRE carries it to the broker the same tick (zero hands-side
+code needed - the wire was built for exactly this). The broker then guards
+tick-by-tick (protection survives terminal death); a broker trail-SL fire
+retires the forecast through the COUPLING DOOR (v5.09) and journals the
+truth. TRADE-OFF (approved with eyes open): the broker answers WICKS in
+tick time that the closed-bar law would pardon - the exam will grade both
+regimes; the never-behind rule lives WITHIN a trade's life (a new forecast
+starts with its own contract).
+
+SIM 132/132 - S46a-d hand-computed walk (3692.9 -> 3673.0 -> 3669.0 ->
+3663.0, then a worse trail IGNORED), S46e trail-OFF byte-identical,
+S47 the full chain (forecast walks -> the wire pushes the broker SL ->
+"stops synced" journaled). Sweeps + scope clean; v5.10 both sites.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 

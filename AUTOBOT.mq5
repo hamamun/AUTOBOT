@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.09"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.10"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -36,6 +36,7 @@
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
+input bool InpTrailFollow    = false;   // trail-follow: the forecast walks the broker SL to the chandelier+breath (never widens risk)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
@@ -286,9 +287,9 @@ int OnInit()
       g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
       g_hunt[1].Configure(PERIOD_M15, "M15", 1);
       g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
-      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
-      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpTrailFollow);
+      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpTrailFollow);
+      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpTrailFollow);
       g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
       g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
       g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);

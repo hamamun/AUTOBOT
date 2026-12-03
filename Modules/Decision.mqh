@@ -46,6 +46,7 @@
 #define DC_ER_W     12      // Kaufman efficiency ratio window
 #define DC_ADX_LVL  25.0    // strength vote threshold
 #define DC_ER_LVL   0.30    // cleanliness vote threshold
+#define DC_TRLBUF   0.30    // the breath beyond the chandelier line (trail-follow; the SL-buffer philosophy)
 
 struct SForecast
   {
@@ -72,13 +73,14 @@ public:
    string   tfName;
    int      hADX, hRSI;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
+   bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, bool a_trail)
      {
-      tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
+      tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -384,6 +386,19 @@ public:
          Terminate("EXITED chandelier at " + DoubleToString(c1, _Digits) +
                    " (" + SR(curR) + "R)");
          return;
+        }
+
+      //--- THE TRAIL WALK (v5.10, the user's design): when trail-follow is
+      //    on, the forecast's own SL walks to the chandelier + breath -
+      //    improving ONLY: never behind its best stop, never wider than
+      //    the birth stop. The sync wire carries it to the broker the
+      //    same tick; the exit door above stays as the terminal-off
+      //    fallback. Trail OFF: stops are born fixed (v5.00 law).
+      if(trailOn)
+        {
+         double cand = (f.dirn > 0 ? ch - DC_TRLBUF*atr : ch + DC_TRLBUF*atr);
+         if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
+            f.sl = cand;
         }
 
       //--- ALT trigger: the pending re-kiss (real-time price fact)

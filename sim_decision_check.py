@@ -19,6 +19,7 @@ DC_MINROOM = 1.0
 DC_REACH = 5
 DC_BREATH = 2.0
 DC_COVER = 3.0
+DC_TRLBUF = 0.30
 DC_CH_W = 12
 DC_CH_K = 2.2
 DC_ER_W = 12
@@ -50,7 +51,7 @@ class F:
 
 def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": [], "bypass": bypass}
+            "journal": [], "bypass": bypass, "trail": False}
 
 
 def read_instruments(eye, dec):
@@ -246,6 +247,12 @@ def run_live(eye, f, dec, age):
     if chOut:
         term(f, dec, "EXITED chandelier at %.2f (%sR)" % (c1, SR(curR)))
         return "EXITED"
+
+    # THE TRAIL WALK (v5.10): improving ONLY - never behind its best stop
+    if dec["trail"]:
+        cand = ch - DC_TRLBUF * atr if f.dirn > 0 else ch + DC_TRLBUF * atr
+        if (f.dirn > 0 and cand > f.sl) or (f.dirn < 0 and cand < f.sl):
+            f.sl = cand
 
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
@@ -815,6 +822,63 @@ check("S45 the forecast retired through the same door", (dec["f"].live, dec["f"]
       (False, "STOPPED by the broker (SL fired) - the story follows its trade"))
 hands_update(h, dec, fb, bar=3)                        # no fire: nothing re-opens
 check("S45 no re-open window (the 10016 hole is closed)", (len(fb.pos), h["ticket"]), (0, 0))
+
+print("=== S46-S47: THE TRAIL WALK (v5.10 - the user's design, hand-computed) ===")
+# S46: a winning sell walks its stop DOWN, never up. All numbers by hand:
+# atr 2.0, breath 0.6. Filler highs 3668 -> trail 3672.4 -> cand 3673.0
+# filler highs 3664 -> trail 3668.4 -> cand 3669.0
+# filler highs 3658 -> trail 3662.4 -> cand 3663.0
+# then highs back to 3668 -> cand 3673.0 WORSE -> no push (never behind)
+dec = new_dec(); dec["trail"] = True
+f = dec["f"]
+f.live = True; f.dirn = -1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3665.0; f.sl = 3692.9; f.tp = 3645.374; f.lots = 0.01
+f.riskDist = 27.9; f.death = 3692.0; f.born = 1000; f.durBars = 10; f.trigged = True
+def bar3668(): return mk_eye(r1=bar(3667.0, 3668.0, 3666.5, 3667.5),
+                             r0=bar(3666.8, 3667.9, 3666.4, 3667.4))
+eye = bar3668()
+for k in range(2, 30): eye["r"][k] = bar(3667.0, 3668.0, 3666.0, 3667.0)
+check("S46a first walk 3692.9 -> 3673.0", run_live(eye, f, dec, 2), "RUNNING")
+check("S46a sl", round(f.sl, 2), 3673.0)
+eye = mk_eye(r1=bar(3661.0, 3662.0, 3660.5, 3661.5),
+             r0=bar(3660.8, 3661.9, 3660.4, 3661.4))
+for k in range(2, 30): eye["r"][k] = bar(3663.0, 3664.0, 3662.0, 3663.0)
+run_live(eye, f, dec, 3)
+check("S46b second walk -> 3669.0", round(f.sl, 2), 3669.0)
+eye = mk_eye(r1=bar(3651.0, 3652.0, 3650.5, 3651.5),
+             r0=bar(3650.8, 3651.9, 3650.4, 3651.4))
+for k in range(2, 30): eye["r"][k] = bar(3657.0, 3658.0, 3656.0, 3657.0)
+run_live(eye, f, dec, 4)
+check("S46c third walk -> 3663.0", round(f.sl, 2), 3663.0)
+eye = bar3668()                      # the noise bar: trail rises again
+for k in range(2, 30): eye["r"][k] = bar(3667.0, 3668.0, 3666.0, 3667.0)
+run_live(eye, f, dec, 5)
+check("S46d never behind: worse trail ignored, stop stays 3663.0", round(f.sl, 2), 3663.0)
+# S46e: trail OFF -> the stop is born fixed (v5.00 law, byte-identical)
+dec = new_dec()                      # trail False
+f2 = dec["f"]
+f2.live = True; f2.dirn = -1; f2.branch = "BASE"; f2.grade = "A"; f2.votes = 4
+f2.entry = 3665.0; f2.sl = 3692.9; f2.tp = 3645.374; f2.lots = 0.01
+f2.riskDist = 27.9; f2.death = 3692.0; f2.born = 1000; f2.durBars = 10; f2.trigged = True
+eye = bar3668()
+for k in range(2, 30): eye["r"][k] = bar(3667.0, 3668.0, 3666.0, 3667.0)
+run_live(eye, f2, dec, 2)
+check("S46e trail OFF: stop fixed", round(f2.sl, 2), 3692.9)
+# S47: the full chain - forecast walks -> the sync wire pushes the broker SL
+fb = FakeBroker(); h = new_hands(); dec = new_dec(); dec["trail"] = True
+f3 = dec["f"]
+f3.live = True; f3.dirn = -1; f3.branch = "BASE"; f3.grade = "A"; f3.votes = 4
+f3.entry = 3665.0; f3.sl = 3692.9; f3.tp = 3645.374; f3.lots = 0.2
+f3.riskDist = 27.9; f3.death = 3692.0; f3.born = 1000; f3.durBars = 10; f3.trigged = True
+hands_update(h, dec, fb, bar=1)                     # opens; broker SL = 3692.9
+check("S47a opened at the birth stop", round(fb.pos[h["ticket"]]["sl"], 2), 3692.9)
+eye = mk_eye(r1=bar(3661.0, 3662.0, 3660.5, 3661.5),
+             r0=bar(3660.8, 3661.9, 3660.4, 3661.4))
+for k in range(2, 30): eye["r"][k] = bar(3663.0, 3664.0, 3662.0, 3663.0)
+run_live(eye, f3, dec, 2)                           # the forecast walks to 3669.0
+hands_update(h, dec, fb, bar=2)                     # the wire pushes the broker
+check("S47b the broker SL followed the forecast", round(fb.pos[h["ticket"]]["sl"], 2), 3669.0)
+check("S47c the wire reported it", "stops synced" in h["ev"], True)
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
