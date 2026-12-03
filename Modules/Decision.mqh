@@ -39,11 +39,14 @@
 #define DC_RISK     1.0     // risk % of equity per forecast
 #define DC_MINROOM  1.0     // room-to-first-structure >= 1R, else refuse
 #define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
+#define DC_BREATH   2.0     // the story line must stand >= 2 measured bars away (exam: the 0-bar deaths)
+#define DC_COVER    3.0     // the target must be >= 3x the round-trip spread cost (exam: must cover)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
 #define DC_ER_W     12      // Kaufman efficiency ratio window
 #define DC_ADX_LVL  25.0    // strength vote threshold
 #define DC_ER_LVL   0.30    // cleanliness vote threshold
+#define DC_TRLBUF   0.30    // the breath beyond the chandelier line (trail-follow; the SL-buffer philosophy)
 
 struct SForecast
   {
@@ -70,13 +73,16 @@ public:
    string   tfName;
    int      hADX, hRSI;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
+   bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
+   int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, bool a_trail)
      {
-      tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
+      tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
+      lastEyeDir = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -140,7 +146,6 @@ public:
       if(clk == CS_CLOSED) return;
 
       ReadInstruments(eye);
-
       //--- declaration: a fire on the last closed bar, not yet consumed
       datetime fireBar = eye.r[1].time;
       if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
@@ -249,6 +254,19 @@ public:
                        DoubleToString(MathAbs(entry-tp)/risk, 1) + "R < 1R)";
          return(false);
         }
+      //--- THE BREATH GATE (exam amendment, the user's finding): the story
+      //    line must stand at least DC_BREATH measured bars away - an exit
+      //    line inside the noise band is how the 0-bar deaths were born.
+      //    (The strict half-of-duration form was tested and REJECTED: it
+      //    would have refused the journal's only A 4/5 forecast.)
+      double minLife = risk/atr;
+      if(minLife < DC_BREATH)
+        {
+         f.lastEvent = "refused: no breath - the story line is only " +
+                       DoubleToString(minLife, 1) + " bars away (needs " +
+                       DoubleToString(DC_BREATH, 0) + ")";
+         return(false);
+        }
       //--- LOT: fixed-fractional + MIN-LOT GATE (the BTC lesson)
       double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
       double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
@@ -281,6 +299,18 @@ public:
       if(lots > vMax) lots = vMax;
       double oneRm = lossPerLot * lots;
       double tpM = (tp > 0 ? MathAbs(tp - entry)/tSize*tVal*lots : 0);
+      //--- THE COVER GATE (exam amendment, the user's law): "should not
+      //    place such trading which does not cover" - the target must pay
+      //    for the round trip (spread is a cost the forecast declares)
+      double spreadPx = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD)*_Point;
+      double costMoney = (tSize > 0 ? spreadPx/tSize*tVal*lots : 0);
+      if(tpM > 0 && tpM < DC_COVER*costMoney)
+        {
+         f.lastEvent = "refused: target does not cover costs (" +
+                       DoubleToString(tpM, 2) + " < " + DoubleToString(DC_COVER, 0) +
+                       "x spread " + DoubleToString(costMoney, 2) + ")";
+         return(false);
+        }
 
       //--- DURATION: the horizon arithmetic (pace measured, buffer doubled)
       int dur = 2*(int)MathCeil(MathAbs(tp-entry)/atr);   // reach = exactly 2x5; structure = measured
@@ -288,6 +318,7 @@ public:
 
       //--- declare (votes + grade were stored when the jury voted)
       f.live = true; f.dirn = dirn;
+      lastEyeDir = eye.v.dir;               // the WITHDRAWN door watches flips from here
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
@@ -306,6 +337,13 @@ public:
       return(true);
      }
 
+   string SR(double v)   // the honest R sign: "+0.87R", "-0.50R", "0.00R" - never "+-0.00R"
+     {
+      if(v > 0.005)  return("+" + DoubleToString(v, 2));
+      if(v < -0.005) return(DoubleToString(v, 2));
+      return("0.00");
+     }
+
    //----------------------------------------------------------------
    // THE LIVE EYE - withdrawal, touches, exits, expiry, running state
    //----------------------------------------------------------------
@@ -316,7 +354,10 @@ public:
       double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       int age = iBarShift(_Symbol, tf, f.born);
       double c1 = eye.r[1].close;
-      double curR = (f.riskDist > 0 ? (f.entry - c1)*f.dirn/f.riskDist : 0);
+      // THE HONEST R (the user's screenshot: panel -1.21R vs terminal +$18.17
+      // on the same trade - the operands were inverted since v5.00; the
+      // PRICE doors were never affected, only every displayed R number)
+      double curR = (f.riskDist > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
@@ -336,17 +377,48 @@ public:
          return;
         }
 
-      //--- reactive exits: structure line OR chandelier, whichever first
-      double ch = Chandelier(eye, f.dirn);
-      bool chOut  = (f.dirn < 0 ? c1 > ch : c1 < ch);
-      bool stOut  = (f.dirn < 0 ? (eye.nHi >= 1 && c1 > eye.swHiP[0])
-                                : (eye.nLo >= 1 && c1 < eye.swLoP[0]));
-      if(chOut || stOut)
+      //--- THE WITHDRAWN DOOR (v5.11, amendment 5's promise fulfilled:
+      //    "revised while conditions change"): when the same-TF eye FLIPS
+      //    against a live forecast DURING its life, the story is withdrawn
+      //    and the trade follows (coupling law). A fade born against the
+      //    eye is NOT murdered by its birth opposition - only a NEW flip
+      //    to opposing fires; a flip to agreement is welcome news.
+      if(eye.v.dir != lastEyeDir)
         {
-         Terminate("EXITED " + (chOut ? "chandelier" : "structure") +
-                   " at " + DoubleToString(c1, _Digits) +
-                   " (" + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R)");
+         if(eye.v.dir != 0 && eye.v.dir != f.dirn)
+           {
+            Terminate("WITHDRAWN: the eye turned " + (eye.v.dir > 0 ? "UP" : "DOWN") +
+                      " vs " + (f.dirn > 0 ? "buy" : "sell"));
+            return;
+           }
+         lastEyeDir = eye.v.dir;         // neutral/agreeing: remember, live on
+        }
+
+      //--- the reactive exit: the chandelier trail only (exam amendment:
+      //    the freshest micro-swing was INSIDE the noise band on fast TFs
+      //    - it killed pullback entries at their birthplace and the four
+      //    losses were pure spread). The structure door is DEATH above -
+      //    the buffered story falsifier the contract was born with.
+      double ch = Chandelier(eye, f.dirn);
+      bool chOut = (f.dirn < 0 ? c1 > ch : c1 < ch);
+      if(chOut)
+        {
+         Terminate("EXITED chandelier at " + DoubleToString(c1, _Digits) +
+                   " (" + SR(curR) + "R)");
          return;
+        }
+
+      //--- THE TRAIL WALK (v5.10, the user's design): when trail-follow is
+      //    on, the forecast's own SL walks to the chandelier + breath -
+      //    improving ONLY: never behind its best stop, never wider than
+      //    the birth stop. The sync wire carries it to the broker the
+      //    same tick; the exit door above stays as the terminal-off
+      //    fallback. Trail OFF: stops are born fixed (v5.00 law).
+      if(trailOn)
+        {
+         double cand = (f.dirn > 0 ? ch - DC_TRLBUF*atr : ch + DC_TRLBUF*atr);
+         if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
+            f.sl = cand;
         }
 
       //--- ALT trigger: the pending re-kiss (real-time price fact)
@@ -366,7 +438,16 @@ public:
 
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
-                    "b " + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R";
+                    "b " + SR(curR) + "R";
+     }
+
+   // THE COUPLING DOOR (v5.09): when the broker fires the SL/TP of a live
+   // forecast's own trade, the forecast retires through that same door -
+   // no window in which a fresh fire could double the trade (the journal's
+   // 12:18-12:20 hole, order 10016)
+   void ForceRetire(const string ev)
+     {
+      if(f.live) Terminate(ev);
      }
 
    void Terminate(string ev)

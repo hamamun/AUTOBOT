@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.07"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.11"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -36,6 +36,7 @@
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
+input bool InpTrailFollow    = false;   // trail-follow: the forecast walks the broker SL to the chandelier+breath (never widens risk)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
@@ -256,6 +257,29 @@ int OnInit()
    g_lastDeinit = -1;                       // consume once
    if(!restore)
      {
+      // EXAM INTEGRITY (the user's finding): a clean start must say what
+      // it dismissed - the journal's only A 4/5 forecast vanished silently
+      string dismissed = "";
+      for(int i=0; i<3; i++)
+         if(g_dec[i].f.live)
+            dismissed += (dismissed == "" ? "" : ", ") + g_dec[i].tfName + " " +
+                         g_dec[i].f.branch + " @" + DoubleToString(g_dec[i].f.entry, _Digits);
+      if(dismissed != "")
+         Journal_Log("SYSTEM", "clean start dismissed: " + dismissed,
+                     "the law resets state - the journal remembers what existed");
+      int orphanTickets = 0;
+      for(int j=0; j<PositionsTotal(); j++)
+        {
+         ulong t = PositionGetTicket(j);
+         if(t == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         long m = PositionGetInteger(POSITION_MAGIC);
+         if(m >= InpMagicBase && m <= InpMagicBase+2) orphanTickets++;
+        }
+      if(orphanTickets > 0)
+         Journal_Log("SYSTEM", "hands: " + IntegerToString(orphanTickets) +
+                     " open ticket(s) at reset - the sweep will close them (no live forecast)",
+                     "trades without forecasts cannot live - the coupling law");
       g_eye[0].Configure(PERIOD_M5,  "M5",  0);
       g_eye[1].Configure(PERIOD_M15, "M15", 1);
       g_eye[2].Configure(PERIOD_M30, "M30", 2);
@@ -263,9 +287,9 @@ int OnInit()
       g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
       g_hunt[1].Configure(PERIOD_M15, "M15", 1);
       g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
-      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
-      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpTrailFollow);
+      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpTrailFollow);
+      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpTrailFollow);
       g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
       g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
       g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);

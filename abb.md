@@ -229,6 +229,154 @@ FAKE BROKER (open/no-duplicate, ALT pending->fill->adopt, retire->close,
 TP-sync follows + silence when equal, no forecast->no order, netting refuse,
 hands off, broker TP close read from history honestly, 5-attempt surrender);
 caught during build: a double-else in OnInit (my own edit - caught by the - DEEP RECHECK (user demanded an error hunt before F7) found 4 REAL bugs in Hands.mqh, all fixed: (1) Update called OnRetire() never defined in the MQL class (only the sim port had it) - a guaranteed undeclared-identifier halt, caught by the line-by-line read; (2) CTrade::BuyLimit/SellLimit 6th parameter is ENUM_ORDER_TYPE_TIME, not the comment string - now ORDER_TIME_GTC, 0, cmt; (3) a broker SL/TP close on the same beat as forecast retirement left lastEvent stale with history unread - fixed by THE RETIREMENT SWEEP: with no live forecast ALL same-magic positions/pendings are swept (S40 untracked orphans die, S40b other magics untouched) and a broker-beat-us close is caught by the found-flag and reported from deal history (S39 "CLOSED SL -0.50 (real)"); (4) volume float fuzz normalized (no broker 10014); CloseFor/CancelPending/OnRetire removed - ONE retirement path; unused justRetired removed (0-warnings standard); sim mirrored: 115/115
+
+### 5.8 THE EXAM AMENDMENTS (v5.08 - from the user's journal analysis, approved "apply the fixes very carefully")
+
+The journal autopsy (252 rows, 13 forecasts, 10 trades, 4 closes net -$1.12)
+found: all 8-9 premature deaths were 0-1 bar lives vs advised 4-22 bars; the
+exit line (freshest micro-swing) sat INSIDE the spread/noise band on fast
+TFs (pullback entries are born at a swing); churn re-declarations paid the
+spread 4x in 35 minutes; 9 of 13 forecasts were minimum-jury C 2/5; the
+only A 4/5 vanished silently at an input change; M30 (control) had ZERO
+premature deaths and its trades float positive - per-TF proof the weakness
+is TF-scale, not the calculation core.
+
+LAWS ENACTED:
+1. JURY FLOOR: M5/M15 declarations need >= 3 votes (DC_FASTVOTES); M30
+   keeps the 2-vote door (evidence-based). Grade still stores at vote time
+   (refused attempts keep their true count+grade, v5.01 law).
+2. BREATH GATE: risk/ATR >= 2 measured bars (DC_BREATH) - an exit line
+   inside the noise band cannot be born. NOTE: the advertised strict
+   half-of-duration consistency form was TESTED AND REJECTED (it would
+   have refused the journal's only A 4/5); the breath form kills the
+   0-bar class and keeps every surviving specimen.
+3. COVER GATE: tpMoney >= 3x round-trip spread cost (DC_COVER, the
+   user's "must cover" as law; spread read live broker-side).
+4. CHURN LAW: DC_COOL 5 bars re-entry cooldown after any retirement on
+   the same TF (wasLive/lastRetireBar watch in Update).
+5. STORY-ANCHORED EXITS: the freshest-micro-swing reactive exit is
+   REMOVED - the structure door is DEATH (the buffered story falsifier,
+   checked first as always), the trail is the chandelier alone. The
+   0-bar gallows cannot exist; min-life is now real.
+6. EXAM INTEGRITY: clean starts journal what they dismissed (SYSTEM rows:
+   live forecasts + open hands tickets) - no more silent vanishing.
+7. THE HONEST R SIGN: SR() helper - "+0.87R"/"-0.50R"/"0.00R"; the
+   journal's "+-0.00R" (negative-zero from exit-at-exact-entry) is dead.
+
+SIM: 121/121 - S8/S8b jury floor (M5 refuse, M30 door), S18 rewritten as
+the proof the micro-swing gallows is gone (RUNNING where the old code
+died), S41/S41b cooldown, S42 breath (hand-calc corrected: the SL buffer
+scales with ATR - risk 4.9 not 4.6), S43 cover (spread injected; MQL
+reads the live broker spread). Sweep + scope audit clean; v5.08 both
+sites. NATURE: a stricter decision law - fewer, longer-lived forecasts;
+no new inputs; panel layouts unchanged.
+
+### 5.9 THE CORRECTION (v5.09 - the user rejected two v5.08 patches; his screenshot broke the case open)
+
+THE USER'S REJECTION WAS CORRECT: (1) his LIVE trade - an ALT sell C 2/5,
+now +$18.17 - is a counter-example the jury floor would have refused; (2)
+the floor's evidence was CONTAMINATED: the premature deaths it was built on
+were caused by the exit-geometry flaw, not by weak juries. CLEARED: the
+jury floor (DC_FASTVOTES) and the churn cooldown (DC_COOL) - members,
+gates, constants, all gone; C 2/5 declarations and instant re-entry are
+legal again. KEPT (evidence independent of the contamination): the
+story-anchored exit, the breath gate, the cover gate, SR, the dismissal
+journaling.
+
+AND THE SCREENSHOT EXPOSED THE ROOT BUG (found by the user, not by the 121
+sim checks): the panel said -1.21R while the terminal said +$18.17 on the
+SAME trade - curR = (entry - c1)*dirn/riskDist had the OPERANDS INVERTED
+SINCE v5.00; every displayed R number (running/EXITED) was sign-flipped;
+the PRICE doors (SL/TP/DEAD/chandelier) were never affected. The sim had
+MIRRORED the bug (121 passing checks could not see it; four old sim
+expectations ENCODED the inversion as correct and now flip to honest
+minus). Fixed: curR = (c1 - entry)*dirn/riskDist. NEW LAW: the sim must
+cross-check signs against an INDEPENDENT profit model (S44: the user's
+exact screenshot numbers - a winning sell now reads +1.53R).
+
+THE COUPLING DOOR (second journal hole, 12:18-12:20): the broker fired a
+forecast's SL but the forecast lived 2 more minutes and the hands tried to
+re-open (order 10016). LAW: the position's death retires its live forecast
+immediately - CDecision::ForceRetire(ev), called by Hands::OnPositionGone(dec)
+after reading the deal history; no window, no re-open on the same story
+(S45).
+
+DURATION ADVISE (the user asked: should the clock close trades?): NO -
+the 5.4 no-time-prophecy law stands. The 12/10b trade was +$18: a clock
+close would have exited a winning story at an arbitrary moment. The
+duration is a pace MODEL graded by the exam (overshoot = data), the only
+clock death remains the ALT pending expiry (nothing risked).
+
+SIM 123/123 (S8 reverted to declaration - the floor is gone; S41 re-entry
+free; S12/S18/S19/S20 sign-flips - the old expectations encoded the bug;
+S44 the screenshot proof; S45 the door). Sweeps + scope clean. v5.09.
+
+### 5.10 TRAIL-FOLLOW (v5.10 - the user liked the refinement, approved the design)
+
+THE USER'S OWN REPLAY (now the law): the forecast decision remains the
+main factor; the broker SL is SET ALONG WITH it; once set ahead it never
+goes behind - same as the forecast's stop. One input: InpTrailFollow,
+default FALSE (byte-identical behavior when off: stops born fixed).
+
+MECHANICS: on every closed bar of a live forecast (after the chandelier
+exit door - so a valid stop is always beyond price by construction):
+cand = chandelier + DC_TRLBUF 0.30 x ATR (the breath, the SL-buffer
+philosophy - hair-thin wicks do not ring the bell); adopt ONLY if it
+IMPROVES the stop (sell: lower, buy: higher) - never widens risk, never
+behind its best stop; the walk starts only when the trail beats the birth
+stop (until the story earns distance, the original structural SL stands).
+The v5.07 SYNC WIRE carries it to the broker the same tick (zero hands-side
+code needed - the wire was built for exactly this). The broker then guards
+tick-by-tick (protection survives terminal death); a broker trail-SL fire
+retires the forecast through the COUPLING DOOR (v5.09) and journals the
+truth. TRADE-OFF (approved with eyes open): the broker answers WICKS in
+tick time that the closed-bar law would pardon - the exam will grade both
+regimes; the never-behind rule lives WITHIN a trade's life (a new forecast
+starts with its own contract).
+
+SIM 132/132 - S46a-d hand-computed walk (3692.9 -> 3673.0 -> 3669.0 ->
+3663.0, then a worse trail IGNORED), S46e trail-OFF byte-identical,
+S47 the full chain (forecast walks -> the wire pushes the broker SL ->
+"stops synced" journaled). Sweeps + scope clean; v5.10 both sites.
+
+### 5.11 THE THREE DOORS (v5.11 - the user's two live findings, all three approved)
+
+FINDING 1 (the user's chart, v5.07): manual close -> the forecast STAYED
+live (21/10b, same entry/SL/TP) and the hands RE-OPENED instantly on the
+same story. Root cause: the chart ran v5.07; the v5.09 coupling door
+(already on the branch) is the cure. FINDING 2 (the same picture): the
+eye flipped against the sell just after 08:20 but the forecast lived -
+amendment 5's "revised while conditions change" was never implemented.
+
+LAWS ENACTED (all three user-approved):
+1. THE WITHDRAWN DOOR: when the same-TF eye FLIPS against a live forecast
+   DURING its life (a NEW flip - lastEyeDir member, set at declaration,
+   compared every closed bar), the forecast retires: "WITHDRAWN: the eye
+   turned DOWN vs buy" and the hands close the trade (coupling law). A
+   fade born against the eye is NOT murdered by birth opposition; a flip
+   to agreement is welcome news. Neutral (0) never fires. Placement: after
+   the touch doors (real money events keep their truthful names), before
+   the chandelier.
+2. THE HONEST MANUAL WORDING: DEAL_REASON_CLIENT -> "manual (user)" in
+   both history readers; the door says "STOPPED by the user (manual
+   close) - the story follows its trade" instead of blaming the broker.
+3. THE PENDING-DELETE SYMMETRY: a deleted pending (user/broker) no longer
+   gets re-placed - if no position was adopted after the order vanished,
+   the forecast retires: "the pending was removed (user or broker) - the
+   story follows its order". Positions and pendings now obey ONE law:
+   the user's hand ends the story.
+
+PLUS a 4th compile-class bug caught during the pre-build anchor check:
+the v5.09 coupling door read rTxt AFTER its declaring block closed
+(MQL block scoping = guaranteed 'undeclared identifier' F7 error, never
+seen by the user's v5.07 chart). profit/rTxt now declared before the
+history block. Standing rule strengthened: signature/scope changes audit
+EVERY reference, not just call sites.
+
+SIM 145/145 - S48 the picture scenario (eye flips -> WITHDRAWN, message
+names both sides), S48b the fade nuance (born-opposing lives; flip to
+agreement welcomes), S49 the honest manual close, S50/S50b the deleted
+pending retires with no re-place. Sweeps + scope clean; v5.11 both sites.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 
