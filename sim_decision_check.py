@@ -17,6 +17,10 @@ DC_SLBUF = 0.30
 DC_RISK = 1.0
 DC_MINROOM = 1.0
 DC_REACH = 5
+DC_BREATH = 2.0
+DC_COVER = 3.0
+DC_COOL = 5
+DC_FASTVOTES = 3
 DC_CH_W = 12
 DC_CH_K = 2.2
 DC_ER_W = 12
@@ -48,7 +52,7 @@ class F:
 
 def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": [], "bypass": bypass}
+            "journal": [], "bypass": bypass, "tf": "M5", "lastRetireBar": 0}
 
 
 def read_instruments(eye, dec):
@@ -61,6 +65,12 @@ def read_instruments(eye, dec):
     dec["er"] = net / path if path > 0 else 0.0
 
 
+def SR(v):
+    if v > 0.005: return "+%.2f" % v
+    if v < -0.005: return "%.2f" % v
+    return "0.00"
+
+
 def compose_line(f):
     # mirrors ComposeLine (the 5.5-FINAL law format)
     bl = "B" if f.branch == "BASE" else "A"
@@ -71,8 +81,14 @@ def compose_line(f):
 
 
 def try_declare(eye, hunt, dec, sym, sv_left=0):
-    # mirrors TryDeclare (post-recheck state)
+    # mirrors TryDeclare (post-recheck state) + the Update-level cooldown
     f = dec["f"]
+    if dec["lastRetireBar"] > 0 and hunt["fireT"] > dec["lastRetireBar"]:
+        since = hunt["fireT"] - dec["lastRetireBar"]   # bar-index semantics (documented)
+        if since < DC_COOL:
+            f.lastEvent = "refused: re-entry cooldown (%db since retirement, needs %d)" % (since, DC_COOL)
+            dec["journal"].append(("REFUSED", f.lastEvent))
+            return False
     f.lastEvent = ""; f.voteTxt = ""; f.gateTxt = ""; f.votes = 0; f.grade = ""
     read_instruments(eye, dec)
     atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
@@ -96,6 +112,10 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
     if votes < 2:
         f.lastEvent = "refused: instruments against (%d/5)" % votes
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
+    if dec["tf"] != "M30" and votes < DC_FASTVOTES:
+        f.lastEvent = "refused: jury floor - this timeframe needs %d votes (%d/5)" % (DC_FASTVOTES, votes)
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
 
@@ -141,6 +161,11 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
+    minLife = risk / atr
+    if minLife < DC_BREATH:
+        f.lastEvent = "refused: no breath - the story line is only %.1f bars away (needs %.0f)" % (minLife, DC_BREATH)
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
 
     tSize, tVal = sym["tSize"], sym["tVal"]
     vMin, vMax, vStep = sym["vMin"], sym["vMax"], sym["vStep"]
@@ -166,6 +191,12 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         lots = vMax
     oneRm = lossPerLot * lots
     tpM = abs(tp - entry) / tSize * tVal * lots if tp > 0 else 0.0
+    spreadPx = sym.get("spreadPts", 0) * sym.get("point", 0.01)
+    costMoney = spreadPx / tSize * tVal * lots if tSize > 0 else 0
+    if tpM > 0 and tpM < DC_COVER * costMoney:
+        f.lastEvent = "refused: target does not cover costs (%.2f < %.0fx spread %.2f)" % (tpM, DC_COVER, costMoney)
+        dec["journal"].append(("REFUSED", f.lastEvent))
+        return False
 
     dur = 2 * int(math.ceil(abs(tp - entry) / atr))   # reach = exactly 2x5
     if dur < 3:
@@ -223,11 +254,8 @@ def run_live(eye, f, dec, age):
         i += 1
     ch = ext - DC_CH_K * atr if f.dirn > 0 else ext + DC_CH_K * atr
     chOut = (c1 > ch) if f.dirn < 0 else (c1 < ch)
-    stOut = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
-        (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
-    if chOut or stOut:
-        rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
-        term(f, dec, "EXITED %s at %.2f (%s)" % ("chandelier" if chOut else "structure", c1, rtxt))
+    if chOut:
+        term(f, dec, "EXITED chandelier at %.2f (%sR)" % (c1, SR(curR)))
         return "EXITED"
 
     if f.branch == "ALT" and not f.trigged and \
@@ -239,8 +267,7 @@ def run_live(eye, f, dec, age):
     if f.branch == "ALT" and not f.trigged and age >= DC_EXPIRY:
         term(f, dec, "EXPIRED untriggered (%d bars)" % DC_EXPIRY); return "EXPIRED"
 
-    rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
-    f.lastEvent = "running %d/%db %s" % (age, f.durBars, rtxt)
+    f.lastEvent = "running %d/%db %sR" % (age, f.durBars, SR(curR))
     return "RUNNING"
 
 
@@ -272,7 +299,8 @@ def bar(o, h, l, c, tv=1500):
 
 
 def mk_eye(r1=None, r0=None, closes=None, vdir=-1, jitter=0, volavg=1000.0,
-           swHi=(3658.0,), swLo=(3642.0,), adx=28.0, pdi=20.0, mdi=30.0, rsi=45.0):
+           swHi=(3658.0,), swLo=(3642.0,), adx=28.0, pdi=20.0, mdi=30.0, rsi=45.0,
+           atr=2.0):
     # 30 bars, MQL series order (index 0 = forming). Filler bars are calm.
     r = []
     r.append(r0 if r0 else bar(3654, 3654.5, 3653.5, 3654))
@@ -285,14 +313,14 @@ def mk_eye(r1=None, r0=None, closes=None, vdir=-1, jitter=0, volavg=1000.0,
                 r.append(bar(c - 0.5, c + 0.5, c - 1.0, c))
                 continue
         r.append(bar(3654, 3655.6, 3652.4, 3654))
-    return {"r": r, "n": len(r), "atr": [0.0, 2.0], "volAvg": volavg,
+    return {"r": r, "n": len(r), "atr": [0.0, atr], "volAvg": volavg,
             "v": {"dir": vdir, "jitter": jitter, "ready": True},
             "swHiP": list(swHi), "swLoP": list(swLo), "nHi": len(swHi),
             "nLo": len(swLo), "adx": adx, "pdi": pdi, "mdi": mdi, "rsi": rsi}
 
 
 SYM = {"tSize": 0.01, "tVal": 1.0, "vMin": 0.01, "vMax": 100.0, "vStep": 0.01,
-       "equity": 10000.0, "psec": 300}
+       "equity": 10000.0, "psec": 300, "spreadPts": 0, "point": 0.01}
 HUNT_SELL_ENG = {"fireNow": True, "fireTrig": "bearish engulfing",
                  "fireBull": False, "fireLvl": 3655.5, "fireT": 1000}
 HUNT_BULL_ENG = {"fireNow": True, "fireTrig": "bullish engulfing",
@@ -395,12 +423,18 @@ ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S7 declared with 3 votes", (ok, dec["f"].votes, dec["f"].grade), (True, 3, "B"))
 check("S7 voteTxt adx-", dec["f"].voteTxt, "vol PASS adx FAIL er PASS ema PASS rsi FAIL")
 
-print("=== S8: grade C at 2 votes ===")
+print("=== S8: the jury floor (exam amendment) ===")
 dec = new_dec()
 eye = mk_eye(closes=CLOSES_CHOP, adx=20.0)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 # vol+ (1500>=1200), adx 20<25 -, er 0.043 -, ema+ (vdir=-1), rsi 45 - -> 2 votes
-check("S8 grade C", (ok, dec["f"].grade, dec["f"].votes), (True, "C", 2))
+check("S8 jury floor refuses 2 votes on M5", (ok, dec["f"].lastEvent),
+      (False, "refused: jury floor - this timeframe needs 3 votes (2/5)"))
+check("S8 refused attempt keeps its true count and grade", (dec["f"].votes, dec["f"].grade), (2, "C"))
+dec = new_dec(); dec["tf"] = "M30"
+ok = try_declare(mk_eye(closes=CLOSES_CHOP, adx=20.0), HUNT_SELL_ENG, dec, SYM)
+check("S8b M30 keeps the 2-vote door (its slow juries earned it)",
+      (ok, dec["f"].grade, dec["f"].votes), (True, "C", 2))
 
 print("=== S9: the min-lot-forced path (exotic vMin/vStep) ===")
 dec = new_dec()
@@ -747,6 +781,28 @@ fb.pos[888] = {"magic": h["magic"] + 7, "dirn": 1, "lots": 0.2, "sl": 3648.6,
 hands_update(h, {"f": F()}, fb)
 check("S40b other magic untouched", (len(fb.pos), h["ev"]), (1, ""))
 
+print("=== S41-S43: the exam gates (v5.08) ===")
+# S41: the churn cooldown
+dec = new_dec(); dec["lastRetireBar"] = 996   # 4 bars before the fire (fireT=1000)
+ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
+check("S41 re-entry cooldown refuses (4b < 5b)", (ok, dec["f"].lastEvent),
+      (False, "refused: re-entry cooldown (4b since retirement, needs 5)"))
+dec = new_dec(); dec["lastRetireBar"] = 995
+ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
+check("S41b five bars of space reopen the door", ok, True)
+# S42: the breath gate
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND, atr=3.0), HUNT_SELL_ENG, dec, SYM)
+check("S42 breath gate (4.9 risk / 3.0 atr = 1.6 bars < 2)", (ok, dec["f"].lastEvent),
+      (False, "refused: no breath - the story line is only 1.6 bars away (needs 2)"))
+# S43: the cover gate (spread injected - the MQL reads the live broker spread)
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec,
+                 dict(SYM, spreadPts=3000))
+# spread 30.00 in price -> cost 30/0.01*1*0.21 = 630.00; tp$ 252.00 < 3x630
+check("S43 cover gate (target < 3x round-trip cost)", (ok, dec["f"].lastEvent),
+      (False, "refused: target does not cover costs (252.00 < 3x spread 630.00)"))
+
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00
 check("S11a inside -> t - now", clock_seconds_left([tt1] * 7, 0, 36000, False), 25200)
@@ -804,10 +860,11 @@ check("S17 TP touch (forming-bar fact)", run_live(eye, f, dec, 4), "TP")
 check("S17 lastEvent", f.lastEvent, "TP REACHED +$100.80 in 4 bars (forecast ~10)")
 
 dec = new_dec(); f = alt_forecast(True)
-eye = mk_eye(r1=bar(3657.0, 3657.6, 3656.5, 3657.5),
-             r0=bar(3657.4, 3657.9, 3656.8, 3657.5), swHi=(3657.0,))
-check("S18 reactive structure exit", run_live(eye, f, dec, 6), "EXITED")
-check("S18 lastEvent", f.lastEvent, "EXITED structure at 3657.50 (+0.87R)")
+eye = mk_eye(r1=bar(3656.8, 3657.6, 3656.5, 3657.1),
+             r0=bar(3656.9, 3657.5, 3656.6, 3657.0), swHi=(3657.0,))
+check("S18 the micro-swing gallows is gone (old code died exactly here)",
+      run_live(eye, f, dec, 6), "RUNNING")
+check("S18 honest running state (SR sign law)", f.lastEvent, "running 6/10b +0.82R")
 
 dec = new_dec(); f = alt_forecast(True)
 # chandelier: the 12 bars BEFORE the judging close (r[2..13]) peak at

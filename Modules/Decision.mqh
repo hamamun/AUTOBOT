@@ -39,6 +39,10 @@
 #define DC_RISK     1.0     // risk % of equity per forecast
 #define DC_MINROOM  1.0     // room-to-first-structure >= 1R, else refuse
 #define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
+#define DC_BREATH   2.0     // the story line must stand >= 2 measured bars away (exam: the 0-bar deaths)
+#define DC_COVER    3.0     // the target must be >= 3x the round-trip spread cost (exam: must cover)
+#define DC_COOL     5       // bars of re-entry cooldown after a retirement (exam: the churn)
+#define DC_FASTVOTES 3      // jury floor on M5/M15 (exam: every fast-TF C 2/5 died prematurely)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
 #define DC_ER_W     12      // Kaufman efficiency ratio window
@@ -72,13 +76,15 @@ public:
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
+   bool     wasLive;         // the retirement watch (feeds the cooldown)
+   datetime lastRetireBar;   // when this TF last retired a forecast
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       ZeroF();
-      lastFireUsed = 0;
+      lastFireUsed = 0; wasLive = false; lastRetireBar = 0;
       hADX = iADX(_Symbol, tf, 14);
       hRSI = iRSI(_Symbol, tf, 14, PRICE_CLOSE);
      }
@@ -141,11 +147,30 @@ public:
 
       ReadInstruments(eye);
 
+      //--- the retirement watch (exam amendment: the churn cooldown)
+      if(wasLive && !f.live) lastRetireBar = eye.r[1].time;
+      wasLive = f.live;
+
       //--- declaration: a fire on the last closed bar, not yet consumed
       datetime fireBar = eye.r[1].time;
       if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
         {
          lastFireUsed = fireBar;
+         //--- THE CHURN LAW: a TF that just retired needs space before
+         //    re-entering the same noise (the journal: 4 spread-payments
+         //    in 35 minutes from instant re-declarations)
+         if(lastRetireBar > 0 && fireBar > lastRetireBar)
+           {
+            int sinceBars = (int)((fireBar - lastRetireBar) / PeriodSeconds(tf));
+            if(sinceBars < DC_COOL)
+              {
+               f.lastEvent = "refused: re-entry cooldown (" + IntegerToString(sinceBars) +
+                             "b since retirement, needs " + IntegerToString(DC_COOL) + ")";
+               Journal_Log("REFUSED", tfName + ": " + f.lastEvent,
+                           "the churn law - no re-entry in the same noise");
+               return;
+              }
+           }
          if(TryDeclare(eye, hunt))
             Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
                         f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
@@ -186,6 +211,16 @@ public:
       if(votes < 2)
         {
          f.lastEvent = "refused: instruments against (" + IntegerToString(votes) + "/5)";
+         return(false);
+        }
+      //--- THE JURY FLOOR (exam amendment): fast TFs need real conviction -
+      //    every minimum-jury C 2/5 on M5/M15 in the journal died at birth;
+      //    M30's slower juries earned the 2-vote door (its trades float +)
+      if(tf != PERIOD_M30 && votes < DC_FASTVOTES)
+        {
+         f.lastEvent = "refused: jury floor - this timeframe needs " +
+                       IntegerToString(DC_FASTVOTES) + " votes (" +
+                       IntegerToString(votes) + "/5)";
          return(false);
         }
 
@@ -249,6 +284,19 @@ public:
                        DoubleToString(MathAbs(entry-tp)/risk, 1) + "R < 1R)";
          return(false);
         }
+      //--- THE BREATH GATE (exam amendment, the user's finding): the story
+      //    line must stand at least DC_BREATH measured bars away - an exit
+      //    line inside the noise band is how the 0-bar deaths were born.
+      //    (The strict half-of-duration form was tested and REJECTED: it
+      //    would have refused the journal's only A 4/5 forecast.)
+      double minLife = risk/atr;
+      if(minLife < DC_BREATH)
+        {
+         f.lastEvent = "refused: no breath - the story line is only " +
+                       DoubleToString(minLife, 1) + " bars away (needs " +
+                       DoubleToString(DC_BREATH, 0) + ")";
+         return(false);
+        }
       //--- LOT: fixed-fractional + MIN-LOT GATE (the BTC lesson)
       double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
       double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
@@ -281,6 +329,18 @@ public:
       if(lots > vMax) lots = vMax;
       double oneRm = lossPerLot * lots;
       double tpM = (tp > 0 ? MathAbs(tp - entry)/tSize*tVal*lots : 0);
+      //--- THE COVER GATE (exam amendment, the user's law): "should not
+      //    place such trading which does not cover" - the target must pay
+      //    for the round trip (spread is a cost the forecast declares)
+      double spreadPx = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD)*_Point;
+      double costMoney = (tSize > 0 ? spreadPx/tSize*tVal*lots : 0);
+      if(tpM > 0 && tpM < DC_COVER*costMoney)
+        {
+         f.lastEvent = "refused: target does not cover costs (" +
+                       DoubleToString(tpM, 2) + " < " + DoubleToString(DC_COVER, 0) +
+                       "x spread " + DoubleToString(costMoney, 2) + ")";
+         return(false);
+        }
 
       //--- DURATION: the horizon arithmetic (pace measured, buffer doubled)
       int dur = 2*(int)MathCeil(MathAbs(tp-entry)/atr);   // reach = exactly 2x5; structure = measured
@@ -304,6 +364,13 @@ public:
       f.lastEvent = "declared " + f.grade + " " + IntegerToString(f.votes) + "/5 - " +
                     (riskBy ? "BYPASSED " + DoubleToString(byPct, 1) + "% eq" : f.gateTxt);
       return(true);
+     }
+
+   string SR(double v)   // the honest R sign: "+0.87R", "-0.50R", "0.00R" - never "+-0.00R"
+     {
+      if(v > 0.005)  return("+" + DoubleToString(v, 2));
+      if(v < -0.005) return(DoubleToString(v, 2));
+      return("0.00");
      }
 
    //----------------------------------------------------------------
@@ -336,16 +403,17 @@ public:
          return;
         }
 
-      //--- reactive exits: structure line OR chandelier, whichever first
+      //--- the reactive exit: the chandelier trail only (exam amendment:
+      //    the freshest micro-swing was INSIDE the noise band on fast TFs
+      //    - it killed pullback entries at their birthplace and the four
+      //    losses were pure spread). The structure door is DEATH above -
+      //    the buffered story falsifier the contract was born with.
       double ch = Chandelier(eye, f.dirn);
-      bool chOut  = (f.dirn < 0 ? c1 > ch : c1 < ch);
-      bool stOut  = (f.dirn < 0 ? (eye.nHi >= 1 && c1 > eye.swHiP[0])
-                                : (eye.nLo >= 1 && c1 < eye.swLoP[0]));
-      if(chOut || stOut)
+      bool chOut = (f.dirn < 0 ? c1 > ch : c1 < ch);
+      if(chOut)
         {
-         Terminate("EXITED " + (chOut ? "chandelier" : "structure") +
-                   " at " + DoubleToString(c1, _Digits) +
-                   " (" + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R)");
+         Terminate("EXITED chandelier at " + DoubleToString(c1, _Digits) +
+                   " (" + SR(curR) + "R)");
          return;
         }
 
@@ -366,7 +434,7 @@ public:
 
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
-                    "b " + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R";
+                    "b " + SR(curR) + "R";
      }
 
    void Terminate(string ev)

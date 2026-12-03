@@ -229,6 +229,47 @@ FAKE BROKER (open/no-duplicate, ALT pending->fill->adopt, retire->close,
 TP-sync follows + silence when equal, no forecast->no order, netting refuse,
 hands off, broker TP close read from history honestly, 5-attempt surrender);
 caught during build: a double-else in OnInit (my own edit - caught by the - DEEP RECHECK (user demanded an error hunt before F7) found 4 REAL bugs in Hands.mqh, all fixed: (1) Update called OnRetire() never defined in the MQL class (only the sim port had it) - a guaranteed undeclared-identifier halt, caught by the line-by-line read; (2) CTrade::BuyLimit/SellLimit 6th parameter is ENUM_ORDER_TYPE_TIME, not the comment string - now ORDER_TIME_GTC, 0, cmt; (3) a broker SL/TP close on the same beat as forecast retirement left lastEvent stale with history unread - fixed by THE RETIREMENT SWEEP: with no live forecast ALL same-magic positions/pendings are swept (S40 untracked orphans die, S40b other magics untouched) and a broker-beat-us close is caught by the found-flag and reported from deal history (S39 "CLOSED SL -0.50 (real)"); (4) volume float fuzz normalized (no broker 10014); CloseFor/CancelPending/OnRetire removed - ONE retirement path; unused justRetired removed (0-warnings standard); sim mirrored: 115/115
+
+### 5.8 THE EXAM AMENDMENTS (v5.08 - from the user's journal analysis, approved "apply the fixes very carefully")
+
+The journal autopsy (252 rows, 13 forecasts, 10 trades, 4 closes net -$1.12)
+found: all 8-9 premature deaths were 0-1 bar lives vs advised 4-22 bars; the
+exit line (freshest micro-swing) sat INSIDE the spread/noise band on fast
+TFs (pullback entries are born at a swing); churn re-declarations paid the
+spread 4x in 35 minutes; 9 of 13 forecasts were minimum-jury C 2/5; the
+only A 4/5 vanished silently at an input change; M30 (control) had ZERO
+premature deaths and its trades float positive - per-TF proof the weakness
+is TF-scale, not the calculation core.
+
+LAWS ENACTED:
+1. JURY FLOOR: M5/M15 declarations need >= 3 votes (DC_FASTVOTES); M30
+   keeps the 2-vote door (evidence-based). Grade still stores at vote time
+   (refused attempts keep their true count+grade, v5.01 law).
+2. BREATH GATE: risk/ATR >= 2 measured bars (DC_BREATH) - an exit line
+   inside the noise band cannot be born. NOTE: the advertised strict
+   half-of-duration consistency form was TESTED AND REJECTED (it would
+   have refused the journal's only A 4/5); the breath form kills the
+   0-bar class and keeps every surviving specimen.
+3. COVER GATE: tpMoney >= 3x round-trip spread cost (DC_COVER, the
+   user's "must cover" as law; spread read live broker-side).
+4. CHURN LAW: DC_COOL 5 bars re-entry cooldown after any retirement on
+   the same TF (wasLive/lastRetireBar watch in Update).
+5. STORY-ANCHORED EXITS: the freshest-micro-swing reactive exit is
+   REMOVED - the structure door is DEATH (the buffered story falsifier,
+   checked first as always), the trail is the chandelier alone. The
+   0-bar gallows cannot exist; min-life is now real.
+6. EXAM INTEGRITY: clean starts journal what they dismissed (SYSTEM rows:
+   live forecasts + open hands tickets) - no more silent vanishing.
+7. THE HONEST R SIGN: SR() helper - "+0.87R"/"-0.50R"/"0.00R"; the
+   journal's "+-0.00R" (negative-zero from exit-at-exact-entry) is dead.
+
+SIM: 121/121 - S8/S8b jury floor (M5 refuse, M30 door), S18 rewritten as
+the proof the micro-swing gallows is gone (RUNNING where the old code
+died), S41/S41b cooldown, S42 breath (hand-calc corrected: the SL buffer
+scales with ATR - risk 4.9 not 4.6), S43 cover (spread injected; MQL
+reads the live broker spread). Sweep + scope audit clean; v5.08 both
+sites. NATURE: a stricter decision law - fewer, longer-lived forecasts;
+no new inputs; panel layouts unchanged.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 
