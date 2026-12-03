@@ -270,6 +270,46 @@ scales with ATR - risk 4.9 not 4.6), S43 cover (spread injected; MQL
 reads the live broker spread). Sweep + scope audit clean; v5.08 both
 sites. NATURE: a stricter decision law - fewer, longer-lived forecasts;
 no new inputs; panel layouts unchanged.
+
+### 5.9 THE CORRECTION (v5.09 - the user rejected two v5.08 patches; his screenshot broke the case open)
+
+THE USER'S REJECTION WAS CORRECT: (1) his LIVE trade - an ALT sell C 2/5,
+now +$18.17 - is a counter-example the jury floor would have refused; (2)
+the floor's evidence was CONTAMINATED: the premature deaths it was built on
+were caused by the exit-geometry flaw, not by weak juries. CLEARED: the
+jury floor (DC_FASTVOTES) and the churn cooldown (DC_COOL) - members,
+gates, constants, all gone; C 2/5 declarations and instant re-entry are
+legal again. KEPT (evidence independent of the contamination): the
+story-anchored exit, the breath gate, the cover gate, SR, the dismissal
+journaling.
+
+AND THE SCREENSHOT EXPOSED THE ROOT BUG (found by the user, not by the 121
+sim checks): the panel said -1.21R while the terminal said +$18.17 on the
+SAME trade - curR = (entry - c1)*dirn/riskDist had the OPERANDS INVERTED
+SINCE v5.00; every displayed R number (running/EXITED) was sign-flipped;
+the PRICE doors (SL/TP/DEAD/chandelier) were never affected. The sim had
+MIRRORED the bug (121 passing checks could not see it; four old sim
+expectations ENCODED the inversion as correct and now flip to honest
+minus). Fixed: curR = (c1 - entry)*dirn/riskDist. NEW LAW: the sim must
+cross-check signs against an INDEPENDENT profit model (S44: the user's
+exact screenshot numbers - a winning sell now reads +1.53R).
+
+THE COUPLING DOOR (second journal hole, 12:18-12:20): the broker fired a
+forecast's SL but the forecast lived 2 more minutes and the hands tried to
+re-open (order 10016). LAW: the position's death retires its live forecast
+immediately - CDecision::ForceRetire(ev), called by Hands::OnPositionGone(dec)
+after reading the deal history; no window, no re-open on the same story
+(S45).
+
+DURATION ADVISE (the user asked: should the clock close trades?): NO -
+the 5.4 no-time-prophecy law stands. The 12/10b trade was +$18: a clock
+close would have exited a winning story at an arbitrary moment. The
+duration is a pace MODEL graded by the exam (overshoot = data), the only
+clock death remains the ALT pending expiry (nothing risked).
+
+SIM 123/123 (S8 reverted to declaration - the floor is gone; S41 re-entry
+free; S12/S18/S19/S20 sign-flips - the old expectations encoded the bug;
+S44 the screenshot proof; S45 the door). Sweeps + scope clean. v5.09.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 

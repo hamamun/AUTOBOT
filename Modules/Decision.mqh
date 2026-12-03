@@ -41,8 +41,6 @@
 #define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
 #define DC_BREATH   2.0     // the story line must stand >= 2 measured bars away (exam: the 0-bar deaths)
 #define DC_COVER    3.0     // the target must be >= 3x the round-trip spread cost (exam: must cover)
-#define DC_COOL     5       // bars of re-entry cooldown after a retirement (exam: the churn)
-#define DC_FASTVOTES 3      // jury floor on M5/M15 (exam: every fast-TF C 2/5 died prematurely)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
 #define DC_ER_W     12      // Kaufman efficiency ratio window
@@ -76,15 +74,13 @@ public:
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
-   bool     wasLive;         // the retirement watch (feeds the cooldown)
-   datetime lastRetireBar;   // when this TF last retired a forecast
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       ZeroF();
-      lastFireUsed = 0; wasLive = false; lastRetireBar = 0;
+      lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
       hRSI = iRSI(_Symbol, tf, 14, PRICE_CLOSE);
      }
@@ -146,31 +142,11 @@ public:
       if(clk == CS_CLOSED) return;
 
       ReadInstruments(eye);
-
-      //--- the retirement watch (exam amendment: the churn cooldown)
-      if(wasLive && !f.live) lastRetireBar = eye.r[1].time;
-      wasLive = f.live;
-
       //--- declaration: a fire on the last closed bar, not yet consumed
       datetime fireBar = eye.r[1].time;
       if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
         {
          lastFireUsed = fireBar;
-         //--- THE CHURN LAW: a TF that just retired needs space before
-         //    re-entering the same noise (the journal: 4 spread-payments
-         //    in 35 minutes from instant re-declarations)
-         if(lastRetireBar > 0 && fireBar > lastRetireBar)
-           {
-            int sinceBars = (int)((fireBar - lastRetireBar) / PeriodSeconds(tf));
-            if(sinceBars < DC_COOL)
-              {
-               f.lastEvent = "refused: re-entry cooldown (" + IntegerToString(sinceBars) +
-                             "b since retirement, needs " + IntegerToString(DC_COOL) + ")";
-               Journal_Log("REFUSED", tfName + ": " + f.lastEvent,
-                           "the churn law - no re-entry in the same noise");
-               return;
-              }
-           }
          if(TryDeclare(eye, hunt))
             Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
                         f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
@@ -211,16 +187,6 @@ public:
       if(votes < 2)
         {
          f.lastEvent = "refused: instruments against (" + IntegerToString(votes) + "/5)";
-         return(false);
-        }
-      //--- THE JURY FLOOR (exam amendment): fast TFs need real conviction -
-      //    every minimum-jury C 2/5 on M5/M15 in the journal died at birth;
-      //    M30's slower juries earned the 2-vote door (its trades float +)
-      if(tf != PERIOD_M30 && votes < DC_FASTVOTES)
-        {
-         f.lastEvent = "refused: jury floor - this timeframe needs " +
-                       IntegerToString(DC_FASTVOTES) + " votes (" +
-                       IntegerToString(votes) + "/5)";
          return(false);
         }
 
@@ -383,7 +349,10 @@ public:
       double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       int age = iBarShift(_Symbol, tf, f.born);
       double c1 = eye.r[1].close;
-      double curR = (f.riskDist > 0 ? (f.entry - c1)*f.dirn/f.riskDist : 0);
+      // THE HONEST R (the user's screenshot: panel -1.21R vs terminal +$18.17
+      // on the same trade - the operands were inverted since v5.00; the
+      // PRICE doors were never affected, only every displayed R number)
+      double curR = (f.riskDist > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
@@ -435,6 +404,15 @@ public:
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
                     "b " + SR(curR) + "R";
+     }
+
+   // THE COUPLING DOOR (v5.09): when the broker fires the SL/TP of a live
+   // forecast's own trade, the forecast retires through that same door -
+   // no window in which a fresh fire could double the trade (the journal's
+   // 12:18-12:20 hole, order 10016)
+   void ForceRetire(const string ev)
+     {
+      if(f.live) Terminate(ev);
      }
 
    void Terminate(string ev)

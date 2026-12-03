@@ -158,7 +158,7 @@ public:
 
          //--- did the position vanish broker-side (TP/SL/manual)?
          if(ticket > 0 && !PositionSelectByTicket(ticket))
-            OnPositionGone();
+            OnPositionGone(dec);
         }
 
       Compose();
@@ -306,7 +306,7 @@ public:
    // GONE - the broker closed it (TP/SL) or the user did: read the
    // history and tell the truth about which door and how much
    //----------------------------------------------------------------
-   void OnPositionGone()
+   void OnPositionGone(CDecision &dec)
      {
       long pid = posId;
       ticket = 0; posId = 0;
@@ -329,6 +329,9 @@ public:
                      DoubleToString(profit, 2) + " (real)",
                      "the broker executed - the exam compares with the forecast");
         }
+      // THE COUPLING DOOR: the position's death retires its live forecast
+      // immediately - no window, no re-open on the same story
+      dec.ForceRetire("STOPPED by the broker (" + rTxt + " fired) - the story follows its trade");
      }
 
    //----------------------------------------------------------------
