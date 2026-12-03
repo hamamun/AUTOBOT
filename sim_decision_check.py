@@ -419,7 +419,7 @@ ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
 check("S7 declared with 3 votes", (ok, dec["f"].votes, dec["f"].grade), (True, 3, "B"))
 check("S7 voteTxt adx-", dec["f"].voteTxt, "vol PASS adx FAIL er PASS ema PASS rsi FAIL")
 
-print("=== S8: the jury floor is GONE (v5.09 - the user's live C 2/5 winner is the proof) ===")
+print("=== S8: C 2/5 declares again (the v5.09 correction - no floor exists) ===")
 dec = new_dec()
 eye = mk_eye(closes=CLOSES_CHOP, adx=20.0)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
