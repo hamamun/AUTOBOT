@@ -51,7 +51,7 @@ class F:
 
 def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": [], "bypass": bypass, "trail": False}
+            "journal": [], "bypass": bypass, "trail": False, "lastEyeDir": 0}
 
 
 def read_instruments(eye, dec):
@@ -193,6 +193,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         dur = 3
 
     f.live = True; f.dirn = dirn      # votes + grade stored when the jury voted
+    dec["lastEyeDir"] = eye["v"]["dir"]   # the WITHDRAWN door watches flips from here
     f.trigged = (f.branch == "BASE")
     f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
     f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM
@@ -233,6 +234,15 @@ def run_live(eye, f, dec, age):
     if f.tp > 0 and ((f.dirn < 0 and eye["r"][0]["low"] <= f.tp) or (f.dirn > 0 and eye["r"][0]["high"] >= f.tp)):
         term(f, dec, "TP REACHED +$%.2f in %d bars (forecast ~%d)" % (f.tpMoney, age, f.durBars))
         return "TP"
+
+    # THE WITHDRAWN DOOR (v5.11): a NEW flip to opposing withdraws the story
+    cur_eye = eye["v"]["dir"]
+    if cur_eye != dec["lastEyeDir"]:
+        if cur_eye != 0 and cur_eye != f.dirn:
+            term(f, dec, "WITHDRAWN: the eye turned %s vs %s" % (
+                "UP" if cur_eye > 0 else "DOWN", "buy" if f.dirn > 0 else "sell"))
+            return "WITHDRAWN"
+        dec["lastEyeDir"] = cur_eye
 
     ext = eye["r"][2]["low"] if f.dirn > 0 else eye["r"][2]["high"]
     i = 3
@@ -610,9 +620,12 @@ def on_position_gone(h, dec, fb):
     h["ev"] = "trade: CLOSED %s %+.2f (real)" % (reason, profit)
     h["journal"].append(("TRADE", "M5 closed %s" % reason))
     # THE COUPLING DOOR: the position's death retires its live forecast
+    why = ("STOPPED by the user (manual close) - the story follows its trade"
+           if reason == "manual (user)" else
+           "STOPPED by the broker (%s fired) - the story follows its trade" % reason)
     if dec["f"].live:
         dec["f"].live = False
-        dec["f"].lastEvent = "STOPPED by the broker (%s fired) - the story follows its trade" % reason
+        dec["f"].lastEvent = why
 
 def hands_sweep(h, dec, fb):
     # THE RETIREMENT SWEEP (mirrors Hands.mqh): no live forecast -> NO
@@ -671,6 +684,10 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
         if h["pend"] > 0 and h["pend"] not in fb.ords:
             h["pend"] = 0
             adopt(h, dec, fb, "pending filled")
+            if h["ticket"] == 0 and dec["f"].live:
+                # deleted, not filled: the forecast follows its order out
+                dec["f"].live = False
+                dec["f"].lastEvent = "the pending was removed (user or broker) - the story follows its order"
         if f.live:
             if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
             elif h["ticket"] > 0: sync_stops(h, dec, fb)
@@ -879,6 +896,53 @@ run_live(eye, f3, dec, 2)                           # the forecast walks to 3669
 hands_update(h, dec, fb, bar=2)                     # the wire pushes the broker
 check("S47b the broker SL followed the forecast", round(fb.pos[h["ticket"]]["sl"], 2), 3669.0)
 check("S47c the wire reported it", "stops synced" in h["ev"], True)
+
+print("=== S48-S50: the v5.11 doors (the user's two live findings) ===")
+# S48: the WITHDRAWN door - the user's 08:20 picture scenario
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, vdir=1, swHi=(3700.0,))
+ok = try_declare(eye, HUNT_BULL_ENG, dec, SYM)
+f = dec["f"]
+check("S48 setup: BASE buy declared with the eye UP", (ok, f.dirn, dec["lastEyeDir"]), (True, 1, 1))
+eye2 = mk_eye(r1=bar(3653.5, 3654.5, 3653.0, 3654.0),
+              r0=bar(3653.4, 3654.4, 3652.9, 3653.9), vdir=-1, swHi=(3700.0,))
+check("S48 the eye flips DOWN -> WITHDRAWN", run_live(eye2, f, dec, 3), "WITHDRAWN")
+check("S48 the message names both sides", f.lastEvent,
+      "WITHDRAWN: the eye turned DOWN vs buy")
+check("S48 the forecast is gone (the hands will sweep)", f.live, False)
+# S48b: the fade nuance - born against the eye is not a death
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, vdir=1, rsi=68.0)
+ok = try_declare(eye, HUNT_SELL_HAM, dec, SYM)
+check("S48b setup: fade sell born AGAINST the eye", (ok, dec["f"].branch, dec["lastEyeDir"]),
+      (True, "ALT", 1))
+eyeA = mk_eye(r1=bar(3651.0, 3652.0, 3651.0, 3651.5),
+              r0=bar(3650.9, 3651.9, 3651.0, 3651.4), vdir=1)
+check("S48b born-opposing is not a death (the fade lives)", run_live(eyeA, dec["f"], dec, 1), "RUNNING")
+eyeB = mk_eye(r1=bar(3651.0, 3652.0, 3651.0, 3651.5),
+              r0=bar(3650.9, 3651.9, 3651.0, 3651.4), vdir=-1)
+check("S48b the flip to agreement is welcome news", run_live(eyeB, dec["f"], dec, 2), "RUNNING")
+# S49: the manual close, named honestly (the user's exact finding)
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+hands_update(h, dec, fb, bar=1)
+pid = h["ticket"]
+p = fb.pos.pop(pid); fb.hist.append({"pos": pid, "profit": 0.31, "reason": "manual (user)"})
+hands_update(h, dec, fb, bar=2)
+check("S49 the manual close is named honestly", h["ev"], "trade: CLOSED manual (user) +0.31 (real)")
+check("S49 the forecast follows the user's hand", (dec["f"].live, dec["f"].lastEvent),
+      (False, "STOPPED by the user (manual close) - the story follows its trade"))
+# S50: the deleted pending retires its forecast (the symmetry law)
+fb = FakeBroker(); h = new_hands(); dec = alt_forecast2()
+hands_update(h, dec, fb, bar=1)
+check("S50 setup: pending placed", h["pend"] != 0, True)
+fb.ords.pop(h["pend"])                       # the user deletes the pending
+hands_update(h, dec, fb, bar=2)
+check("S50 deleted pending -> forecast retired, nothing re-placed",
+      (h["pend"], h["ticket"], len(fb.ords), len(fb.pos), dec["f"].live), (0, 0, 0, 0, False))
+check("S50 the door message", dec["f"].lastEvent,
+      "the pending was removed (user or broker) - the story follows its order")
+hands_update(h, dec, fb, bar=3)
+check("S50b the re-place asymmetry is dead", (len(fb.ords), len(fb.pos)), (0, 0))
 
 print("=== S11: Clock_SecondsLeft port (timetable math) ===")
 tt1 = {"from": [28800], "to": [61200]}          # 08:00-17:00

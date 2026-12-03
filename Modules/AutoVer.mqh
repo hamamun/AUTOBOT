@@ -6,5 +6,5 @@
 //+------------------------------------------------------------------+
 #ifndef AUTOVER_MQH
 #define AUTOVER_MQH
-#define AB_VER  "5.10"
+#define AB_VER  "5.11"
 #endif

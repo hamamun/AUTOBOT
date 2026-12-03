@@ -338,6 +338,45 @@ SIM 132/132 - S46a-d hand-computed walk (3692.9 -> 3673.0 -> 3669.0 ->
 3663.0, then a worse trail IGNORED), S46e trail-OFF byte-identical,
 S47 the full chain (forecast walks -> the wire pushes the broker SL ->
 "stops synced" journaled). Sweeps + scope clean; v5.10 both sites.
+
+### 5.11 THE THREE DOORS (v5.11 - the user's two live findings, all three approved)
+
+FINDING 1 (the user's chart, v5.07): manual close -> the forecast STAYED
+live (21/10b, same entry/SL/TP) and the hands RE-OPENED instantly on the
+same story. Root cause: the chart ran v5.07; the v5.09 coupling door
+(already on the branch) is the cure. FINDING 2 (the same picture): the
+eye flipped against the sell just after 08:20 but the forecast lived -
+amendment 5's "revised while conditions change" was never implemented.
+
+LAWS ENACTED (all three user-approved):
+1. THE WITHDRAWN DOOR: when the same-TF eye FLIPS against a live forecast
+   DURING its life (a NEW flip - lastEyeDir member, set at declaration,
+   compared every closed bar), the forecast retires: "WITHDRAWN: the eye
+   turned DOWN vs buy" and the hands close the trade (coupling law). A
+   fade born against the eye is NOT murdered by birth opposition; a flip
+   to agreement is welcome news. Neutral (0) never fires. Placement: after
+   the touch doors (real money events keep their truthful names), before
+   the chandelier.
+2. THE HONEST MANUAL WORDING: DEAL_REASON_CLIENT -> "manual (user)" in
+   both history readers; the door says "STOPPED by the user (manual
+   close) - the story follows its trade" instead of blaming the broker.
+3. THE PENDING-DELETE SYMMETRY: a deleted pending (user/broker) no longer
+   gets re-placed - if no position was adopted after the order vanished,
+   the forecast retires: "the pending was removed (user or broker) - the
+   story follows its order". Positions and pendings now obey ONE law:
+   the user's hand ends the story.
+
+PLUS a 4th compile-class bug caught during the pre-build anchor check:
+the v5.09 coupling door read rTxt AFTER its declaring block closed
+(MQL block scoping = guaranteed 'undeclared identifier' F7 error, never
+seen by the user's v5.07 chart). profit/rTxt now declared before the
+history block. Standing rule strengthened: signature/scope changes audit
+EVERY reference, not just call sites.
+
+SIM 145/145 - S48 the picture scenario (eye flips -> WITHDRAWN, message
+names both sides), S48b the fade nuance (born-opposing lives; flip to
+agreement welcomes), S49 the honest manual close, S50/S50b the deleted
+pending retires with no re-place. Sweeps + scope clean; v5.11 both sites.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 

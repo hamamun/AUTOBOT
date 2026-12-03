@@ -74,6 +74,7 @@ public:
    int      hADX, hRSI;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
+   int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
@@ -81,6 +82,7 @@ public:
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, bool a_trail)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
+      lastEyeDir = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -316,6 +318,7 @@ public:
 
       //--- declare (votes + grade were stored when the jury voted)
       f.live = true; f.dirn = dirn;
+      lastEyeDir = eye.v.dir;               // the WITHDRAWN door watches flips from here
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
@@ -372,6 +375,23 @@ public:
                    " in " + IntegerToString(age) + " bars (forecast ~" +
                    IntegerToString(f.durBars) + ")");
          return;
+        }
+
+      //--- THE WITHDRAWN DOOR (v5.11, amendment 5's promise fulfilled:
+      //    "revised while conditions change"): when the same-TF eye FLIPS
+      //    against a live forecast DURING its life, the story is withdrawn
+      //    and the trade follows (coupling law). A fade born against the
+      //    eye is NOT murdered by its birth opposition - only a NEW flip
+      //    to opposing fires; a flip to agreement is welcome news.
+      if(eye.v.dir != lastEyeDir)
+        {
+         if(eye.v.dir != 0 && eye.v.dir != f.dirn)
+           {
+            Terminate("WITHDRAWN: the eye turned " + (eye.v.dir > 0 ? "UP" : "DOWN") +
+                      " vs " + (f.dirn > 0 ? "buy" : "sell"));
+            return;
+           }
+         lastEyeDir = eye.v.dir;         // neutral/agreeing: remember, live on
         }
 
       //--- the reactive exit: the chandelier trail only (exam amendment:

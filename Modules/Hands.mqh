@@ -94,11 +94,15 @@ public:
 
       if(clk != CS_CLOSED)
         {
-         //--- a pending may have filled (order gone -> adopt the position)
+         //--- a pending may have FILLED (order gone -> adopt the position)
+         //    or been DELETED (user/broker) -> the forecast follows it out
+         //    (v5.11: the re-place asymmetry is dead - the user's law)
          if(pendTicket > 0 && !OrderSelect(pendTicket))
            {
             pendTicket = 0;
             AdoptPosition(dec, "pending filled");
+            if(ticket == 0)
+               dec.ForceRetire("the pending was removed (user or broker) - the story follows its order");
            }
 
          //--- THE COUPLING: birth opens; retirement closes (below)
@@ -310,10 +314,12 @@ public:
      {
       long pid = posId;
       ticket = 0; posId = 0;
+      double profit = 0; string rTxt = "unknown";   // BEFORE the block: used after it
+                                                    // (the v5.09 door read it out of scope
+                                                    //  - a guaranteed F7 error, caught pre-build)
       if(HistorySelectByPosition(pid))
         {
          int total = HistoryDealsTotal();
-         double profit = 0; string rTxt = "unknown";
          for(int i=0; i<total; i++)
            {
             ulong dt = HistoryDealGetTicket(i);
@@ -321,7 +327,9 @@ public:
             profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
             long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
             rTxt = (r == DEAL_REASON_TP ? "TP" :
-                    (r == DEAL_REASON_SL ? "SL" : "manual/broker"));
+                    (r == DEAL_REASON_SL ? "SL" :
+                    (r == DEAL_REASON_CLIENT ? "manual (user)" :
+                    (r == DEAL_REASON_EXPERT ? "expert" : "manual/broker"))));
            }
          lastEvent = "trade: CLOSED " + rTxt + " " + (profit >= 0 ? "+" : "") +
                      DoubleToString(profit, 2) + " (real)";
@@ -331,7 +339,9 @@ public:
         }
       // THE COUPLING DOOR: the position's death retires its live forecast
       // immediately - no window, no re-open on the same story
-      dec.ForceRetire("STOPPED by the broker (" + rTxt + " fired) - the story follows its trade");
+      dec.ForceRetire(rTxt == "manual (user)" ?
+                      "STOPPED by the user (manual close) - the story follows its trade" :
+                      "STOPPED by the broker (" + rTxt + " fired) - the story follows its trade");
      }
 
    //----------------------------------------------------------------
@@ -349,7 +359,8 @@ public:
             long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
             rTxt = (r == DEAL_REASON_TP ? "TP" :
                     (r == DEAL_REASON_SL ? "SL" :
-                    (r == DEAL_REASON_EXPERT ? "hands" : "manual/broker")));
+                    (r == DEAL_REASON_EXPERT ? "hands" :
+                    (r == DEAL_REASON_CLIENT ? "manual (user)" : "manual/broker"))));
            }
         }
       Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
