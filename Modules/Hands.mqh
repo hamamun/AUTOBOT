@@ -151,7 +151,7 @@ public:
                   lastEvent = "trade: cancel FAILED " + IntegerToString((int)trade.ResultRetcode()) +
                               " (" + trade.ResultRetcodeDescription() + ")";
               }
-            if(ticket > 0 && !found)     OnPositionGone();   // the broker beat us to it
+            if(ticket > 0 && !found)     OnPositionGone(dec);   // the broker beat us to it
             if(pendTicket > 0 && !foundP) pendTicket = 0;    // vanished: filled->adopt above, or gone
             ticket = 0; posId = 0; pendTicket = 0;
            }
