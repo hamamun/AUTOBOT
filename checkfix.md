@@ -69,6 +69,76 @@ own n on every declared zone.
 
 ---
 
+## FIX-2 (user-designed, all pins confirmed): THE SWAP DOOR - a real reversal retires the old story and opens the fresh one
+
+**The user's law, his example (buy forecast ~10b):**
+- bar 2 close: opposite reversal appears, even with every watchman door
+  passed -> NOTHING. The buy continues (protection).
+- bar 3 close: a REAL reversal - all watchman doors passed AND the fresh
+  jury DECLARES the sell -> in that one bar close: (1) the buy forecast
+  is dead, (2) the running buy order is closed, (3) the fresh sell
+  forecast opens at bar 4 and autotrade follows. The cycle turns.
+- "refused" is NOT a branch: if the fresh jury refuses, that reversal
+  was not a real reversal - nothing happens, the buy keeps running
+  under its own doors. One rule, no special cases.
+
+**The confirmed pins:**
+1. ELIGIBILITY: protection during ages 1-2; first swap chance at the
+   close of bar 3 (age >= 3, the birth bar counted as bar 1 - the same
+   counter the panel shows).
+2. TIMEFRAMES: ALL THREE - M5, M15, M30, same rules (the user overrode
+   the agent's M30-exclusion advice).
+3. ZONE COOLDOWN ON SWAP: each fresh forecast carries its own zone and
+   its own n, counted the same way. The swapped-out story's zone
+   cooldown is superseded - Hunt keeps ONE cooldown slot per TF (the
+   live forecast's zone + until); a swap overwrites it. No lingering
+   "old bar" is tracked.
+4. WITHDRAWN stays separate and instant (the v5.11 eye-flip law - no
+   age guard, unchanged). The 3-bar guard belongs to THIS door only.
+5. No live forecast -> everything as usual (FIX-1 rules; nothing new).
+
+**"Real reversal" = the FULL pipeline (no new detector):** opposite
+trigger at a valid level, H4 tide respected, spread sane, not on
+cooldown (the swap's own zone check), and the fresh jury votes its
+gates and DECLARES. Everything reuses the existing watchman + jury.
+
+**The bug the check found (mandatory fix, already designed):** a
+same-bar swap makes the hands see the NEW story while holding the OLD
+ticket - Hands.mqh:108-111 would SyncStops the old position with the
+new story's SL/TP. Fix: the hands remember the forecast's birth bar
+(f.born); if it changed, the story changed -> close the tracked trade
+FIRST, then open fresh. Swap-race scenario goes into the sim.
+
+**The atomic order (protects the user's rule):** on an opposite fire
+with age >= 3: capture the old story's identity (branch/grade/entry) ->
+run TryDeclare on the fresh fire -> ONLY if it declares: journal
+"REVERSED: <old branch/grade> retires - the fresh <new> takes the
+story" and let the born-guard swap the ticket. A refused fire leaves
+the old forecast untouched (TryDeclare writes contract fields only
+after every gate passes - verified in code). The old forecast is never
+murdered by a weak counter-signal.
+
+**Code plan (on the build word):**
+- Decision.mqh Update: the swap branch before the current declaration
+  gate (opposite fire + age >= 3 -> the atomic sequence above). New
+  constant DC_MINAGE 3.
+- Hands.mqh: the born-guard (tracked f.born vs dec.f.born -> close
+  then open; also covers TIME UP / any retirement-then-declare race).
+- Hunt.mqh (with FIX-1): NoteForecast replaces the slot on swap.
+- sim_decision_check.py: mirror + scenarios - bar-2 fire impotent,
+  bar-3 swap (old retired REVERSED, new declared, journal order),
+  refused fire leaves the old alive untouched, born-guard swaps the
+  ticket without SyncStops contamination, M30 swap legal, WITHDRAWN
+  unaffected by age, cooldown slot overwritten on swap.
+- F7 = the oracle. v5.13 both sites (builds together with FIX-1).
+  PR only on the user's word.
+
+**Acceptance:** sim all-PASS -> F7 0 errors v5.13 -> user runs it ->
+the journal shows REVERSED rows only at age >= 3 with a fresh declared
+forecast, and never a refused-fire retirement.
+
+---
+
 ## Q2 (expert view, NO code - awaiting the exam data): THE REVERSAL THAT COMES LATE
 
 **The user's scenario:** the forecast is born, the market does not go as
@@ -96,14 +166,9 @@ weakest - carried here for the evidence plan.)
    per TF (Decision.mqh:151, !f.live).
 
 **The honest gap (found while checking, no code without the user):**
-a fire lives only on its own bar. If the opposite trigger fires on bar k
-while the old forecast is still alive, and the old forecast closes on
-bar k+1 (TIME UP / WITHDRAWN), the opportunity is GONE - the market must
-present a fresh trigger. Usually fine (real reversals re-present
-hammer/star/engulf for bars), but a sharp V can leave us flat for a few
-bars. Candidate law: a missed-fire window (an unconsumed fire stays
-declarable for K bars after a retirement) - touches the closed-bar
-consumption rule, needs the user's word + exam evidence before building.
+SUPERSEDED by FIX-2 - the swap door IS the fresh-entry path (the
+reversal declares directly at the swap; no missed-fire window needed).
+Kept here for the record of how the design evolved.
 
 **The unwired whisper (verified Dec 5):** the eye's health/intact/conf
 fields are read by NO door - only v.dir. The Dec 1-4 exam showed the eye
