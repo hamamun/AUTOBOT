@@ -123,7 +123,8 @@ murdered by a weak counter-signal.
   gate (opposite fire + age >= 3 -> the atomic sequence above). New
   constant DC_MINAGE 3.
 - Hands.mqh: the born-guard (tracked f.born vs dec.f.born -> close
-  then open; also covers TIME UP / any retirement-then-declare race).
+  then open; ALSO clears a tracked pendTicket - the swap must kill
+  the old pending too, see FIX-3 law 4).
 - Hunt.mqh (with FIX-1): NoteForecast replaces the slot on swap.
 - sim_decision_check.py: mirror + scenarios - bar-2 fire impotent,
   bar-3 swap (old retired REVERSED, new declared, journal order),
@@ -138,6 +139,61 @@ the journal shows REVERSED rows only at age >= 3 with a fresh declared
 forecast, and never a refused-fire retirement.
 
 ---
+
+## FIX-3 (user-ordered, four laws): THE ALT PENDING - BORN OF THE FORECAST, DIES WITH IT
+
+**Law 1 + 3 - the coupled half-life (replaces the fixed 10):** the
+pending's life belongs to the forecast's own n, NOT the constant
+DC_EXPIRY 10 (Decision.mqh:37, used only at :480 - retired by this
+fix). "passing 50% bar still remain pending then alt pending order
+will be dismissed/closed/cleared": at the close of the bar where HALF
+the plan has passed (age*2 >= n) with NO re-kiss, the pending is
+cancelled and the forecast retires: "EXPIRED half-life (m/nb
+untriggered)". n=10 -> dismiss at bar 5; n=3 -> bar 2 (2*age >= n).
+A filled pending is a position and obeys TIME UP at n as built.
+
+**Law 2 - PERFECT SYNC, the gap the check found (real bug):** the
+user's law: "forecast tp change then it will change. forecast entry
+updated or tp updated - all reflect at the pending by refreshing it."
+CODE TODAY (verified): the hands sync ONLY a filled position
+(Hands.mqh:112, SyncStops when ticket > 0); a resting pending is
+placed once (with its stops) and NEVER modified again - the trail's
+walking SL never reaches the pending until fill, and no wire exists
+for entry/TP changes. FIX: SyncPending(dec) - every closed bar with
+pendTicket > 0: if the forecast's entry/sl/tp differ from the resting
+order's, OrderModify price/SL/TP (same wire + journal wording as
+SyncStops: "stops synced (pending)"). Honest note for the build: TODAY
+no code mutates f.entry/f.tp after declaration (only f.sl walks via
+the trail) - the law makes the wire exist so ANY future update
+reflects the same bar, and the trail reaches the pending immediately.
+
+**Law 4 - reversal kills the pending too (already true, made
+explicit):** the retirement sweep deletes any pending when the
+forecast dies (Hands.mqh:145-160, proven by S32/S50). The swap's
+born-guard must clear BOTH the old ticket AND the old pendTicket
+before opening fresh - a pending waiting at the re-kiss when the
+REVERSED fire declares dies that same bar close.
+
+**BONUS FINDING (the check, must fix with this batch): the touch
+doors have NO trigged guard.** RunLive's SL/TP touch doors
+(Decision.mqh:381-390) fire for an UNTRIGGERED ALT pending: price
+reaching TP without ever re-kissing retires the paper trade as
+"TP REACHED" with NO POSITION (a phantom exam win), and a pre-re-kiss
+stop touch reads "STOPPED -1R" with no money lost. FIX: the touch
+doors require f.trigged (paper trades die honestly: DEATH close-cross,
+WITHDRAWN, the re-kiss itself, the half-life expiry - never a phantom
+money claim). No-Promise Law enforced.
+
+**sim additions:** half-life dismiss at n/2 (n=10 -> bar 5), filled
+pending still lives to TIME UP at n, SyncPending refreshes SL/TP/entry
+on the resting order (FakeBroker OrderModify), the swap deletes the
+old pending same bar, untrigged TP touch does NOT claim "TP REACHED"
+(dies honest instead), untrigged DEATH still retires.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 together. PR only on
+the user's word.
+
+---
+
 
 ## Q2 (expert view, NO code - awaiting the exam data): THE REVERSAL THAT COMES LATE
 
