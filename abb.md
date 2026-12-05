@@ -380,6 +380,69 @@ pending retires with no re-place. Sweeps + scope clean; v5.11 both sites.
 wiring audit before F7) and an S31 sell-pending geometry error in the SIM
 (level below bid would execute instantly - corrected to the true side law). |
 
+### 5.12 THE CYCLE (v5.12 - the exam's findings become the user's laws)
+
+EXAM (the user's 24h, three journals Dec 1-4, XAU/EUR/USOIL): 30 opens,
+25 closed pairs: 20 losses -125.59, 5 wins +98.71, net ~-27. THE TIMELINE
+CORRECTION (honest, from the journals): the window ran THREE binaries -
+v5.07 until Dec 3 ~17:00 (8 instant deaths: the OLD micro-swing chandelier
+killed pullback entries at birth - ALREADY CURED by v5.08's 12-bar
+redesign; the journals' 06:25 and earlier instant deaths are all its
+era), v5.10 from Dec 3 ~17:00 (the trail walked: 80 synced steps, never
+once behind - the user's design verified in the field), v5.11 from
+Dec 4 ~02:00 (the "manual (user)" wording proves it). The ONE opposing
+eye flip (M15 16:45 Dec 3) happened ~15 minutes BEFORE the v5.10 deploy -
+the WITHDRAWN door did not exist yet. VERDICT: the door was never deaf -
+it was never tested. The agent's earlier "deaf door" diagnosis is
+withdrawn; the door's first true field test ships instrumented instead.
+
+LAWS ENACTED (user-approved, his words):
+1. TIME UP - the n-bar close: "bar duration meet trade close on closing
+   of last bar ... 10/10 bar complete order closed. not go over o,p,q
+   bar." A trigged contract ends at the close of its n-th bar - the same
+   counter the panel already shows in the running x/Nb line (bar 1 = the
+   birth bar): "TIME UP n/nb - the cycle turns over". This REVERSES the
+   old no-time-prophecy law for live contracts (the ~Nb never-retire
+   rule), spoken by the same voice that set it. Placement: after the
+   touch doors and the chandelier (SL/TP/DEATH/withdrawal/exit all
+   outrank the clock); the UNTRIGGERED pending keeps its EXPIRED
+   (10 bars). Price tag (honest, from the exam week): saves ~$50-60
+   (the M15 -31 fade, the M30 the user closed by hand), costs ~$25-35
+   of dream runs - and buys the fresh cycle the user asked for.
+2. THE NEAR TP: "one tp panel show at forecast and it will be near
+   achievable. no far tp no second tp nothing required." The target
+   never rides farther than the pace line (the v5.06 reach: 5 ATR) -
+   a far structure target yields to the pace; a nearer structure keeps
+   the wheel (ties go to structure). ONE TP on the panel at forecast -
+   the line format is unchanged. Side effect (honest): a capped target
+   nearer than 1R of risk is refused by the room gate - cramped setups
+   now die at the door, not in the trade (the exam's S29 law holds).
+3. THE WITNESS: every flip of the eye while a trade is live is journaled
+   - "M5 WITNESS: eye UP vs sell (memory FLAT) - <verdict line>" - one
+   line per bar (a stuck door cannot flood the journal). The withdrawal
+   door's first field test ships measured; the next exam grades it with
+   data, not theory.
+
+HYGIENE FINDINGS DISSOLVED under inspection: the duplicate XAU journal
+files are the user's own repeated copies (progressive prefixes, one
+birth second), not a leak; the "+-0.00R" lines are v5.07-era output
+(SR() fixed that class in v5.09); the 3x EXITED re-declares are the
+v5.07 binary under the clean-start law (dismissal journaling already
+announces it). A doubled-words grep found none. Nothing to fix.
+
+SIM 158/158 - S1 re-proven under the cap (tp 3644, room 2.2R, ~10b: the
+user's cycle by arithmetic), S3/S5/S26/S42 keep their structure targets
+(nearer wins), S28 reach unchanged, S43 cover numbers updated (210.00 <
+3x630.00), S20 now TIME UP (10/10 closes; the old NO-time-prophecy check
+reversed by the same voice that set it), S44 walked to bar 9 (a running
+12/10b line can no longer exist), S51/S51b the tie-goes-to-structure
+case vs the capped case (tp 3649 both, the reach marker decides),
+S52/S52b the SL and the TP outrank the clock, S53/S53b the witness
+(names all three values + the verdict; the agreeing flip witnessed, not
+withdrawn; one line per bar - no flood). Hunt sim 17/17. v5.12 both
+sites. DC_REACH (5) now serves twice - fallback (5.4) and cap (the near
+law); no new constants.
+
 ---
 
 ## Chapter 5 - THE DECISION (scenario trees, validated plans)

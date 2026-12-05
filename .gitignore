@@ -1,0 +1,3 @@
+journals/
+*.csv
+__pycache__/
