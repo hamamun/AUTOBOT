@@ -214,13 +214,23 @@ votes, entry, sl, tp, lots, riskDist, oneRmoney, tpMoney, death, born,
 durBars, trigged, lastEyeDir, tracked ticket. Retirement deletes the
 TF's GVs. Panel banner: "(restored with order)".
 
-**Restore rules (OnInit):** GVs found live AND the order found (the
-magic-matched position/pending pool) -> restore the contract, RE-ADOPT
-the existing ticket (never re-open, never sweep it), verify SL/TP
-against the contract and sync. GVs found but NO order (advisor mode,
-given-up opens, or the honest crash gap below) -> clear, journal the
-dismissal, the orphan sweep handles anything unclaimed (today's net).
-Stale GVs (age >= n, wrong symbol/magic) -> clear, journal.
+**Restore rules (OnInit):** FIRST read the tracked ticket's history
+(GV carries it): the broker already CLOSED it while the terminal was
+off (SL/TP fired, or the user closed from elsewhere) -> the honest
+close is recorded from the deal history ("CLOSED SL/TP ... (real) -
+closed while the terminal was off") and the forecast retires through
+the normal coupling door - a true record, never a bare dismissal.
+Order still RUNNING -> adopt and let the doors decide:
+- story still valid -> resumes exactly where it was (panel "(restored
+  with order)").
+- story already expired/changed while offline (age past n -> TIME UP;
+  death line crossed -> DEAD; the eye flipped -> WITHDRAWN; the trail
+  crossed -> EXITED) -> the first closed bar retires it under the
+  NORMAL rules, the trade closes, all journaled with their true names.
+GVs found but NO order AND no closed deal in history (advisor mode,
+given-up opens) -> clear, journal the dismissal, the orphan sweep
+handles anything unclaimed (today's net). Stale GVs (age >= n, wrong
+symbol/magic) -> clear, journal.
 
 **Honest crash gap (no-promise law):** MT5 flushes GVs periodically
 and on clean close; a hard crash (power loss) can lose the last
