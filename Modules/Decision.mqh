@@ -75,6 +75,7 @@ public:
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
+   datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
@@ -83,6 +84,7 @@ public:
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
       lastEyeDir = 0;
+      lastWitBar = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -243,9 +245,17 @@ public:
          for(int i=0; i<eye.nHi; i++)
             if(eye.swHiP[i] > entry) { tp = eye.swHiP[i]; break; }
         }
-      if(tp <= 0)
+      //--- THE NEAR TP (v5.12, the user's law): "one tp panel show at
+      //    forecast and it will be near achievable. no far tp no second
+      //    tp nothing required." Structure stays boss for the DEATH line;
+      //    the TARGET never rides farther than the honest pace line (the
+      //    v5.06 reach: 5 ATR). A far structure target yields to the pace;
+      //    a nearer structure keeps the wheel. The duration follows the
+      //    target, so a near TP is the user's ~10b cycle by arithmetic.
+      double reach = entry + dirn*DC_REACH*atr;   // the measured pace: 5 bars
+      if(tp <= 0 || (dirn < 0 ? reach > tp : reach < tp))
         {
-         tp = entry + dirn*DC_REACH*atr;      // the measured pace: 5 bars
+         tp = reach;
          tpReach = true;
         }
       if(MathAbs(entry - tp) < DC_MINROOM*risk)
@@ -385,6 +395,23 @@ public:
       //    to opposing fires; a flip to agreement is welcome news.
       if(eye.v.dir != lastEyeDir)
         {
+         //--- THE WITNESS (v5.12): every flip while a trade is live is
+         //    journaled with the three values the door compares - trade
+         //    direction, eye direction, remembered direction. The field
+         //    window Dec 1-4 never once exercised this door (the user's
+         //    charts ran older binaries during the one opposing flip),
+         //    so its first true field test ships instrumented. One line
+         //    per bar - a stuck door cannot flood the journal.
+         if(lastWitBar != eye.r[0].time)
+           {
+            lastWitBar = eye.r[0].time;
+            Journal_Log("SYSTEM", tfName + " WITNESS: eye " +
+                        (eye.v.dir > 0 ? "UP" : (eye.v.dir < 0 ? "DOWN" : "FLAT")) +
+                        " vs " + (f.dirn > 0 ? "buy" : "sell") +
+                        " (memory " + (lastEyeDir > 0 ? "UP" : (lastEyeDir < 0 ? "DOWN" : "FLAT")) + ")" +
+                        (eye.v.dir != 0 ? " - " + eye.v.line : ""),
+                        "the withdrawal door under measurement (v5.12)");
+           }
          if(eye.v.dir != 0 && eye.v.dir != f.dirn)
            {
             Terminate("WITHDRAWN: the eye turned " + (eye.v.dir > 0 ? "UP" : "DOWN") +
@@ -405,6 +432,22 @@ public:
         {
          Terminate("EXITED chandelier at " + DoubleToString(c1, _Digits) +
                    " (" + SR(curR) + "R)");
+         return;
+        }
+
+      //--- TIME UP (v5.12, the user's law, his words): "bar duration meet
+      //    trade close on closing of last bar ... 10/10 bar complete order
+      //    closed. not go over o,p,q bar." The plan's own clock ends the
+      //    contract at bar n - the counter the panel already shows in the
+      //    running x/Nb line (bar 1 = the birth bar). This REVERSES the
+      //    old no-time-prophecy law for live contracts, spoken by the
+      //    same voice that set it (Dec 5). Touch doors above all outrank
+      //    it: SL/TP/DEATH/withdrawal/chandelier fire first - TIME UP
+      //    catches only the trade that survived every honest door.
+      if(f.trigged && age >= f.durBars)
+        {
+         Terminate("TIME UP " + IntegerToString(f.durBars) + "/" +
+                   IntegerToString(f.durBars) + "b - the cycle turns over");
          return;
         }
 
@@ -430,9 +473,10 @@ public:
          return;
         }
 
-      //--- expiry: ONLY the pending that never re-kissed dies by the
-      //    clock (plan expiry, 5.4). A live contract ends reactive -
-      //    never by time ("no time prophecy"); running x may pass y
+      //--- expiry: the UNTRIGGERED pending still dies by the clock (plan
+      //    expiry, 5.4). The TRIGGERED contract now also ends by its own
+      //    clock - TIME UP above (v5.12, the user's law; the old
+      //    "never by time" is reversed by the same voice that set it).
       if(f.branch == "ALT" && !f.trigged && age >= DC_EXPIRY)
         { Terminate("EXPIRED untriggered (" + IntegerToString(DC_EXPIRY) + " bars)"); return; }
 

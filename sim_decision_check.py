@@ -51,7 +51,8 @@ class F:
 
 def new_dec(bypass=False):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": [], "bypass": bypass, "trail": False, "lastEyeDir": 0}
+            "journal": [], "bypass": bypass, "trail": False, "lastEyeDir": 0,
+            "lastWitBar": 0}
 
 
 def read_instruments(eye, dec):
@@ -144,8 +145,10 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         for i in range(eye["nHi"]):
             if eye["swHiP"][i] > entry:
                 tp = eye["swHiP"][i]; break
-    if tp <= 0:
-        tp = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
+    # THE NEAR TP (v5.12): the target never rides farther than the pace line
+    reach = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
+    if tp <= 0 or (dirn < 0 and reach > tp) or (dirn > 0 and reach < tp):
+        tp = reach
         tpReach = True
     if abs(entry - tp) < DC_MINROOM * risk:
         f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
@@ -238,6 +241,14 @@ def run_live(eye, f, dec, age):
     # THE WITHDRAWN DOOR (v5.11): a NEW flip to opposing withdraws the story
     cur_eye = eye["v"]["dir"]
     if cur_eye != dec["lastEyeDir"]:
+        # THE WITNESS (v5.12): one line per bar while a trade is live
+        if dec["lastWitBar"] != eye["r"][0]["time"]:
+            dec["lastWitBar"] = eye["r"][0]["time"]
+            dec["journal"].append(("SYSTEM", "M5 WITNESS: eye %s vs %s (memory %s)%s" % (
+                "UP" if cur_eye > 0 else ("DOWN" if cur_eye < 0 else "FLAT"),
+                "buy" if f.dirn > 0 else "sell",
+                "UP" if dec["lastEyeDir"] > 0 else ("DOWN" if dec["lastEyeDir"] < 0 else "FLAT"),
+                (" - " + eye["v"]["line"]) if cur_eye != 0 else "")))
         if cur_eye != 0 and cur_eye != f.dirn:
             term(f, dec, "WITHDRAWN: the eye turned %s vs %s" % (
                 "UP" if cur_eye > 0 else "DOWN", "buy" if f.dirn > 0 else "sell"))
@@ -258,6 +269,12 @@ def run_live(eye, f, dec, age):
         term(f, dec, "EXITED chandelier at %.2f (%sR)" % (c1, SR(curR)))
         return "EXITED"
 
+    # TIME UP (v5.12, the user's law): 10/10 bar complete - order closed.
+    # Touch doors outrank it; the untriggered pending keeps EXPIRED below.
+    if f.trigged and age >= f.durBars:
+        term(f, dec, "TIME UP %d/%db - the cycle turns over" % (f.durBars, f.durBars))
+        return "TIMEUP"
+
     # THE TRAIL WALK (v5.10): improving ONLY - never behind its best stop
     if dec["trail"]:
         cand = ch - DC_TRLBUF * atr if f.dirn > 0 else ch + DC_TRLBUF * atr
@@ -272,7 +289,6 @@ def run_live(eye, f, dec, age):
 
     if f.branch == "ALT" and not f.trigged and age >= DC_EXPIRY:
         term(f, dec, "EXPIRED untriggered (%d bars)" % DC_EXPIRY); return "EXPIRED"
-
     f.lastEvent = "running %d/%db %sR" % (age, f.durBars, SR(curR))
     return "RUNNING"
 
@@ -300,8 +316,12 @@ def clock_seconds_left(tt, day, sv_secs, tt247):
 
 
 # ------------------------------------------------------------- env helpers
+_BARSEQ = [1000]   # synthetic bar time for the witness guard (mirrors r[0].time)
+
 def bar(o, h, l, c, tv=1500):
-    return {"open": o, "high": h, "low": l, "close": c, "tick_volume": tv}
+    _BARSEQ[0] += 1
+    return {"open": o, "high": h, "low": l, "close": c, "tick_volume": tv,
+            "time": _BARSEQ[0]}
 
 
 def mk_eye(r1=None, r0=None, closes=None, vdir=-1, jitter=0, volavg=1000.0,
@@ -320,7 +340,10 @@ def mk_eye(r1=None, r0=None, closes=None, vdir=-1, jitter=0, volavg=1000.0,
                 continue
         r.append(bar(3654, 3655.6, 3652.4, 3654))
     return {"r": r, "n": len(r), "atr": [0.0, atr], "volAvg": volavg,
-            "v": {"dir": vdir, "jitter": jitter, "ready": True},
+            "v": {"dir": vdir, "jitter": jitter, "ready": True,
+                  "line": ("UP strong - young - intact - pullback normal" if vdir > 0 else
+                           ("DOWN strong - young - intact - pullback normal" if vdir < 0 else
+                            "RANGE floor/ceiling"))},
             "swHiP": list(swHi), "swLoP": list(swLo), "nHi": len(swHi),
             "nLo": len(swLo), "adx": adx, "pdi": pdi, "mdi": mdi, "rsi": rsi}
 
@@ -356,14 +379,17 @@ check("S1 voteTxt", f.voteTxt, "vol PASS adx PASS er PASS ema PASS rsi FAIL")
 check("S1 treeTxt (words, no prices)", f.treeTxt, "death: above the swing high")
 check("S1 entry/sl/risk", (round(f.entry, 2), round(f.sl, 2), round(f.riskDist, 2)),
       (3654.0, 3658.6, 4.6))
-check("S1 tp/roomR", (round(f.tp, 2), f.gateTxt.split(" | ")[0]), (3642.0, "room 2.6R"))
+check("S1 tp/roomR (NEAR TP v5.12: struct 12 away > reach 10 -> capped)",
+      (round(f.tp, 2), f.gateTxt.split(" | ")[0]), (3644.0, "room 2.2R"))
 check("S1 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMoney, 2)),
-      (0.21, 96.6, 252.0))
-check("S1 durBars", f.durBars, 12)
+      (0.21, 96.6, 210.0))
+check("S1 durBars (the user's ~10b cycle by arithmetic)", f.durBars, 10)
 check("S1 line (5.5-FINAL exact)", f.line,
-      "B sell 3654.00 0.21 SL3658.60 TP3642.00 +$252.00 ~12b")
-check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt, "room 2.6R | lot: 1% risk ok")
-check("S1 lastEvent", f.lastEvent, "declared A 4/5 - room 2.6R | lot: 1% risk ok")
+      "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b")
+check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt,
+      "room 2.2R | target: ATR reach | lot: 1% risk ok")
+check("S1 lastEvent", f.lastEvent,
+      "declared A 4/5 - room 2.2R | target: ATR reach | lot: 1% risk ok")
 check("S1 journal FORECAST", dec["journal"][0][0], "FORECAST")
 
 print("=== S2: votes < 2 refused ===")
@@ -445,18 +471,19 @@ f = dec["f"]
 # lossPerLot ~1000, floor(118/1000/0.01)=11 -> 0.11 < 0.115, 0.115*1000=115 <= 118
 check("S9 declared, min lot forced", ok, True)
 check("S9 lots = vMin", f.lots, 0.115)
-check("S9 gateTxt words", f.gateTxt, "room 2.6R | lot: broker minimum (1% holds)")
+check("S9 gateTxt words", f.gateTxt,
+      "room 2.2R | target: ATR reach | lot: broker minimum (1% holds)")
 
 print("=== S10: the 5.3(b) session sanity note (words only) ===")
 dec = new_dec()
 eye = mk_eye(closes=CLOSES_TREND)
 try_declare(eye, HUNT_SELL_ENG, dec, SYM, sv_left=1800)
-check("S10a horizon 12b*300s=3600 > 1800 -> note", dec["f"].gateTxt,
-      "room 2.6R | lot: 1% risk ok | horizon past today's close")
+check("S10a horizon 10b*300s=3000 > 1800 -> note", dec["f"].gateTxt,
+      "room 2.2R | target: ATR reach | lot: 1% risk ok | horizon past today's close")
 dec = new_dec()
 try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM, sv_left=7200)
-check("S10b 3600 <= 7200 -> no note", dec["f"].gateTxt,
-      "room 2.6R | lot: 1% risk ok")
+check("S10b 3000 <= 7200 -> no note", dec["f"].gateTxt,
+      "room 2.2R | target: ATR reach | lot: 1% risk ok")
 
 print("=== S23-S26: the bypass contract (user override, v5.02) ===")
 # S23: bypass ON + min lot forces >1% -> declared at vMin, marked loud.
@@ -469,14 +496,14 @@ check("S23 declared under bypass", ok, True)
 check("S23 lots = broker minimum", round(dec["f"].lots, 2), 0.01)
 check("S23 one honest 1R = 230.00", round(dec["f"].oneRmoney, 2), 230.0)
 check("S23 gateTxt marks the override (fits the panel cap)", dec["f"].gateTxt,
-      "room 2.6R | lot: BYPASSED min 0.01 = 2.3% eq (user)")
+      "room 2.2R | target: ATR reach | lot: BYPASSED min 0.01 = 2.3% eq (user)")
 check("S23 declare last-event short + graded", dec["f"].lastEvent,
       "declared A 4/5 - BYPASSED 2.3% eq")
 # S24: bypass ON but min lot NOT forced -> identical to the normal path
 dec = new_dec(bypass=True)
 try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, SYM)
 check("S24 bypass touches nothing when 1% holds", dec["f"].gateTxt,
-      "room 2.6R | lot: 1% risk ok")
+      "room 2.2R | target: ATR reach | lot: 1% risk ok")
 # S25: bypass OFF -> the gate still refuses (the default law)
 dec = new_dec()
 ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
@@ -809,8 +836,9 @@ dec = new_dec()
 ok = try_declare(mk_eye(closes=CLOSES_TREND), HUNT_SELL_ENG, dec,
                  dict(SYM, spreadPts=3000))
 # spread 30.00 in price -> cost 30/0.01*1*0.21 = 630.00; tp$ 252.00 < 3x630
+# tpM now 210.00 (near TP cap) < 3x630 -> still refused
 check("S43 cover gate (target < 3x round-trip cost)", (ok, dec["f"].lastEvent),
-      (False, "refused: target does not cover costs (252.00 < 3x spread 630.00)"))
+      (False, "refused: target does not cover costs (210.00 < 3x spread 630.00)"))
 
 print("=== S44-S45: the v5.09 fixes ===")
 # S44: THE SIGN, proven on the user's own screenshot numbers (sell entry
@@ -826,8 +854,8 @@ eye = mk_eye(r1=bar(3662.5, 3663.5, 3662.0, 3662.85),
 for k in range(2, 30):   # the real chart's range: highs above the trail
     eye["r"][k] = bar(3666.0, 3668.0, 3665.0, 3667.0)
 check("S44 the screenshot lie is dead: winning sell reads PLUS",
-      run_live(eye, f, dec, 12), "RUNNING")
-check("S44 running line", f.lastEvent, "running 12/10b +1.53R")
+      run_live(eye, f, dec, 9), "RUNNING")
+check("S44 running line", f.lastEvent, "running 9/10b +1.53R")
 # S45: the coupling door - the broker SL fires while the forecast lives
 fb = FakeBroker(); h = new_hands(); dec = base_forecast()
 hands_update(h, dec, fb, bar=1)
@@ -899,8 +927,10 @@ check("S47c the wire reported it", "stops synced" in h["ev"], True)
 
 print("=== S48-S50: the v5.11 doors (the user's two live findings) ===")
 # S48: the WITHDRAWN door - the user's 08:20 picture scenario
+# (swLo 3650 keeps the buy declaring under the near-TP law: the far
+# swing-high target caps to the pace line, room 10/4.6 = 2.2R >= 1R)
 dec = new_dec()
-eye = mk_eye(closes=CLOSES_TREND, vdir=1, swHi=(3700.0,))
+eye = mk_eye(closes=CLOSES_TREND, vdir=1, swHi=(3700.0,), swLo=(3650.0,))
 ok = try_declare(eye, HUNT_BULL_ENG, dec, SYM)
 f = dec["f"]
 check("S48 setup: BASE buy declared with the eye UP", (ok, f.dirn, dec["lastEyeDir"]), (True, 1, 1))
@@ -1021,9 +1051,9 @@ check("S19 lastEvent (honest sign)", f.lastEvent, "EXITED chandelier at 3657.60 
 dec = new_dec(); f = alt_forecast(True)
 eye = mk_eye(r1=bar(3651.5, 3652.0, 3651.0, 3651.0),
              r0=bar(3651.0, 3652.0, 3651.0, 3651.0))
-check("S20 NO time prophecy: age == durBars still RUNNING (5.4 law)",
-      run_live(eye, f, dec, 10), "RUNNING")
-check("S20 honest overshoot (honest sign)", f.lastEvent, "running 10/10b -0.07R")
+check("S20 TIME UP: 10/10 bar complete - the order closes (v5.12, the user's law)",
+      run_live(eye, f, dec, 10), "TIMEUP")
+check("S20 the cycle message", f.lastEvent, "TIME UP 10/10b - the cycle turns over")
 
 print("=== S21: the panel contract (composition, amendment 2/4/6) ===")
 check("S21a blank line stays", "M5  -", "M5  -")
@@ -1037,7 +1067,61 @@ print("=== S22: terminal states journal EVENT for the exam ===")
 dec = new_dec(); f = alt_forecast(True)
 run_live(mk_eye(r1=bar(3658.5, 3659.2, 3657.8, 3659.0),
                 r0=bar(3659.0, 3659.5, 3658.6, 3659.0)), f, dec, 4)
+# the DEATH door precedes the witness block - the EVENT is the first line
 check("S22 EVENT journaled", (dec["journal"][0][0], f.live), ("EVENT", False))
+
+print("=== S51-S53b: v5.12 - the near TP, the cycle clock, the witness ===")
+# S51: structure WITHIN honest pace keeps the wheel (tie goes to structure).
+# hand: entry 3654, atr 1 -> reach 3649 (dist 5); struct 3649 (dist 5);
+# reach > tp is false for a sell -> structure kept, NO reach marker;
+# sl 3658.3 (3658+0.3*1) -> risk 4.3; room 5/4.3 = 1.2R; dur = 2*ceil(5/1) = 10;
+# lots floor(100/430/0.01) = 0.23; tp$ = 5/0.01*1*0.23 = 115.00
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND, atr=1.0, swLo=(3649.0,)),
+                 HUNT_SELL_ENG, dec, SYM)
+check("S51 declared (structure at the pace line is kept)", ok, True)
+check("S51 tp = the structure, no cap fired", (round(dec["f"].tp, 2), dec["f"].tpMoney),
+      (3649.0, 115.0))
+check("S51 gateTxt has NO reach marker", dec["f"].gateTxt, "room 1.2R | lot: 1% risk ok")
+check("S51 line", dec["f"].line,
+      "B sell 3654.00 0.23 SL3658.30 TP3649.00 +$115.00 ~10b")
+# S51b: a FAR structure target yields to the pace (the user's near law).
+# same eye, default far swing 3642 (dist 12) -> capped to 3649 (dist 5)
+dec = new_dec()
+ok = try_declare(mk_eye(closes=CLOSES_TREND, atr=1.0), HUNT_SELL_ENG, dec, SYM)
+check("S51b the far structure is capped to the pace line",
+      (round(dec["f"].tp, 2), dec["f"].durBars, round(dec["f"].tpMoney, 2)),
+      (3649.0, 10, 115.0))
+check("S51b gateTxt names the reach", dec["f"].gateTxt,
+      "room 1.2R | target: ATR reach | lot: 1% risk ok")
+# S52: the SL outranks the clock - a touch at bar n is still the SL's truth
+dec = new_dec(); f = alt_forecast(True)      # sell, sl 3658.6, death 3658.0
+eye = mk_eye(r1=bar(3657, 3657.8, 3656.5, 3657.5),
+             r0=bar(3657.5, 3659.0, 3657.0, 3658.8))   # forming bar touches SL
+check("S52 the SL outranks TIME UP", run_live(eye, f, dec, 10), "STOPPED")
+# S52b: the TP outranks the clock too
+dec = new_dec(); f = alt_forecast(True)      # sell, tp 3642.0
+eye = mk_eye(r1=bar(3651, 3651.8, 3650.5, 3651.5),
+             r0=bar(3643, 3644, 3641.5, 3643.5))      # forming bar touches TP
+check("S52b the TP outranks TIME UP", run_live(eye, f, dec, 10), "TP")
+# S53: THE WITNESS - every flip while a trade is live, one line per bar
+dec = new_dec(); f = alt_forecast(True)      # sell; the eye flips UP against it
+eye = mk_eye(r1=bar(3651.5, 3652.0, 3651.0, 3651.2),
+             r0=bar(3651.0, 3652.0, 3650.9, 3651.4), vdir=1)
+check("S53 opposing flip -> witness then WITHDRAWN", run_live(eye, f, dec, 2), "WITHDRAWN")
+check("S53 the witness names all three values + the verdict",
+      [x for x in dec["journal"] if x[0] == "SYSTEM"][0][1],
+      "M5 WITNESS: eye UP vs sell (memory FLAT) - UP strong - young - intact - pullback normal")
+# S53b: the agreeing flip witnesses too, and lives
+dec = new_dec(); f = alt_forecast(True)
+eye = mk_eye(r1=bar(3651.5, 3652.0, 3651.0, 3651.2),
+             r0=bar(3651.0, 3652.0, 3650.9, 3651.4), vdir=-1)
+check("S53b agreeing flip: witnessed, not withdrawn", run_live(eye, f, dec, 2), "RUNNING")
+check("S53b the memory now holds the eye", dec["lastEyeDir"], -1)
+dec["lastEyeDir"] = 0                        # force a re-flip on the SAME bar
+run_live(eye, f, dec, 2)
+check("S53b one witness per bar (a stuck door cannot flood)",
+      sum(1 for x in dec["journal"] if x[0] == "SYSTEM" and "WITNESS" in x[1]), 1)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
