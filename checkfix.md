@@ -279,13 +279,11 @@ rows, no auto row) and skip UpdateSecondary (the secondary panel is
 part of the full face). The banner text returns to the exact Ch1
 wording - no suffix. Panel/persistence code untouched.
 
-**One flagged decision (honest consequence):** while out of range, NEW
-fires can still declare (v5.05: the engines never sleep) - with hands
-ON, an order can open while the screen shows only two lines. DEFAULT =
-as built (continue; the journal records everything). If the user wants
-"no new stories while I am away", one guard line skips declarations
-out-of-range - his word decides; the LIVE forecast is always managed
-either way.
+**One flagged decision - RESOLVED (user's word, Dec 5): as built.**
+While out of range, NEW fires keep declaring (v5.05: the engines never
+sleep) - with hands ON, an order can open while the screen shows only
+two lines. No guard line. The journal records everything; the LIVE
+forecast is always managed either way.
 
 **sim additions:** out-of-range face = exactly 2 rows (header+banner,
 no clock/trend/forecast rows), return repaints the full face, the
