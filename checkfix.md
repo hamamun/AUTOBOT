@@ -189,8 +189,8 @@ pending still lives to TIME UP at n, SyncPending refreshes SL/TP/entry
 on the resting order (FakeBroker OrderModify), the swap deletes the
 old pending same bar, untrigged TP touch does NOT claim "TP REACHED"
 (dies honest instead), untrigged DEATH still retires.
-F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 together. PR only on
-the user's word.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4 + FIX-5. PR only
+on the user's word.
 
 ---
 
