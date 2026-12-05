@@ -239,12 +239,59 @@ The safety net always exists; the worst case is a swept trade, never
 an unsupervised one.
 
 **sim additions:** restore truth table (REASON_CHARTCHANGE keep as
-today; REASON_CLOSE + GV + order -> restore+adopt; GV without order ->
-clear + sweep; stale age -> clear; advisor mode -> clear),
-adopt-does-not-reopen, SL/TP verify-and-sync on restore, retirement
-deletes GVs.
-F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4. PR only on
-the user's word.
+today; terminal reopen + GV + running order -> restore+adopt; GV +
+offline death in history -> honest close recorded, normal retirement;
+GV without order -> clear + sweep; stale age -> clear; advisor mode ->
+clear), adopt-does-not-reopen, SL/TP verify-and-sync on restore,
+retirement deletes GVs.
+
+---
+
+## FIX-5 (user-ordered, option A): THE OUT-OF-RANGE FACE RESTORED - TWO LINES ONLY, STATE KEPT
+
+**The user's law:** the Ch1.5 panel contract returns byte-exact - on any
+chart outside M5/M15/M30 the face shows ONLY:
+```
+AUTOBOT vxx
+OUT OF RANGE - return to M5 / M15 / M30
+```
+(the v5.05 additive form - banner on top of the full live face, with the
+"(state kept)" suffix - is retired). AND: "our current forecast will
+remain persist once get back to m5/m15/m30" - the excursion must not
+erase anything.
+
+**What already exists (verified, v5.05 chain - no new mechanism needed):**
+- leaving the range: OnDeinit(REASON_CHARTCHANGE) records reason+symbol;
+  OnInit on the foreign TF restores (skips every wipe) and stays
+  attached with the 1-second heartbeat (AUTOBOT.mq5:313-319).
+- while out of range: the engines keep their OWN clocks - OnTimer runs
+  clock+hands every second, OnTick runs eyes+hunt+decision on their
+  configured TFs (never the chart's). The live forecast's doors, trail,
+  TIME UP, WITHDRAWN all keep working; orders stay supervised.
+- returning to M5/M15/M30: REASON_CHARTCHANGE + same symbol -> restore
+  chain fires again -> full face repaints with the SAME state.
+- FIX-4 adds the terminal-restart layer on top (GVs + re-adopt); the
+  two fixes compose without touching each other.
+
+**The change (small, face-only):** UpdateFace - when !TFAllowed, paint
+the two contract lines and STOP (no clock row, no trend, no forecast
+rows, no auto row) and skip UpdateSecondary (the secondary panel is
+part of the full face). The banner text returns to the exact Ch1
+wording - no suffix. Panel/persistence code untouched.
+
+**One flagged decision (honest consequence):** while out of range, NEW
+fires can still declare (v5.05: the engines never sleep) - with hands
+ON, an order can open while the screen shows only two lines. DEFAULT =
+as built (continue; the journal records everything). If the user wants
+"no new stories while I am away", one guard line skips declarations
+out-of-range - his word decides; the LIVE forecast is always managed
+either way.
+
+**sim additions:** out-of-range face = exactly 2 rows (header+banner,
+no clock/trend/forecast rows), return repaints the full face, the
+restore decision table unchanged (8 cases), the banner text byte-check.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4 + FIX-5. PR
+only on the user's word.
 
 ---
 
