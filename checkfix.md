@@ -194,6 +194,50 @@ the user's word.
 
 ---
 
+## FIX-4 (user-ordered persistence amendment): THE ORDER KEEPS ITS FORECAST ALIVE ACROSS RESTARTS
+
+**The user's law (his words):** "if for any forecast order is running
+then possible to have persistence. if no order running against any
+forecast then it is fine to be cleared. change timeframe survival must
+remain." Three clauses:
+1. forecast WITH a running order (position or pending) -> survives
+   terminal close / MT5 reopen / PC restart: the forecast and its
+   order are reunited after restart.
+2. forecast WITHOUT an order -> cleared, as today (clean start).
+3. chart TF switch survival -> UNCHANGED (the v5.05 law stands).
+
+**Mechanism (terminal GlobalVariables - survive terminal close AND PC
+restart, flushed to disk by MT5):** on every contract change
+(declare / retire / stop-walk / swap) Decision writes its forecast to
+namespaced GVs - "AB_<symbol>_<tf>_<field>": live, dirn, branch code,
+votes, entry, sl, tp, lots, riskDist, oneRmoney, tpMoney, death, born,
+durBars, trigged, lastEyeDir, tracked ticket. Retirement deletes the
+TF's GVs. Panel banner: "(restored with order)".
+
+**Restore rules (OnInit):** GVs found live AND the order found (the
+magic-matched position/pending pool) -> restore the contract, RE-ADOPT
+the existing ticket (never re-open, never sweep it), verify SL/TP
+against the contract and sync. GVs found but NO order (advisor mode,
+given-up opens, or the honest crash gap below) -> clear, journal the
+dismissal, the orphan sweep handles anything unclaimed (today's net).
+Stale GVs (age >= n, wrong symbol/magic) -> clear, journal.
+
+**Honest crash gap (no-promise law):** MT5 flushes GVs periodically
+and on clean close; a hard crash (power loss) can lose the last
+minutes -> GV gone but order alive -> the orphan sweep closes it.
+The safety net always exists; the worst case is a swept trade, never
+an unsupervised one.
+
+**sim additions:** restore truth table (REASON_CHARTCHANGE keep as
+today; REASON_CLOSE + GV + order -> restore+adopt; GV without order ->
+clear + sweep; stale age -> clear; advisor mode -> clear),
+adopt-does-not-reopen, SL/TP verify-and-sync on restore, retirement
+deletes GVs.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4. PR only on
+the user's word.
+
+---
+
 
 ## Q2 (expert view, NO code - awaiting the exam data): THE REVERSAL THAT COMES LATE
 
