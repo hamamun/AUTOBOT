@@ -1,0 +1,567 @@
+# checkfix.md - the check-and-fix working document
+
+> Born from the Q&A session of Dec 5 (v5.12 deployed, exam pending).
+> A fix enters this file FIRST (spec, anchors, acceptance); it becomes
+> code only on the user's build word. The ledger (abb.md) records it
+> as law when built.
+
+---
+
+## FIX-1 (Q1, user-ordered): THE COOLDOWN IS THE FORECAST'S OWN N BARS
+
+**The user's law (his words):** "cooldown zone should be that forecasted
+bar, not fixed 20 bars" - a zone fired and DECLARED stays silent for the
+forecast's own ~Nb (the same counter the panel shows in the running x/Nb
+line and that TIME UP now closes at). A 10-bar story silences its zone
+for 10 bars, not 20.
+
+**Current behavior (code, read Dec 5):**
+- `HN_COOL 20` (Hunt.mqh:28) - a fired zone stays silent 20 CLOSED bars,
+  every TF, every zone, regardless of what the jury did with the fire.
+- Record: Hunt.mqh:289-291 (`hasFire = true; fireT = bar1.time; fireLvl = lvl`).
+- Silence check: Hunt.mqh:281-286 (within 1 ATR of the fired level and
+  shift <= 20 -> "cooldown: <level> - N bars left" instead of FIRED).
+- Auto-expiry: Hunt.mqh:271-273.
+- Known hole the fix also closes: the cooldown starts even when the jury
+  REFUSES the fire - then there is no forecast, no ~Nb, and the zone is
+  still silenced for 20 bars with nothing running.
+
+**New behavior:**
+1. Fire + jury DECLARES (BASE or ALT) -> that zone (the level) goes
+   silent for exactly n = f.durBars bars, counted from the fire bar.
+   The cooldown and TIME UP now share one clock: at bar n the contract
+   ends (TIME UP) and the zone reopens on the same bar - the user's
+   cycle: forecast -> order -> clock -> fresh forecast, same place
+   allowed again.
+2. Fire + jury REFUSES -> NO cooldown - RESOLVED by the user's own
+   words in the swap-door discussion ("this is for existing forecast,
+   when no forecast exist then as usual no cooldown zone and nothing"):
+   the watchman may ask again whenever the market re-presents a
+   trigger; the jury answers honestly every time.
+3. Early retirement (WITHDRAWN / DEAD / SL / TP before bar n) does NOT
+   shorten the silence - the law is literal: n bars from the fire bar.
+4. Opposite-side trigger at the same zone inside the window: still
+   silent (the user confirmed: "same zone same type fire so not again"
+   - and an opposite fire at a live forecast's own place "should not
+   supposed to be"; the zone is quiet to BOTH sides while the story
+   lives).
+5. Per-TF as today: M5 zones count M5 bars, M15 counts M15, M30 counts
+   M30. Different TF zones never block each other.
+
+**Code plan (on the build word):**
+- Hunt.mqh: gains `NoteForecast(double lvl, int bars)` - Decision calls
+  it right after a successful TryDeclare (Decision.mqh, after f.live =
+  true). Hunt stores coolLvl/coolUntil instead of the fixed HN_COOL
+  shift; the silence check compares the same 1-ATR proximity with
+  `coolBarsLeft` instead of `HN_COOL - shift`. HN_COOL remains only as
+  the refused-fire default IF the user orders one.
+- Decision.mqh: one call added after declaration; ALT declared-then-
+  pending cools from the fire bar (the contract's clock starts at birth,
+  not at the re-kiss - TIME UP already counts this way via f.born).
+- sim_decision_check.py: mirror + scenarios (declared 10b zone silent
+  10, reopens at 11; refused fire leaves no silence; early WITHDRAWN
+  does not shorten; opposite side silenced in-window; per-TF
+  independence).
+- F7 = the oracle. v5.13 both sites. PR only on the user's word.
+
+**Acceptance:** sim all-PASS -> F7 0 errors v5.13 -> user runs it -> the
+journal shows "cooldown: <level> - N bars left" with N = the forecast's
+own n on every declared zone.
+
+---
+
+## FIX-2 (user-designed, all pins confirmed): THE SWAP DOOR - a real reversal retires the old story and opens the fresh one
+
+**The user's law, his example (buy forecast ~10b):**
+- bar 2 close: opposite reversal appears, even with every watchman door
+  passed -> NOTHING. The buy continues (protection).
+- bar 3 close: a REAL reversal - all watchman doors passed AND the fresh
+  jury DECLARES the sell -> in that one bar close: (1) the buy forecast
+  is dead, (2) the running buy order is closed, (3) the fresh sell
+  forecast opens at bar 4 and autotrade follows. The cycle turns.
+- "refused" is NOT a branch: if the fresh jury refuses, that reversal
+  was not a real reversal - nothing happens, the buy keeps running
+  under its own doors. One rule, no special cases.
+
+**The confirmed pins:**
+1. ELIGIBILITY: protection during ages 1-2; first swap chance at the
+   close of bar 3 (age >= 3, the birth bar counted as bar 1 - the same
+   counter the panel shows).
+2. TIMEFRAMES: ALL THREE - M5, M15, M30, same rules (the user overrode
+   the agent's M30-exclusion advice).
+3. ZONE COOLDOWN ON SWAP: each fresh forecast carries its own zone and
+   its own n, counted the same way. The swapped-out story's zone
+   cooldown is superseded - Hunt keeps ONE cooldown slot per TF (the
+   live forecast's zone + until); a swap overwrites it. No lingering
+   "old bar" is tracked.
+4. WITHDRAWN stays separate and instant (the v5.11 eye-flip law - no
+   age guard, unchanged). The 3-bar guard belongs to THIS door only.
+5. No live forecast -> everything as usual (FIX-1 rules; nothing new).
+
+**"Real reversal" = the FULL pipeline (no new detector):** opposite
+trigger at a valid level, H4 tide respected, spread sane, not on
+cooldown (the swap's own zone check), and the fresh jury votes its
+gates and DECLARES. Everything reuses the existing watchman + jury.
+
+**The bug the check found (mandatory fix, already designed):** a
+same-bar swap makes the hands see the NEW story while holding the OLD
+ticket - Hands.mqh:108-111 would SyncStops the old position with the
+new story's SL/TP. Fix: the hands remember the forecast's birth bar
+(f.born); if it changed, the story changed -> close the tracked trade
+FIRST, then open fresh. Swap-race scenario goes into the sim.
+
+**The atomic order (protects the user's rule):** on an opposite fire
+with age >= 3: capture the old story's identity (branch/grade/entry) ->
+run TryDeclare on the fresh fire -> ONLY if it declares: journal
+"REVERSED: <old branch/grade> retires - the fresh <new> takes the
+story" and let the born-guard swap the ticket. A refused fire leaves
+the old forecast untouched (TryDeclare writes contract fields only
+after every gate passes - verified in code). The old forecast is never
+murdered by a weak counter-signal.
+
+**Code plan (on the build word):**
+- Decision.mqh Update: the swap branch before the current declaration
+  gate (opposite fire + age >= 3 -> the atomic sequence above). New
+  constant DC_MINAGE 3.
+- Hands.mqh: the born-guard (tracked f.born vs dec.f.born -> close
+  then open; ALSO clears a tracked pendTicket - the swap must kill
+  the old pending too, see FIX-3 law 4).
+- Hunt.mqh (with FIX-1): NoteForecast replaces the slot on swap.
+- sim_decision_check.py: mirror + scenarios - bar-2 fire impotent,
+  bar-3 swap (old retired REVERSED, new declared, journal order),
+  refused fire leaves the old alive untouched, born-guard swaps the
+  ticket without SyncStops contamination, M30 swap legal, WITHDRAWN
+  unaffected by age, cooldown slot overwritten on swap.
+- F7 = the oracle. v5.13 both sites (builds together with FIX-1).
+  PR only on the user's word.
+
+**Acceptance:** sim all-PASS -> F7 0 errors v5.13 -> user runs it ->
+the journal shows REVERSED rows only at age >= 3 with a fresh declared
+forecast, and never a refused-fire retirement.
+
+---
+
+## FIX-3 (user-ordered, four laws): THE ALT PENDING - BORN OF THE FORECAST, DIES WITH IT
+
+**Law 1 + 3 - the coupled half-life (replaces the fixed 10):** the
+pending's life belongs to the forecast's own n, NOT the constant
+DC_EXPIRY 10 (Decision.mqh:37, used only at :480 - retired by this
+fix). "passing 50% bar still remain pending then alt pending order
+will be dismissed/closed/cleared": at the close of the bar where HALF
+the plan has passed (age*2 >= n) with NO re-kiss, the pending is
+cancelled and the forecast retires: "EXPIRED half-life (m/nb
+untriggered)". n=10 -> dismiss at bar 5; n=3 -> bar 2 (2*age >= n).
+A filled pending is a position and obeys TIME UP at n as built.
+
+**Law 2 - PERFECT SYNC, the gap the check found (real bug):** the
+user's law: "forecast tp change then it will change. forecast entry
+updated or tp updated - all reflect at the pending by refreshing it."
+CODE TODAY (verified): the hands sync ONLY a filled position
+(Hands.mqh:112, SyncStops when ticket > 0); a resting pending is
+placed once (with its stops) and NEVER modified again - the trail's
+walking SL never reaches the pending until fill, and no wire exists
+for entry/TP changes. FIX: SyncPending(dec) - every closed bar with
+pendTicket > 0: if the forecast's entry/sl/tp differ from the resting
+order's, OrderModify price/SL/TP (same wire + journal wording as
+SyncStops: "stops synced (pending)"). Honest note for the build: TODAY
+no code mutates f.entry/f.tp after declaration (only f.sl walks via
+the trail) - the law makes the wire exist so ANY future update
+reflects the same bar, and the trail reaches the pending immediately.
+
+**Law 4 - reversal kills the pending too (already true, made
+explicit):** the retirement sweep deletes any pending when the
+forecast dies (Hands.mqh:145-160, proven by S32/S50). The swap's
+born-guard must clear BOTH the old ticket AND the old pendTicket
+before opening fresh - a pending waiting at the re-kiss when the
+REVERSED fire declares dies that same bar close.
+
+**BONUS FINDING (the check, must fix with this batch): the touch
+doors have NO trigged guard.** RunLive's SL/TP touch doors
+(Decision.mqh:381-390) fire for an UNTRIGGERED ALT pending: price
+reaching TP without ever re-kissing retires the paper trade as
+"TP REACHED" with NO POSITION (a phantom exam win), and a pre-re-kiss
+stop touch reads "STOPPED -1R" with no money lost. FIX: the touch
+doors require f.trigged (paper trades die honestly: DEATH close-cross,
+WITHDRAWN, the re-kiss itself, the half-life expiry - never a phantom
+money claim). No-Promise Law enforced.
+
+**sim additions:** half-life dismiss at n/2 (n=10 -> bar 5), filled
+pending still lives to TIME UP at n, SyncPending refreshes SL/TP/entry
+on the resting order (FakeBroker OrderModify), the swap deletes the
+old pending same bar, untrigged TP touch does NOT claim "TP REACHED"
+(dies honest instead), untrigged DEATH still retires.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4 + FIX-5. PR only
+on the user's word.
+
+---
+
+## FIX-4 (user-ordered persistence amendment): THE ORDER KEEPS ITS FORECAST ALIVE ACROSS RESTARTS
+
+**The user's law (his words):** "if for any forecast order is running
+then possible to have persistence. if no order running against any
+forecast then it is fine to be cleared. change timeframe survival must
+remain." Three clauses:
+1. forecast WITH a running order (position or pending) -> survives
+   terminal close / MT5 reopen / PC restart: the forecast and its
+   order are reunited after restart.
+2. forecast WITHOUT an order -> cleared, as today (clean start).
+3. chart TF switch survival -> UNCHANGED (the v5.05 law stands).
+
+**Mechanism (terminal GlobalVariables - survive terminal close AND PC
+restart, flushed to disk by MT5):** on every contract change
+(declare / retire / stop-walk / swap) Decision writes its forecast to
+namespaced GVs - "AB_<symbol>_<tf>_<field>": live, dirn, branch code,
+votes, entry, sl, tp, lots, riskDist, oneRmoney, tpMoney, death, born,
+durBars, trigged, lastEyeDir, tracked ticket. Retirement deletes the
+TF's GVs. Panel banner: "(restored with order)".
+
+**Restore rules (OnInit):** FIRST read the tracked ticket's history
+(GV carries it): the broker already CLOSED it while the terminal was
+off (SL/TP fired, or the user closed from elsewhere) -> the honest
+close is recorded from the deal history ("CLOSED SL/TP ... (real) -
+closed while the terminal was off") and the forecast retires through
+the normal coupling door - a true record, never a bare dismissal.
+Order still RUNNING -> adopt and let the doors decide:
+- story still valid -> resumes exactly where it was (panel "(restored
+  with order)").
+- story already expired/changed while offline (age past n -> TIME UP;
+  death line crossed -> DEAD; the eye flipped -> WITHDRAWN; the trail
+  crossed -> EXITED) -> the first closed bar retires it under the
+  NORMAL rules, the trade closes, all journaled with their true names.
+GVs found but NO order AND no closed deal in history (advisor mode,
+given-up opens) -> clear, journal the dismissal, the orphan sweep
+handles anything unclaimed (today's net). Stale GVs (age >= n, wrong
+symbol/magic) -> clear, journal.
+
+**Honest crash gap (no-promise law):** MT5 flushes GVs periodically
+and on clean close; a hard crash (power loss) can lose the last
+minutes -> GV gone but order alive -> the orphan sweep closes it.
+The safety net always exists; the worst case is a swept trade, never
+an unsupervised one.
+
+**sim additions:** restore truth table (REASON_CHARTCHANGE keep as
+today; terminal reopen + GV + running order -> restore+adopt; GV +
+offline death in history -> honest close recorded, normal retirement;
+GV without order -> clear + sweep; stale age -> clear; advisor mode ->
+clear), adopt-does-not-reopen, SL/TP verify-and-sync on restore,
+retirement deletes GVs.
+
+---
+
+## FIX-5 (user-ordered, option A): THE OUT-OF-RANGE FACE RESTORED - TWO LINES ONLY, STATE KEPT
+
+**The user's law:** the Ch1.5 panel contract returns byte-exact - on any
+chart outside M5/M15/M30 the face shows ONLY:
+```
+AUTOBOT vxx
+OUT OF RANGE - return to M5 / M15 / M30
+```
+(the v5.05 additive form - banner on top of the full live face, with the
+"(state kept)" suffix - is retired). AND: "our current forecast will
+remain persist once get back to m5/m15/m30" - the excursion must not
+erase anything.
+
+**What already exists (verified, v5.05 chain - no new mechanism needed):**
+- leaving the range: OnDeinit(REASON_CHARTCHANGE) records reason+symbol;
+  OnInit on the foreign TF restores (skips every wipe) and stays
+  attached with the 1-second heartbeat (AUTOBOT.mq5:313-319).
+- while out of range: the engines keep their OWN clocks - OnTimer runs
+  clock+hands every second, OnTick runs eyes+hunt+decision on their
+  configured TFs (never the chart's). The live forecast's doors, trail,
+  TIME UP, WITHDRAWN all keep working; orders stay supervised.
+- returning to M5/M15/M30: REASON_CHARTCHANGE + same symbol -> restore
+  chain fires again -> full face repaints with the SAME state.
+- FIX-4 adds the terminal-restart layer on top (GVs + re-adopt); the
+  two fixes compose without touching each other.
+
+**The change (small, face-only):** UpdateFace - when !TFAllowed, paint
+the two contract lines and STOP (no clock row, no trend, no forecast
+rows, no auto row) and skip UpdateSecondary (the secondary panel is
+part of the full face). The banner text returns to the exact Ch1
+wording - no suffix. Panel/persistence code untouched.
+
+**One flagged decision - RESOLVED (user's word, Dec 5): as built.**
+While out of range, NEW fires keep declaring (v5.05: the engines never
+sleep) - with hands ON, an order can open while the screen shows only
+two lines. No guard line. The journal records everything; the LIVE
+forecast is always managed either way.
+
+**sim additions:** out-of-range face = exactly 2 rows (header+banner,
+no clock/trend/forecast rows), return repaints the full face, the
+restore decision table unchanged (8 cases), the banner text byte-check.
+F7 = the oracle. v5.13 = FIX-1 + FIX-2 + FIX-3 + FIX-4 + FIX-5. PR
+only on the user's word.
+
+---
+
+
+## Q2 (expert view, NO code - awaiting the exam data): THE REVERSAL THAT COMES LATE
+
+**The user's scenario:** the forecast is born, the market does not go as
+expected, and after some bars a REAL reversal appears. "In such cases we
+have to work." (He also graded the engine: M30 fine, M15 soso, M5 the
+weakest - carried here for the evidence plan.)
+
+**What the code ALREADY does, door by door (RunLive order, verified):**
+1. **The reversal crosses the story line** -> DEAD same bar (close-cross
+   of bar/swing extreme, Decision.mqh:374) -> hands close.
+2. **The reversal is strong enough to flip the same-TF eye** ->
+   WITHDRAWN instant close (v5.11; Decision.mqh:417) - this is the
+   "real reversal" door; the v5.12 WITNESS lines now measure every flip
+   so the next exam grades it with data.
+3. **The reversal runs to the stop** -> SL fires broker-side: -1R, the
+   maximum loss by design (SL checked before TP, Decision.mqh:381).
+4. **The reversal comes AFTER profit** -> the chandelier trail (2.2 x
+   ATR from the 12-bar extreme) has walked the SL behind price; the
+   cross closes with profit locked (Decision.mqh:433 + the v5.10 wire).
+5. **The reversal is slow - nothing fires** -> TIME UP ends the stale
+   contract at bar n (v5.12, Decision.mqh:449); the next bar's fresh
+   jury re-reads the market and may take the reversal as a NEW forecast.
+6. An opposite trigger firing at a DIFFERENT level while the forecast
+   lives is journaled (OPPORTUNITY) but cannot declare - one contract
+   per TF (Decision.mqh:151, !f.live).
+
+**The honest gap (found while checking, no code without the user):**
+SUPERSEDED by FIX-2 - the swap door IS the fresh-entry path (the
+reversal declares directly at the swap; no missed-fire window needed).
+Kept here for the record of how the design evolved.
+
+**The unwired whisper (verified Dec 5):** the eye's health/intact/conf
+fields were read by NO door - only v.dir. The Dec 1-4 exam showed the
+eye weakening (strong -> moderate, pullback deep) 3.5 hours before the
+flip it never acted on. SUPERSEDED: the user ordered the whisper heard
+(FIX-6) - not as a closer (his "one signal never closes" rule stands;
+only the flip closes) but as a TARGET-TIGHTENER. See FIX-6.
+
+**The M5 weakness (the user's grading, carried):** candidates for the
+next exam's data read - M5's eye flips fastest (whipsaw), M5 spread is
+the largest fraction of 1R, M5 churn is the highest. Possible future
+laws: parent-agreement (M5 forecasts only with the M15 eye), a higher
+vote floor on M5 only, or a wider room gate on M5. EVIDENCE FIRST: the
+v5.12 run's WITNESS + FORECAST + REFUSED rows decide - no law from
+theory (the Dec 1-5 lesson).
+
+---
+
+## FIX-6 (user-ordered): THE WHISPER DOOR - DETERIORATION TIGHTENS THE TARGET
+
+**The user's law (his words):** the whisper must be listened to - "when
+in these cases (signals deteriorating, pullback going deep but flip not
+done) then tp should be tightened considering bars progress. order has
+x amount profit, tp still faraway, whisper telling -> tp should fetch
+nearer." The MECHANISM of bringing it nearer is the agent's to design
+(his word). WITHDRAWN stays untouched (a flip = instant close, higher
+law than any whisper).
+
+**What the whisper IS (all computed today, read by no door - the fix
+wires them):** the same-TF eye's SVerdict - conf (strong/moderate/weak),
+health (pullback shallow/normal/deep), intact (the line in the sand).
+Stored at declaration: birthConf, birthHealth (new f fields).
+
+**THE USER'S INPUT LAW (Dec 5): new input "Health Monitoring",
+DEFAULT TRUE.** FALSE = the score is never computed - the TP stays
+exactly the birth target (v5.12 behavior byte-exact); every door,
+the trail, TIME UP unchanged. TRUE = the slider governs the target.
+
+**NO ACTIVE POINT (user confirmed): the slider is TIED TO THE
+FORECAST - it evaluates every closed bar from birth to death; there
+is no threshold to cross, no activation event. The score's own
+continuity IS the mechanism (a healthy young plan slides ~nothing;
+an aging plan drifts nearer continuously).**
+
+**THE CODE CHECK (Dec 5, user-ordered - the audit and its verdicts):**
+- NO slider-like functionality exists today: outside Perception's own
+  composition, v.health is read only by Hunt's DECISIVE trigger filter
+  (:169-171, a birth-time quality gate) and v.intact only in the
+  journal snapshot wording (:321). Neither manages a live contract.
+- f.tp is written EXACTLY TWICE in the whole codebase: ZeroF (0) and
+  the declaration (:333). No runtime mutation exists - the slider is
+  genuinely new ground.
+- The sync wire ALREADY carries TP changes: SyncStops reads dec.f.tp
+  live and PositionModify's whenever it differs (journal: "stops
+  synced"). A slid TP needs zero new plumbing on the position side;
+  the pending side rides FIX-3's SyncPending.
+- The trail writes ONLY f.sl (:464) - fields disjoint, no interference.
+- CONFLICT TABLE - all clean: TIME UP (the slider reads age, never
+  writes it) / WITHDRAWN (:417 precedes; a flip still closes instantly)
+  / REVERSED (a declared reversal still retires - the slider is not a
+  closer) / near-TP cap (ceiling = birth TP, already <= the v5.12 cap)
+  / room+cover+breath gates (birth-time entry gates; the slider
+  governs a LIVE contract's target - it cannot re-launder an entry)
+  / half-life (the pending dies at n/2 regardless of its stored TP)
+  / broker execution (a slid TP fills normally - "CLOSED TP (real)" -
+  the coupling door retires; no new exit vocabulary) / WIDTH LAW (the
+  line format shape unchanged, only its numbers move).
+- HONESTY GAP the audit forced (must-fix with FIX-6): f.tpMoney is
+  computed ONLY at declaration (:334) but displayed in the live row
+  (:509) and in TP REACHED (:384) - every slide MUST recompute it with
+  the declaration arithmetic, or the panel and the exam would lie
+  about the target's money.
+- Two more spec consequences: the water-mark uses CLOSED-bar extremes
+  (r[1] high/low - the closed-bar law; it never retreats), and FIX-4's
+  GVs must carry birthTP + birthConf/birthHealth + the water-mark so a
+  restored forecast slides correctly.
+- PLACEMENT: a management step AFTER the trail walk, BEFORE the ALT
+  trigger (after every door; a bar ended by TIME UP slides nothing).
+
+**THE SCORE'S INPUTS (per closed bar, same-TF) - there is NO activation
+event (user-confirmed: the slider is tied to the forecast); these three
+readings, all relative to BIRTH, feed the score:**
+- confidence: strong/moderate/weak (birth baseline stored)
+- pullback: shallow/normal/deep (birth baseline stored)
+- intact: the line in the sand (holds/lost).
+Relative to BIRTH, not absolute - a trade born moderate starts from its
+own baseline; only CHANGE from its own birth moves the score.
+
+**The tightening ladder - REPLACED by the user's third ruling (Dec 5):
+THE HEALTH SLIDER - gradual, both directions, no fixed snap points.**
+"you are fixing with fixed terms - i am asking it will be flexible and
+work gradually ... follow forecast watching like human do and back and
+forth between above current profit to birth tp." Per closed bar:
+1. THE HEALTH SCORE (0-100, equal weights, all relative to BIRTH):
+   conf strong/moderate/weak = 100/50/0; pullback shallow/normal/deep =
+   100/50/0; intact = 100/0; age = 100 x (1 - age/n) - the older the
+   plan without results, the closer the exit (the user's bars-progress
+   clause, now continuous).
+2. THE SLIDER: TP = floor + (birthTP - floor) x score/100, where
+   floor = water-mark (best favorable price seen) + 0.3 x ATR breathing
+   margin. Healthy+young -> TP ~ birth TP; deteriorating -> the TP
+   eases toward the floor (just above the best price); recovering ->
+   the TP eases back out - the same loop a human trader walks, back and
+   forth, never crossing the birth TP (the forecast's own ceiling) and
+   never behind price (the floor only rises - the water mark never
+   retreats). TIME UP at bar n stands untouched.
+3. The trail and the walked-SL law are untouched (the realized floor);
+   DEATH/SL/WITHDRAWN unchanged. A slid TP fills by the broker's
+   normal TP execution - "CLOSED TP (real)", no new exit vocabulary;
+   after that there is nothing to slide (coupling law).
+4. Every actual move rides the sync wire the same bar (position +
+   pending via FIX-3) and is journaled with its cause ("target eased:
+   score 62 - TP 3732.5 (was 3744.0)"), so the panel always shows the
+   forecast's CURRENT contract. The order never abandons the forecast:
+   the forecast is the master, TP/SL/trail are its instruments; the
+   forecast's own doors remain the only autobot closes (REVERSED/TIME
+   UP/DEAD/WITHDRAWN/chandelier + the broker's and the user's own
+   actions).
+
+**Journal (the exam grades the slider):** every ACTUAL move is
+journaled with its cause - "target eased: score 62 - TP 3732.5 (was
+3744.0)" (SYSTEM tag) + the usual "stops synced" TRADE row from the
+wire; unchanged scores write nothing (no per-bar noise). The WITNESS
+rows (v5.12) keep recording flips; slider rows join them, so the next
+run's data decides whether the living target earns its keep.
+
+**Honest edges (specced, not silent):**
+- born-deep trades: the pullback term sits at 0 from birth (a birth
+  baseline, not deterioration) - the score just starts lower; no false
+  positive from a birth condition.
+- an ALT pending untouched by the slider (no fill) still dies by the
+  half-life (FIX-3) - moving a paper target cannot create a fill.
+- TP already near the floor (the near-TP law's tight targets): the
+  slider's range floor..birthTP is simply small - it eases within it;
+  the ceiling law (never beyond birth TP) bounds every case.
+- WITHDRAWN dominates: flip closes instantly regardless of any score.
+
+**New constants:** DC_WH_RAIL 0.3 (x ATR - the breathing margin above
+the water mark). Score weights are equal by law (no constants); the
+slider's ceiling IS the birth TP (no new number).
+
+**sim additions (slider, hand-computed: entry 3700, birthTP 3744,
+water-mark 3712, rail 1.2 -> floor 3713.2):** Health Monitoring FALSE
+-> the TP never moves from birth (the v5.12 anchor byte-exact); every
+slide recomputes tpMoney honestly (the panel +$ matches the target); strong/shallow/intact
+age 2 -> score 95 -> TP 3742.5; moderate/normal age 5 -> score 62.5 ->
+TP 3732.5; weak/deep/broken age 8 -> score 5 -> TP 3714.7; recovery to
+strong age 6 -> score 85 -> TP 3739.4 (the slide back out); the floor
+never falls (water-mark monotonic); the ceiling never crossed (score
+100 clamps at 3744); TIME UP still ends at n; intact lost alone moves
+the score; SyncPending refreshes the resting order; a flip is still
+WITHDRAWN instantly (higher law than any slider); the forecast ROW
+recomposes with the current TP (ComposeLine re-run on every actual
+move - the 5.5-FINAL format byte-identical, only the values live).
+F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
+
+---
+
+## FIX-7 (user-ordered): THE PROFIT RATCHET - THE TRAIL'S SECOND STAGE (the SL part)
+
+**The root cause, re-verified in code (Dec 5):** the wall = the 12-bar
+window's extreme + DC_CH_K 2.2 ATR, walked at ch + DC_TRLBUF 0.3 ATR -
+~2.5 ATR behind a window that, in a young trade, still contains
+PRE-ENTRY bars. Journal evidence: all four walked losers kept their
+peak wall BELOW entry (locked nothing; -58.28 total), the two winners
+were rescued by TPs, not the wall. The trail worked; its geometry is
+too far back to protect a winner the user's size.
+
+**The user's acceptance (his words):** "once the trade is +1R, start
+walking the wall to a fraction of the highest price seen instead of
+the 12-bar low - much closer, locks much more; the price is it can be
+caught by ordinary noise." The design is the agent's, per his word.
+
+**The ratchet stage (alongside the chandelier, not replacing it):**
+- THE WATER MARK W: the best favorable extreme of CLOSED bars since
+  birth (buy: max of r[1].high each closed bar; sell: min of r[1].low)
+  - monotonic, never retreats (the closed-bar law).
+- ARMED when curR >= +1.0R (DC_RAT_AT 1.0) - before that, protection
+  is exactly today's wall (birth/chandelier), unchanged.
+- CANDIDATE: wall = W -/+ DC_RAT_K x ATR (DC_RAT_K 1.0 - ~1 ATR of
+  room behind the best price, vs today's 2.5 ATR + window lag).
+  Both candidates compete every bar; the better (higher for a buy)
+  is adopted - the never-behind law is untouched (a wall is only
+  ever improved, never widened).
+- No new user input: InpTrailFollow governs BOTH stages (off = stops
+  born fixed, v5.00 law). Constants only.
+- The EXITED fallback door stays on the chandelier line (conservative:
+  the broker wall may be tighter than the fallback - correct order).
+
+**The honest replay CORRECTION (found while answering "from when is
+it active", Dec 5):** the M15 loser peaked at only ~+0.75R (entry
+3749.5, risk 34 -> +1R = 3783.5; peak ~3775) - BELOW the +1R arming
+law the user chose - so the ratchet never arms on that trade and an
+earlier "+$21 locked" replay is WITHDRAWN. That trade's save belongs
+to FIX-6's slider (the age term eases the birth TP toward ~3732;
+price passes it on the way up -> filled ~+0.6R instead of -31.02).
+FIX-7's true showcase is a trade that PASSES +1R and then collapses:
+entry 3749.5, risk 34, price 3784 (+1.01R) -> ratchet wall 3780,
+adopted; price 3790 -> wall 3786 (never behind); the collapse fires
+it at ~+1.1R banked - where the as-built wall (2.5 ATR + window lag)
+would still sit near 3720 and the give-back would surrender ~2R. The
+exam will measure which instrument actually saves which trade - the
+journals decide, as always.
+
+**THE LINES (FIX-7 produces exactly these - nothing else):**
+- ONCE per contract, on the first bar the +1R law arms: SYSTEM row
+  "RATCHET armed at +1.01R - the wall follows the best price (1.0 x
+  ATR room)" (arming is monotonic - one row, never repeated).
+- THE MOVES: the EXISTING "stops synced: SL ... TP ..." wording is
+  UNTOUCHED (WIDTH LAW - text the user liked; the wire is shared by
+  both trail stages; the exam tells the stages apart by the armed row
+  and the wall level, not by new words).
+- THE CLOSES: unchanged - the broker's "CLOSED SL ... (real)" or the
+  fallback "EXITED chandelier at ... (xR)".
+- THE FORECAST ROW: recomposes with the CURRENT wall (same law as
+  FIX-6's current target - the 5.5-FINAL format byte-identical, the
+  values live; the PLAN rows keep the birth words).
+
+**Conflict table (all clean):** the TP slider (FIX-6) is INTENT, the
+ratchet is the REALIZED floor - independent instruments of one
+forecast; a tighter wall may fire before a slid TP (normal broker SL
+close, honest) / TIME UP unchanged / WITHDRAWN unchanged / never-
+behind unchanged / trail OFF = no ratchet / FIX-4's GVs carry W and
+the birth fields so a restored forecast ratchets correctly.
+
+**sim additions (hand-computed, entry 3700, risk 11.2, ATR 4):**
+below +1R the ratchet is silent (chandelier candidate decides);
+c1 3715 (+1.34R), W from closed highs 3715.8 -> ratchet wall 3711.8
+adopted over the worse chandelier candidate; price falls, W static ->
+candidate static (never behind); the corrected showcase (passes +1R -> arms -> locks;
+a peak BELOW +1R leaves the ratchet silent - that case belongs to the
+FIX-6 slider); a noise catch fires the walked wall (EXITED SL,
+honest row); trail OFF -> no ratchet at all (byte-exact v5.12).
+F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
+
+---
+
+*This file is the gate: a fix here is BUILDABLE only on the user's word.*
+
+

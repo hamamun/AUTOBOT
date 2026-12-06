@@ -3,7 +3,8 @@
 # the just-closed candle). The sim converts to MQL series order. Expected verdicts
 # come from abb.md Ch4, NOT from the code.
 import math
-ATR=0.8; POINT=0.01; DIGITS=2; HN_COOL=20; HN_AT=0.5; HN_SPREAD=0.10
+ATR=0.8; POINT=0.01; DIGITS=2; HN_AT=0.5; HN_SPREAD=0.10
+# (HN_COOL is retired in v5.13 - FIX-1: the cooldown IS the forecast's own n)
 EPS=1e-9
 def dbl(x): return f"{x:.2f}"
 class Verdict:
@@ -21,7 +22,13 @@ class Hunt:
     def __init__(s, name, spread_pts, yH, yL):
         s.name=name; s.spread=spread_pts; s.yH=yH; s.yL=yL
         s.hasFire=False; s.fireT=0; s.fireLvl=0.0; s.lastKey=""
+        s.coolOn=False; s.coolLvl=0.0; s.coolT=0; s.coolBars=0
         s.journal=[]; s.watch=""; s.need=""; s.event=""
+    def NoteForecast(s, lvl, bars):
+        # THE ZONE'S OWN CLOCK (v5.13 FIX-1): the decision notes the
+        # declared forecast - the zone goes silent for its OWN n bars
+        if bars<=0: return
+        s.coolOn=True; s.coolLvl=lvl; s.coolT=s.fireT; s.coolBars=bars
     def Update(s, eye, tide_dir, tide_ready=True, clk="OPEN", t=1):
         s.watch=s.need=s.event=""
         v=eye.v
@@ -121,9 +128,9 @@ class Hunt:
                 matched=False
                 s.watch="skip: against the H4 tide - pullbacks only (rejections still hunted)"
         if matched:
-            shift=(t-s.fireT) if s.hasFire else 999
-            if s.hasFire and s.fireT!=t and abs(c1-s.fireLvl)<=HN_AT*atr+EPS and shift<=HN_COOL:
-                s.event=f"cooldown: {dbl(s.fireLvl)} - {HN_COOL-shift} bars left"
+            shift=(t-s.coolT) if s.coolOn else 999
+            if s.coolOn and s.fireT!=t and abs(c1-s.coolLvl)<=HN_AT*atr+EPS and shift<=s.coolBars:
+                s.event=f"cooldown: {dbl(s.coolLvl)} - {s.coolBars-shift} bars left"
             else:
                 s.hasFire=True; s.fireT=t; s.fireLvl=lvl
                 gr="A" if nAt>=2 else "B"
@@ -133,7 +140,7 @@ class Hunt:
                 if key!=s.lastKey:
                     s.lastKey=key
                     s.journal.append(f"{s.name}: {trig}{' ' if isBreak else ' at '+lname+' '}{dbl(lvl)} [{gr}]")
-                s.event=f"FIRED: {trig}{where} {dbl(lvl)} [{gr}] - {HN_COOL} bars"
+                s.event=f"FIRED: {trig}{where} {dbl(lvl)} [{gr}]"
         elif wname!="" and s.watch=="":
             dw={1:"UP",-1:"DOWN",0:"RANGE"}[v.dir]
             iw="edges" if v.dir==0 else ("intact" if v.intact else "BROKEN")
@@ -163,9 +170,23 @@ b2=Eye([(5992.4,5993.0,5991.8,5992.6,100),(5992.0,5992.6,5991.4,5992.2,100),
         (5991.6,5992.2,5991.0,5991.8,100),(5991.2,5991.8,5990.6,5991.4,100),
         (5990.9,5991.5,5990.3,5991.1,100),(5990.6,5991.0,5989.5,5990.7,150)],
        up,swHiP=[6002.0],swLoP=[5990.4])
+hA.NoteForecast(5990.40, 20)   # v5.13: the decision declared - the zone's OWN clock starts
 hA.Update(b2,1,t=103)
 check("S2 cooldown suppresses re-fire",hA.event,"cooldown: 5990.40 - 17 bars left")
 check("S2 journal written exactly once",str(len(hA.journal)),"1")
+# S2b (v5.13): a REFUSED fire was never noted -> the zone silences nothing
+hB=Hunt("M5",5,6010.0,5989.0); hB.Update(e1,1,t=100)   # fires; the gates refuse it - no NoteForecast
+hB.Update(b2,1,t=103)
+check("S2b a refused fire silences nothing (re-fires)", hB.event, "FIRED")
+check("S2b the ban is lifted (two journal rows)", str(len(hB.journal)), "2")
+# S2c (v5.13): the zone's OWN n runs the clock - a short plan's silence ends early
+hC=Hunt("M5",5,6010.0,5989.0); hC.Update(e1,1,t=100); hC.NoteForecast(5990.40,4)
+hC.Update(b2,1,t=103)
+check("S2c the zone's own n (4 bars, 3 spent -> 1 left)",
+      hC.event,"cooldown: 5990.40 - 1 bars left")
+hC.Update(b2,1,t=105)                                  # past its own n -> silence gone
+check("S2c the silence ends at the forecast's own n", hC.event, "FIRED")
+check("S2c the silence's end re-journals (two rows)", str(len(hC.journal)), "2")
 # S3/S4: downtrend, close breaks the LL; momentum trigger meets the FLOW gate
 dn=Verdict(dir=-1,line="DOWN strong - young - intact - pullback normal",jitter=0,health=1,intact=True)
 e3=Eye([(5986.6,5987.2,5986.0,5986.8,100),(5986.2,5986.8,5985.6,5986.4,100),
