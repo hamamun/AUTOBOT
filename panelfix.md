@@ -75,6 +75,38 @@ so a size-11 override keys off that existing marker; row height stays
 17 px unless the user says otherwise - an 11 px header may want a
 couple of extra pixels on its own row later (user's call at review).
 
+### P-3 PROPOSED (the agent's guess on the user's ask, 2026-11-24 - RECORDED, NOT BUILT): the AUTOTRADING rows in the P-2 grammar
+The user asked: "can you guess what should be now when autotrading
+open? how it should show?" - the agent's guess, same grammar as P-2.
+Today's code (Hands.mqh Compose()): open = "M5  B buy <entry> <lots>
+SL<..> TP<..> +$<..> a<price>" / "S sell ... b<price>"; pending =
+"B buy pending <px> <lots> SL TP a/b<price>"; blank when flat.
+The guess (placeholders only - screenshot data is demonstration):
+    OPEN:    M5 [SELL] E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P-$+XX.XX N-XXXX.XX
+    PENDING: M5 [SELL] PENDING E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX N-XXXX.XX
+- mapping: [BUY]/[SELL] caps; E- filled entry; L- lots; SL-/TP- broker
+  stops; P- floating dollars (open row only - a pending has none);
+  N- the now-price (the ask-for-buy / bid-for-sell law stays in the
+  CODE untouched - the a/b letter no longer shows, direction is in
+  the brackets). Same sources for every field - SHOWING ONLY.
+- the agent's stated guesses the user must confirm:
+  (1) NO branch letter on this row (the FORECAST row above carries
+      -A/-B; the trade row does not repeat it).
+  (2) SIGN: unlike the forecast, floating profit CAN be negative
+      here (real trade) - guess: sign after the $ -> "P-$+18.17" /
+      "P-$-18.17" (today's code already signs +$/-$, abs kept).
+  (3) NO D- duration on this row (the forecast row above shows
+      D-~XXB; adding it would need Compose() to read the forecast -
+      more touching than needed for cosmetics).
+  (4) The PENDING row gets the PENDING marker word, no P- field.
+- scope note: this row lives in Hands.mqh Compose() -> Compose() is
+  ADDED to this gate's in-scope composition regions when built
+  (words/format only; no data, law, or number changes).
+- width: open row ~56 -> ~66 chars - the same class as the P-2 row,
+  rides the SAME later width+height pass (the user's 67-char note).
+- status: PROPOSED - the user's rulings + the build word still to
+  come. NOTHING BUILT.
+
 ### P-2 PROPOSED (the user's draft, 2026-11-24 - RECORDED, NOT BUILT): the FORECAST row format
 The user's new format, for each of the 3 TFs WHEN a forecast is live
 (none-live rows keep today's blank "-" - the user's word):
