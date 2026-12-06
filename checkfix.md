@@ -357,6 +357,52 @@ wires them):** the same-TF eye's SVerdict - conf (strong/moderate/weak),
 health (pullback shallow/normal/deep), intact (the line in the sand).
 Stored at declaration: birthConf, birthHealth (new f fields).
 
+**THE USER'S INPUT LAW (Dec 5): new input "Health Monitoring",
+DEFAULT TRUE.** FALSE = the score is never computed - the TP stays
+exactly the birth target (v5.12 behavior byte-exact); every door,
+the trail, TIME UP unchanged. TRUE = the slider governs the target.
+
+**NO ACTIVE POINT (user confirmed): the slider is TIED TO THE
+FORECAST - it evaluates every closed bar from birth to death; there
+is no threshold to cross, no activation event. The score's own
+continuity IS the mechanism (a healthy young plan slides ~nothing;
+an aging plan drifts nearer continuously).**
+
+**THE CODE CHECK (Dec 5, user-ordered - the audit and its verdicts):**
+- NO slider-like functionality exists today: outside Perception's own
+  composition, v.health is read only by Hunt's DECISIVE trigger filter
+  (:169-171, a birth-time quality gate) and v.intact only in the
+  journal snapshot wording (:321). Neither manages a live contract.
+- f.tp is written EXACTLY TWICE in the whole codebase: ZeroF (0) and
+  the declaration (:333). No runtime mutation exists - the slider is
+  genuinely new ground.
+- The sync wire ALREADY carries TP changes: SyncStops reads dec.f.tp
+  live and PositionModify's whenever it differs (journal: "stops
+  synced"). A slid TP needs zero new plumbing on the position side;
+  the pending side rides FIX-3's SyncPending.
+- The trail writes ONLY f.sl (:464) - fields disjoint, no interference.
+- CONFLICT TABLE - all clean: TIME UP (the slider reads age, never
+  writes it) / WITHDRAWN (:417 precedes; a flip still closes instantly)
+  / REVERSED (a declared reversal still retires - the slider is not a
+  closer) / near-TP cap (ceiling = birth TP, already <= the v5.12 cap)
+  / room+cover+breath gates (birth-time entry gates; the slider
+  governs a LIVE contract's target - it cannot re-launder an entry)
+  / half-life (the pending dies at n/2 regardless of its stored TP)
+  / broker execution (a slid TP fills normally - "CLOSED TP (real)" -
+  the coupling door retires; no new exit vocabulary) / WIDTH LAW (the
+  line format shape unchanged, only its numbers move).
+- HONESTY GAP the audit forced (must-fix with FIX-6): f.tpMoney is
+  computed ONLY at declaration (:334) but displayed in the live row
+  (:509) and in TP REACHED (:384) - every slide MUST recompute it with
+  the declaration arithmetic, or the panel and the exam would lie
+  about the target's money.
+- Two more spec consequences: the water-mark uses CLOSED-bar extremes
+  (r[1] high/low - the closed-bar law; it never retreats), and FIX-4's
+  GVs must carry birthTP + birthConf/birthHealth + the water-mark so a
+  restored forecast slides correctly.
+- PLACEMENT: a management step AFTER the trail walk, BEFORE the ALT
+  trigger (after every door; a bar ended by TIME UP slides nothing).
+
 **Whisper active (per closed bar, same-TF):**
 - conf dropped below birth (strong->moderate, or any->weak), OR
 - pullback deeper than birth (health increased), OR
@@ -415,7 +461,9 @@ the water mark). Score weights are equal by law (no constants); the
 slider's ceiling IS the birth TP (no new number).
 
 **sim additions (slider, hand-computed: entry 3700, birthTP 3744,
-water-mark 3712, rail 1.2 -> floor 3713.2):** strong/shallow/intact
+water-mark 3712, rail 1.2 -> floor 3713.2):** Health Monitoring FALSE
+-> the TP never moves from birth (the v5.12 anchor byte-exact); every
+slide recomputes tpMoney honestly (the panel +$ matches the target); strong/shallow/intact
 age 2 -> score 95 -> TP 3742.5; moderate/normal age 5 -> score 62.5 ->
 TP 3732.5; weak/deep/broken age 8 -> score 5 -> TP 3714.7; recovery to
 strong age 6 -> score 85 -> TP 3739.4 (the slide back out); the floor
