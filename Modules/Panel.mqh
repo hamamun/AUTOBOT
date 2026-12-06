@@ -23,10 +23,16 @@
 
 #define OBJ_P     "AB1_"
 #define OBJ_S     "AB2_"
-#define P_FONT    10
+#define P_FONT    10                                 // ALL text size 10 (P-1, the user's law)
+#define P_FONT_TITLE 11                               // size 11: the brand + section headers only (P-1)
+#define P_FONTNAME  "Cascadia Mono"                   // the panel font (P-1, the user's pick)
+#define P_PANEL_BG  C'0,56,71'                        // #003847 - the panel background (P-1, both panels)
+#define P_MAINW_CHARS 118                             // MAIN fixed width budget in chars (P-6, the user's word)
+#define P_SECW_CHARS  101                             // SECONDARY fixed width budget in chars (P-6)
 #define P_ROWH    (P_FONT + 7)
 #define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
-#define P_MAXROWS 26
+#define P_MAXROWS 27                                  // 26+1 (the approved builder note): the P-5 status
+                                                      // row + the session-note row must both fit
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber
@@ -38,6 +44,32 @@
 #define CLR_INFO  C'110,168,220'                     // steel - info (flow/cooldown)
 
 int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
+
+//--- P-6: the widths are CONSTANTS - the panel no longer breathes with
+//    content (the user's finding: autosize left dead space - the old
+//    measure ran in the wrong font AND the width resized every frame).
+//--- P-4: one MT5 label wears ONE color - the word-colored rows are
+//    painted as SEGMENTS: side-by-side labels, x advanced by the exact
+//    TextGetSize pixel width of each segment (monospace-safe).
+string g_segTxt[P_MAXROWS][8];
+color  g_segCol[P_MAXROWS][8];
+int    g_segCnt[P_MAXROWS];
+string g_dashRow = "";                              // the "- - - -" separator text (per panel, P-8)
+
+void Panel_ResetSegs()
+  {
+   for(int i = 0; i < P_MAXROWS; i++) g_segCnt[i] = 0;
+  }
+
+bool Panel_Seg(int row, string txt, color c)
+  {
+   if(row < 0 || row >= P_MAXROWS) return(false);
+   int k = g_segCnt[row];
+   if(k >= 8 || txt == "") return(false);
+   g_segTxt[row][k] = txt; g_segCol[row][k] = c;
+   g_segCnt[row]++;
+   return(true);
+  }
 
 //----------------------------------------------------------------
 // WIDTH LAW v4.03: the per-char width is MEASURED ONCE with
@@ -55,6 +87,8 @@ void Panel_MeasureChar()
    g_charwOK = true;
    string probe = "XAUUSDm | metals | OPEN | spread 0000 pts | sv 00:00:00";
    uint pw = 0, ph = 0;
+   TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font (the P-6 fix: the old
+                                       // measure ran in the default font -> ~25% dead space)
    if(TextGetSize(probe, pw, ph) && pw > 0)
       g_charw = (int)((pw + StringLen(probe) - 1) / StringLen(probe));
   }
@@ -67,11 +101,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
    Panel_MeasureChar();
-   int maxLen = 0;
-   for(int i=0; i<n; i++)
-      if(rows[i] != "---" && StringLen(rows[i]) > maxLen)
-         maxLen = StringLen(rows[i]);
-   int w = maxLen * g_charw + 30;
+   int w = (pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30;   // P-6: the fixed budgets
    if(w < 300) w = 300;
    // WIDTH LAW v2: the panel may use the whole chart, never more than the
    // chart (x0 aware, so the secondary column right of the main obeys too).
@@ -80,12 +110,18 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
    if(w > cap) w = cap;
    int h = n * P_ROWH + 14;
+   //--- the "- - - -" separator text (P-8, the user's word: dashes instead
+   //    of the solid line), sized to this panel's character budget
+   int pairs = (w - 30) / (2 * g_charw);
+   if(pairs < 8) pairs = 8;
+   g_dashRow = "";
+   for(int d = 0; d < pairs; d++) g_dashRow += "- ";
 
    string bg = pfx + "BG";
    if(ObjectFind(0, bg) < 0)
      {
       ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, bg, OBJPROP_BGCOLOR, C'16,20,28');
+      ObjectSetInteger(0, bg, OBJPROP_BGCOLOR, P_PANEL_BG);
       ObjectSetInteger(0, bg, OBJPROP_BORDER_TYPE, BORDER_FLAT);
       ObjectSetInteger(0, bg, OBJPROP_COLOR, C'54,62,76');
       ObjectSetInteger(0, bg, OBJPROP_SELECTABLE, false);
@@ -123,38 +159,85 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
      {
       string nm = pfx + "R" + IntegerToString(i);
       string dv = pfx + "DV" + IntegerToString(i);
+      string dsn = pfx + "DS" + IntegerToString(i);
       if(i >= n)
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
          if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
+         if(ObjectFind(0, dsn) >= 0) ObjectDelete(0, dsn);
+         for(int k = 0; k < 8; k++)
+           {
+            string sn = nm + "S" + IntegerToString(k);
+            if(ObjectFind(0, sn) >= 0) ObjectDelete(0, sn);
+           }
          continue;
         }
-      if(rows[i] == "---")                            // divider line
+      if(rows[i] == "---")                            // the "- - - -" divider (P-8, the user's word)
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
-         if(ObjectFind(0, dv) < 0)
+         if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);   // the old solid-line form is gone
+         if(ObjectFind(0, dsn) < 0)
            {
-            ObjectCreate(0, dv, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-            ObjectSetInteger(0, dv, OBJPROP_BGCOLOR, C'44,52,64');
-            ObjectSetInteger(0, dv, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-            ObjectSetInteger(0, dv, OBJPROP_COLOR, C'44,52,64');
-            ObjectSetInteger(0, dv, OBJPROP_SELECTABLE, false);
-            ObjectSetInteger(0, dv, OBJPROP_HIDDEN, true);
-            ObjectSetInteger(0, dv, OBJPROP_BACK, false);
+            ObjectCreate(0, dsn, OBJ_LABEL, 0, 0, 0);
+            ObjectSetString(0, dsn, OBJPROP_FONT, P_FONTNAME);
+            ObjectSetInteger(0, dsn, OBJPROP_FONTSIZE, P_FONT);
+            ObjectSetInteger(0, dsn, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, dsn, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, dsn, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
            }
-         ObjectSetInteger(0, dv, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-         ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, x0 + 10);
-         ObjectSetInteger(0, dv, OBJPROP_YDISTANCE, 12 + i * P_ROWH + P_ROWH/2);
-         ObjectSetInteger(0, dv, OBJPROP_XSIZE, w - 28);
-         ObjectSetInteger(0, dv, OBJPROP_YSIZE, 1);
+         ObjectSetInteger(0, dsn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+         ObjectSetInteger(0, dsn, OBJPROP_XDISTANCE, x0 + 10);
+         ObjectSetInteger(0, dsn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+         ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);
+         ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);
          continue;
         }
       if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
+      if(ObjectFind(0, dsn) >= 0) ObjectDelete(0, dsn);
+      //--- P-4: a segmented row paints as side-by-side colored labels
+      if(g_segCnt[i] > 0)
+        {
+         int sx = x0 + 10;
+         for(int k = 0; k < g_segCnt[i]; k++)
+           {
+            string sn = nm + "S" + IntegerToString(k);
+            if(ObjectFind(0, sn) < 0)
+              {
+               ObjectCreate(0, sn, OBJ_LABEL, 0, 0, 0);
+               ObjectSetString(0, sn, OBJPROP_FONT, P_FONTNAME);
+               ObjectSetInteger(0, sn, OBJPROP_FONTSIZE, P_FONT);
+               ObjectSetInteger(0, sn, OBJPROP_SELECTABLE, false);
+               ObjectSetInteger(0, sn, OBJPROP_HIDDEN, true);
+               ObjectSetInteger(0, sn, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+              }
+            ObjectSetInteger(0, sn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+            ObjectSetInteger(0, sn, OBJPROP_XDISTANCE, sx);
+            ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+            ObjectSetString(0, sn, OBJPROP_TEXT, g_segTxt[i][k]);
+            ObjectSetInteger(0, sn, OBJPROP_COLOR, g_segCol[i][k]);
+            uint sw = 0;
+            TextGetSize(g_segTxt[i][k], sw);
+            sx += (int)sw;
+           }
+         for(int k = g_segCnt[i]; k < 8; k++)
+           {
+            string sn = nm + "S" + IntegerToString(k);
+            if(ObjectFind(0, sn) >= 0) ObjectDelete(0, sn);
+           }
+         if(ObjectFind(0, nm) >= 0) ObjectSetString(0, nm, OBJPROP_TEXT, " ");
+         continue;
+        }
+      for(int k = 0; k < 8; k++)
+        {
+         string sn = nm + "S" + IntegerToString(k);
+         if(ObjectFind(0, sn) >= 0) ObjectDelete(0, sn);
+        }
       if(ObjectFind(0, nm) < 0)
         {
          ObjectCreate(0, nm, OBJ_LABEL, 0, 0, 0);
-         ObjectSetString(0, nm, OBJPROP_FONT, "Consolas");
-         ObjectSetInteger(0, nm, OBJPROP_FONTSIZE, P_FONT);
+         ObjectSetString(0, nm, OBJPROP_FONT, P_FONTNAME);
+         ObjectSetInteger(0, nm, OBJPROP_FONTSIZE,
+                          (cols[i] == CLR_HEAD ? P_FONT_TITLE : P_FONT));
          ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, nm, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, nm, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);

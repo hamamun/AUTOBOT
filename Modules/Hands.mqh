@@ -227,7 +227,7 @@ public:
             OnPositionGone(dec);
         }
 
-      Compose();
+      Compose(dec);
      }
 
    //----------------------------------------------------------------
@@ -512,9 +512,12 @@ public:
 
    //----------------------------------------------------------------
    // THE ROW - the real trade; ONE price at the end: ask for buys,
-   // bid for sells (the user's law)
+   // bid for sells (the user's law - unchanged in the CODE, now NAMED
+   // on the row per panelfix P-3: BID:/ASK:). The branch letter and
+   // the TP-distance parenthetical are the SHOW pass-through from the
+   // decision (display wiring only - tpMoney stays Decision's own).
    //----------------------------------------------------------------
-   void Compose()
+   void Compose(CDecision &dec)
      {
       if(ticket > 0 && PositionSelectByTicket(ticket))
         {
@@ -527,11 +530,21 @@ public:
          bool   buy = (pt == POSITION_TYPE_BUY);
          double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                            : SymbolInfoDouble(_Symbol, SYMBOL_BID));
-         line = tfName + "  " + (buy ? "B buy " : "S sell ") +
-                DoubleToString(op, _Digits) + " " + DoubleToString(vl, 2) +
-                " SL" + DoubleToString(sl, _Digits) + " TP" + DoubleToString(tp, _Digits) +
-                (pf >= 0 ? " +$" : " -$") + DoubleToString(MathAbs(pf), 2) +
-                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+         //--- the P-3 OPEN row (panelfix.md, the user's byte-exact form;
+         //    the branch LETTER is dynamic - the confirmed ruling)
+         string bl = (dec.f.branch == "BASE" ? "B" : "A");
+         line = tfName + " " + bl + " " + (buy ? "[BUY]" : "[SELL]") +
+                " E:" + DoubleToString(op, _Digits) +
+                " L:" + DoubleToString(vl, 2) +
+                " SL:" + DoubleToString(sl, _Digits) +
+                " TP:" + DoubleToString(tp, _Digits) +
+                " P/L:$" + (pf >= 0 ? "+" : "-") + DoubleToString(MathAbs(pf), 2);
+         if(dec.f.tpMoney > 0)                       // the TP-distance money =
+           {                                          // floating P/L minus the
+            double gap = pf - dec.f.tpMoney;          // forecast's profit-at-TP
+            line += " (" + (gap >= 0 ? "+$" : "-$") + DoubleToString(MathAbs(gap), 2) + ")";
+           }
+         line += (buy ? " ASK:" : " BID:") + DoubleToString(px, _Digits);
         }
       else if(pendTicket > 0 && OrderSelect(pendTicket))
         {
@@ -543,10 +556,14 @@ public:
          bool   buy = (otype == ORDER_TYPE_BUY_LIMIT);
          double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                            : SymbolInfoDouble(_Symbol, SYMBOL_BID));
-         line = tfName + "  " + (buy ? "B buy pending " : "S sell pending ") +
-                DoubleToString(opx, _Digits) + " " + DoubleToString(ovl, 2) +
-                " SL" + DoubleToString(osl, _Digits) + " TP" + DoubleToString(otp, _Digits) +
-                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+         //--- the P-3 PENDING row (panelfix.md, the user's byte-exact form)
+         line = tfName + " " + bl + " " + (buy ? "[BUY]" : "[SELL]") +
+                " PENDING" +
+                " E:" + DoubleToString(opx, _Digits) +
+                " L:" + DoubleToString(ovl, 2) +
+                " SL:" + DoubleToString(osl, _Digits) +
+                " TP:" + DoubleToString(otp, _Digits) +
+                (buy ? " ASK:" : " BID:") + DoubleToString(px, _Digits);
         }
       else
          line = "";                        // the blank stays, like forecast

@@ -89,6 +89,11 @@ Trail:"/"on"/"off") - format, not data.
 
 ## THE FIX LIST
 
+**BUILT 2026-11-24, on the user's word ("include that and implement
+panelfix.md") - the full cosmetic chapter is in the code. Sim verdict:
+271/271 decision checks PASS (256 updated + 15 new S64 source-lint and
+width checks) + the hunt suite ALL PASS. Awaiting the user's F7.**
+
 (the item sections below carry the full discussion history; THE FINAL
 SPEC block here under is the consolidated source of truth for the
 build - where a draft above disagrees with it, THE FINAL SPEC wins)
@@ -136,12 +141,30 @@ P-6 FIXED WIDTHS: MAIN panel = a constant 118-character budget;
     breathing; the chart-width cap stays as off-screen safety;
     quiet-day right space is BY DESIGN (the user's chosen tradeoff).
 P-7 SECTION VIEW: DROPPED by the user ("none. forget that") - the
-    current 1-px divider lines stay exactly as they are today.
-BUILDER NOTE (required, painter-only, rides the build word): with
-    P-5 the OPEN face = 26 rows = the P_MAXROWS cap, and 27 when the
-    session-note row shows -> P_MAXROWS must rise 26->27 at build,
-    else the bottom "M30 trade:" row clips when the note appears.
-    (Unused rows self-delete; painter-only change.)
+    current dividers stay - AND THEN AMENDED the same day (the user's
+    word): the separators become DASHES "- - - - -" instead of the
+    solid 1-px line (recorded as P-8 below). Nothing else of P-7.
+BUILDER NOTE (approved by the user, "okay", 2026-11-24): with P-5 the
+    OPEN face = 26 rows = the P_MAXROWS cap, and 27 when the
+    session-note row shows -> P_MAXROWS raised 26->27 at build.
+    DONE (Panel.mqh).
+P-8 THE DASHED SEPARATORS (the user's word, 2026-11-24 - BUILT):
+    every "---" divider row now paints a text row of "- - - - " glyphs
+    (dim, Cascadia, sized to the panel's character budget: 59 pairs on
+    the main, 50 on the secondary) instead of the solid 1-px
+    rectangle. The old rectangle form is deleted; the text form is
+    per-row (pfx+"DS"+i) and self-cleans.
+BUILD RECORD (what the oracle forced, on record honestly):
+    (a) the first Hands compose used the full branch word ("BASE") -
+        the sim caught it ("M5 BASE [BUY]...") and it was fixed to the
+        branch LETTER per the user's confirmed ruling #1 (B = branch
+        letter, dynamic). The row now reads "M5 B [BUY]..." / "M5 A
+        [SELL]...".
+    (b) the P-2 width note ("70 rendered on 3-dec gold") was WRONG -
+        the compose keeps today's 2-decimal prices (%.2f, like the
+        old row), so the P-2 row is 67 characters on EVERY symbol,
+        exactly the user's ruling. The Hands rows keep _Digits prices
+        (today's behavior) - the ~88-90 P-3 width stands.
 
 ### P-1 THE SPEC (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
 This is the spec of record for the panel cosmetics. Per the gate law:

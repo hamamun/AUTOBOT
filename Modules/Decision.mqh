@@ -775,11 +775,15 @@ public:
 
    void ComposeLine()
      {
-      string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format
-      string dw = (f.dirn > 0 ? "buy" : "sell");
-      string tpPart = StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney);
-      f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s ~%db",
-                            bl, dw, f.entry, f.lots, f.sl, tpPart, f.durBars);
+      //--- the P-2 row (panelfix.md, the user's format): the branch join
+      //    stays "-A" (the user's ruling); every label-figure pair uses
+      //    ":" (the user's law: a dash reads like the negative sign);
+      //    the branch letter is DYNAMIC - whatever the forecast declared;
+      //    the numbers keep today's 2-decimal compose - SHOWING ONLY
+      string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format -> P-2
+      string dw = (f.dirn > 0 ? "[BUY]" : "[SELL]");
+      f.line = StringFormat("-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB",
+                            bl, dw, f.entry, f.lots, f.sl, f.tp, f.tpMoney, f.durBars);
      }
   };
 #endif // DECISION_MQH
