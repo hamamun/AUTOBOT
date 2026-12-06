@@ -240,6 +240,40 @@ The user's new format, for each of the 3 TFs WHEN a forecast is live
 - status: SPEC COMPLETE (all rulings resolved) - awaiting the build
   word. NOTHING BUILT.
 
+### P-4 THE COLOR LAW (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
+"all fonts of all rows at main and secondery panel will use #7A8492
+no multi color except below":
+1. EXCEPTION (already set): header font color stays amber - the brand
+   row (CLR_TITLE) + the section headers (CLR_HEAD). User-decided.
+2. EXCEPTION: in the FORECAST row the direction WORD ONLY -
+   "SELL" red, "buy" green - "not full row". The rest of the row dim.
+3. EXCEPTION: "the profit will be green and loss will be red" -
+   forecast P:$XX.XX is always profit (the user's own law: a forecast
+   never declares negative) -> always green; AUTOTRADING P/L:$ signs
+   both ways -> green when positive, red when negative.
+- EVERYTHING ELSE GOES DIM #7A8492, both panels: trend rows (lose the
+  jade/coral direction paint), TIDE + FLOW (lose steel), status row +
+  PLAN tree rows (lose light slate), event rows (already dim), blank
+  rows (already dim). The FIRING/cooldown highlights on the secondary
+  panel also go dim.
+- THE TECHNICAL FACT (disclosed to the user, in-gate): one MT5 label
+  wears ONE color - a word-colored row must be painted as SEGMENTS
+  (several labels side by side, x from monospace char counts). The
+  painter gains a segment renderer for the colored rows; composers
+  emit the segments. SHOWING ONLY - no data, law, or number changes.
+- CLARIFICATIONS ASKED (awaiting the user's word):
+  (1) the direction WORD in the AUTOTRADING rows ([SELL]/[BUY]) -
+      colored too, same rule? Advice: YES, one rule everywhere.
+  (2) the TP-distance parenthetical "(-$XX.XX)" in AUTOTRADING -
+      it is distance-to-TP, not profit/loss. Advice: keep DIM.
+  (3) warning rows (market closed / spread too wide) - dim like all,
+      or keep amber as the alarm voice? Advice: KEEP AMBER.
+  (4) which red/green: the existing palette pair (jade #48BB85 /
+      coral #E76F5C, tuned for dark backgrounds) or pure red/green?
+      Advice: the palette pair.
+- status: RECORDED - clarifications + build word pending. NOTHING
+  BUILT.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - a panel WIDTH + HEIGHT pass: the user will set the panel width
   (with the height in mind) later. Await the user's numbers and word.
