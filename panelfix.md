@@ -89,7 +89,59 @@ Trail:"/"on"/"off") - format, not data.
 
 ## THE FIX LIST
 
-(blank - awaiting the user's items)
+(the item sections below carry the full discussion history; THE FINAL
+SPEC block here under is the consolidated source of truth for the
+build - where a draft above disagrees with it, THE FINAL SPEC wins)
+
+### THE FINAL SPEC (consolidated 2026-11-24, every ruling verified against the user's words in chat)
+P-1 THEME: background #003847 BOTH panels; font Cascadia Mono;
+    size 10 ALL text; size 11 the brand "AUTOBOT vXX" + size 11 ALL
+    section headers (main: TREND / FORECAST / AUTOTRADING; secondary:
+    OPPORTUNITY / PLAN (how decided)); section titles KEEP gold
+    amber; repaint cadence KEEP tick + 1s; everything else unchanged.
+P-2 FORECAST ROW (live rows only; blank stays blank when none live):
+    M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB
+    (-A/-B dynamic branch join; ":" separators; P- never negative;
+    67 chars template / 70 rendered on 3-dec gold)
+P-3 TRADE ROWS (blank stays blank when flat):
+    OPEN:    M5 B [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P/L:$+XX.XX (-$XX.XX) BID:XXXX.XX
+    PENDING: M5 B [SELL] PENDING E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX BID:XXXX.XX
+    (B dynamic bare; the parenthetical = floating P/L minus the
+    profit-at-CURRENT-TP, painted DIM; BID:/ASK: per side - sell to
+    bid, buy to ask, the code law unchanged; P/L signs BOTH ways here
+    - the real trade; tpMoney/branch pass-through into the show =
+    the only seam, display wiring only)
+P-4 COLOR LAW: EVERY row on BOTH panels is #7A8492 dim - no multi
+    color - EXCEPT: (a) brand + section headers amber (gold);
+    (b) the direction WORD [SELL] red / [BUY] green - word only,
+    rest of the row dim - in the FORECAST row AND the AUTOTRADING
+    rows; (c) profit green / loss red - jade #48BB85 / coral
+    #E76F5C - the forecast P: is always green (never negative), the
+    trade P/L: signs both ways; (d) warning rows DIM (the user's
+    word over the agent's amber advice); (e) the (-$..) TP-distance
+    figure DIM. Word-colored rows are painted as side-by-side label
+    segments (one MT5 label = one color; monospace x-math).
+P-5 STATUS ROW: ONE dim row immediately below the "A U T O T R A D I
+    N G" header, before the trade rows, the user's fixed order, all
+    dim incl. the on/off words (no red/green):
+    Place SL: on/off | Auto Trading: on/off | Health Trail: on/off
+    (live input states read every paint: InpTrailFollow /
+    InpAutoTrade / InpHealthMonitor - confirmed by the user 1-3 all
+    yes; one row for all 3 TFs)
+P-6 FIXED WIDTHS: MAIN panel = a constant 118-character budget;
+    SECONDARY = a constant 101-character budget; pixels = budget x
+    measured char width + 30 pad (NO hardcoded pixels, DPI-safe);
+    the measure bug is fixed at build (TextSetFont(P_FONTNAME,
+    P_FONT) before TextGetSize); constant every frame - no
+    breathing; the chart-width cap stays as off-screen safety;
+    quiet-day right space is BY DESIGN (the user's chosen tradeoff).
+P-7 SECTION VIEW: DROPPED by the user ("none. forget that") - the
+    current 1-px divider lines stay exactly as they are today.
+BUILDER NOTE (required, painter-only, rides the build word): with
+    P-5 the OPEN face = 26 rows = the P_MAXROWS cap, and 27 when the
+    session-note row shows -> P_MAXROWS must rise 26->27 at build,
+    else the bottom "M30 trade:" row clips when the note appears.
+    (Unused rows self-delete; painter-only change.)
 
 ### P-1 THE SPEC (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
 This is the spec of record for the panel cosmetics. Per the gate law:
@@ -357,7 +409,7 @@ screenshot).
   (e.g. 90).
 - status: RECORDED - awaiting the build word. NOTHING BUILT.
 
-### P-7 PROPOSED (the user's ask, 2026-11-24 - RECORDED, NOT BUILT): a friendlier section view
+### P-7 PROPOSED (2026-11-24 - DROPPED by the user: "none. forget that" - kept as history): a friendlier section view
 The user's word: "you made separation with lines of each section. can
 you make something more easy friendly view?"
 - WHAT THE SEPARATORS ARE (from the painter): the "---" rows already
@@ -383,8 +435,10 @@ you make something more easy friendly view?"
   rise to 27+ (painter-only change, unused rows delete themselves).
 - height stays 17 px/row for now (the user's deferred HEIGHT pass
   can revisit).
-- status: PROPOSED - the user picks A/B/C, then this joins the
-  package build. NOTHING BUILT.
+- status: DROPPED by the user - NO section-view change; the existing
+  1-px divider lines stay. THE DISCOVERED BUG REMAINS REAL (it does
+  not depend on this proposal) and is carried as a REQUIRED builder
+  note in THE FINAL SPEC: P_MAXROWS 26->27 at build.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
