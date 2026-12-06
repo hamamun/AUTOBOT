@@ -475,5 +475,62 @@ F7 = the oracle. v5.13 = FIX-1..6. PR only on the user's word.
 
 ---
 
+## FIX-7 (user-ordered): THE PROFIT RATCHET - THE TRAIL'S SECOND STAGE (the SL part)
+
+**The root cause, re-verified in code (Dec 5):** the wall = the 12-bar
+window's extreme + DC_CH_K 2.2 ATR, walked at ch + DC_TRLBUF 0.3 ATR -
+~2.5 ATR behind a window that, in a young trade, still contains
+PRE-ENTRY bars. Journal evidence: all four walked losers kept their
+peak wall BELOW entry (locked nothing; -58.28 total), the two winners
+were rescued by TPs, not the wall. The trail worked; its geometry is
+too far back to protect a winner the user's size.
+
+**The user's acceptance (his words):** "once the trade is +1R, start
+walking the wall to a fraction of the highest price seen instead of
+the 12-bar low - much closer, locks much more; the price is it can be
+caught by ordinary noise." The design is the agent's, per his word.
+
+**The ratchet stage (alongside the chandelier, not replacing it):**
+- THE WATER MARK W: the best favorable extreme of CLOSED bars since
+  birth (buy: max of r[1].high each closed bar; sell: min of r[1].low)
+  - monotonic, never retreats (the closed-bar law).
+- ARMED when curR >= +1.0R (DC_RAT_AT 1.0) - before that, protection
+  is exactly today's wall (birth/chandelier), unchanged.
+- CANDIDATE: wall = W -/+ DC_RAT_K x ATR (DC_RAT_K 1.0 - ~1 ATR of
+  room behind the best price, vs today's 2.5 ATR + window lag).
+  Both candidates compete every bar; the better (higher for a buy)
+  is adopted - the never-behind law is untouched (a wall is only
+  ever improved, never widened).
+- No new user input: InpTrailFollow governs BOTH stages (off = stops
+  born fixed, v5.00 law). Constants only.
+- The EXITED fallback door stays on the chandelier line (conservative:
+  the broker wall may be tighter than the fallback - correct order).
+
+**The replay (the exam's biggest lesson, hand-computed):** XAU M15 buy
+entry 3749.471, risk 34.0, ATR ~4: price peaked ~3775 -> W ~3775 ->
+ratchet wall ~3771 -> the give-back fires it at ~+0.63R (+$21) instead
+of dying -31.02. Swing on ONE trade: ~$52. Honest cost: an ordinary
+noise pullback of ~1 ATR can catch the wall earlier and smaller -
+journaled honestly; the exam grades whether the ratchet earns its keep.
+
+**Conflict table (all clean):** the TP slider (FIX-6) is INTENT, the
+ratchet is the REALIZED floor - independent instruments of one
+forecast; a tighter wall may fire before a slid TP (normal broker SL
+close, honest) / TIME UP unchanged / WITHDRAWN unchanged / never-
+behind unchanged / trail OFF = no ratchet / FIX-4's GVs carry W and
+the birth fields so a restored forecast ratchets correctly.
+
+**sim additions (hand-computed, entry 3700, risk 11.2, ATR 4):**
+below +1R the ratchet is silent (chandelier candidate decides);
+c1 3715 (+1.34R), W from closed highs 3715.8 -> ratchet wall 3711.8
+adopted over the worse chandelier candidate; price falls, W static ->
+candidate static (never behind); the 3749 replay (peak 3775 -> wall
+3771, +0.63R locked); a noise catch fires the walked wall (EXITED SL,
+honest row); trail OFF -> no ratchet at all (byte-exact v5.12).
+F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
+
+---
+
 *This file is the gate: a fix here is BUILDABLE only on the user's word.*
+
 
