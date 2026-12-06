@@ -93,8 +93,9 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
-         SegMoneyRow(n, g_dec[i].tfName + " " + g_dec[i].f.line,   // P-2 join: ONE space
-                     " P:", " D:", false);                          // (the user's template)
+         SegMoneyRow(n, rows, cols,                                    // P-2 join: ONE space
+                     g_dec[i].tfName + " " + g_dec[i].f.line,
+                     " P:", " D:", false);                             // (the user's template)
          n++;
         }
       else
@@ -199,11 +200,11 @@ void UpdateFace()
 // never goes negative - the user's law); true = green/red by the sign
 // after the $ (the real trade's P/L swims both ways - the user's word).
 //--------------------------------------------------------------------
-void SegMoneyRow(int n, string row, string moneyMark, string endMark,
-                 bool signByResult)
+void SegMoneyRow(int n, string &r[], color &c[], string row, string moneyMark,
+                 string endMark, bool signByResult)
   {
-   rows[n] = row;                            // the full text (width/fallback)
-   cols[n] = CLR_DIM;                        // P-4: the row base is dim
+   r[n] = row;                               // the full text (width/fallback)
+   c[n] = CLR_DIM;                           // P-4: the row base is dim
    int b = StringFind(row, "[");
    int e = (b >= 0 ? StringFind(row, "]", b) : -1);
    if(b < 0 || e < 0 || e < b) return;       // no direction word -> plain
@@ -275,7 +276,8 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      {
       if(g_hands[i].line != "")
         {
-         SegMoneyRow(n, g_hands[i].line, " P/L:", " (", true);   // P-3: word + signed P/L
+         SegMoneyRow(n, rows, cols, g_hands[i].line,              // P-3: word + signed P/L
+                     " P/L:", " (", true);
          n++;
         }
       else

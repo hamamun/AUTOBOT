@@ -519,6 +519,9 @@ public:
    //----------------------------------------------------------------
    void Compose(CDecision &dec)
      {
+      string bl = (dec.f.branch == "BASE" ? "B" : "A");   // the branch LETTER, dynamic
+                                                           // (the confirmed ruling) - declared
+                                                           // here: BOTH branches use it
       if(ticket > 0 && PositionSelectByTicket(ticket))
         {
          double op = PositionGetDouble(POSITION_PRICE_OPEN);
@@ -530,9 +533,7 @@ public:
          bool   buy = (pt == POSITION_TYPE_BUY);
          double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                            : SymbolInfoDouble(_Symbol, SYMBOL_BID));
-         //--- the P-3 OPEN row (panelfix.md, the user's byte-exact form;
-         //    the branch LETTER is dynamic - the confirmed ruling)
-         string bl = (dec.f.branch == "BASE" ? "B" : "A");
+         //--- the P-3 OPEN row (panelfix.md, the user's byte-exact form)
          line = tfName + " " + bl + " " + (buy ? "[BUY]" : "[SELL]") +
                 " E:" + DoubleToString(op, _Digits) +
                 " L:" + DoubleToString(vl, 2) +

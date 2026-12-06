@@ -1880,9 +1880,10 @@ check("S64 the P-4 dim law: trend/TIDE/FLOW/status/tree/warnings all dim",
       and asrc.count("cols[n] = CLR_DIM; n++;    // P-4: warnings go dim") == 2
       and "cols[n] = CLR_DIM; n++;   // P-4: the tree rows join the all-dim law" in asrc, True)
 check("S64 the P-4 word/money segments wired for forecast AND trade rows",
-      'SegMoneyRow(n, g_dec[i].tfName + " " + g_dec[i].f.line,' in asrc
+      'SegMoneyRow(n, rows, cols,' in asrc and asrc.count('SegMoneyRow(n, rows, cols,') == 2
       and '" P:", " D:", false' in asrc
-      and 'SegMoneyRow(n, g_hands[i].line, " P/L:", " (", true)' in asrc, True)
+      and '" P/L:", " (", true' in asrc
+      and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
 check("S64 the P-4 secondary sweep (every non-header row dim)",
       "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
 check("S64 the P-5 status row (the user's words, live inputs, one row)",

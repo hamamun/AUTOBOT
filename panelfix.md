@@ -165,6 +165,35 @@ BUILD RECORD (what the oracle forced, on record honestly):
         old row), so the P-2 row is 67 characters on EVERY symbol,
         exactly the user's ruling. The Hands rows keep _Digits prices
         (today's behavior) - the ~88-90 P-3 width stands.
+THE SYNTAX RECHECK (2026-11-24, on the user's order; METHOD = a
+    structural parse - comment/string-aware tokenizer walk - plus a
+    line-by-line scope/palette audit; a DIFFERENT method than the
+    sim's byte-lint; a pre-build control run proved the walker's
+    per-type flags are an artifact - the meaningful verdicts are
+    total balance + no unterminated strings, which are CLEAN on all
+    10 files). The audit found 5 REAL defects, all fixed the same
+    turn, all verified in source after:
+    (1) COMPILE-BLOCKER - Hands.mqh: the branch letter "bl" was
+        declared inside the OPEN branch but used in the PENDING
+        branch (undeclared identifier). Moved to the top of Compose().
+    (2) COMPILE-BLOCKER - Panel.mqh: TextGetSize was called with 2
+        args; the one true signature is (text, width, height). Fixed.
+    (3) COMPILE-BLOCKER - AUTOBOT.mq5: SegMoneyRow wrote rows[n]/
+        cols[n] - the CALLER'S LOCAL arrays - without receiving them.
+        Fixed: the arrays now pass by reference (string &r[], color
+        &c[]) and both call sites carry them. (A grep-lint cannot see
+        this; a compile would have. Recorded honestly.)
+    (4) COSMETIC DEFECT - dash rows never cleaned stale segment
+        labels (rows shift when the session note appears -> ghost
+        text). Cleanup loop added to the dash branch.
+    (5) COSMETIC DEFECT - CLR_ATT shared the exact amber value with
+        CLR_HEAD/CLR_TITLE: the size-11 rule and the secondary dim
+        sweep key off that value, so Hunt's CLR_ATT "paused - market
+        closed" row would render amber + size 11 - violating P-4
+        (warnings dim). CLR_ATT now has its own value C'212,158,72'
+        (it paints nowhere since P-4 dims every attention row).
+    POST-FIX VERDICT: balance clean on all files, ASCII pure,
+    271/271 decision + hunt ALL PASS.
 
 ### P-1 THE SPEC (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
 This is the spec of record for the panel cosmetics. Per the gate law:

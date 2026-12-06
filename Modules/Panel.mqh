@@ -36,7 +36,10 @@
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber
-#define CLR_ATT   C'224,168,82'                      // attention - amber
+#define CLR_ATT   C'212,158,72'                      // attention - a DISTINCT amber (the recheck
+                                                      // fix: P-4 makes attention rows dim; a
+                                                      // value shared with CLR_HEAD would defeat
+                                                      // the dim sweep and the size-11 rule)
 #define CLR_NEUT  C'203,213,225'                     // primary text
 #define CLR_DIM   C'122,132,146'                     // labels, idle
 #define CLR_UP    C'72,187,133'                      // jade  - up
@@ -176,6 +179,11 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
          if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);   // the old solid-line form is gone
+         for(int k = 0; k < 8; k++)                     // no stale segments on a dash row
+           {                                             // (rows shift when the note appears)
+            string sn = nm + "S" + IntegerToString(k);
+            if(ObjectFind(0, sn) >= 0) ObjectDelete(0, sn);
+           }
          if(ObjectFind(0, dsn) < 0)
            {
             ObjectCreate(0, dsn, OBJ_LABEL, 0, 0, 0);
@@ -215,8 +223,8 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
             ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
             ObjectSetString(0, sn, OBJPROP_TEXT, g_segTxt[i][k]);
             ObjectSetInteger(0, sn, OBJPROP_COLOR, g_segCol[i][k]);
-            uint sw = 0;
-            TextGetSize(g_segTxt[i][k], sw);
+            uint sw = 0, sh = 0;
+            TextGetSize(g_segTxt[i][k], sw, sh);   // the one true 3-arg signature (the recheck fix)
             sx += (int)sw;
            }
          for(int k = g_segCnt[i]; k < 8; k++)
