@@ -75,7 +75,50 @@ so a size-11 override keys off that existing marker; row height stays
 17 px unless the user says otherwise - an 11 px header may want a
 couple of extra pixels on its own row later (user's call at review).
 
-### P-3 PROPOSED (the agent's guess on the user's ask, 2026-11-24 - RECORDED, NOT BUILT): the AUTOTRADING rows in the P-2 grammar
+### P-3 REVISED (the user's OWN definition, 2026-11-24 - RECORDED, NOT BUILT): the AUTOTRADING open row
+The agent's guess is superseded. The user defined the open row:
+    M5 B [SELL] E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P/L-$+XX.XX (-$XX.XX BID/ASK-XXXX.XX
+The user's parenthetical explanation, verbatim: "(it means P/L -
+forcast tp means how far to hit tp count)". The BID/ASK law restated
+by the user: "if sell then bid if buy then ask".
+- the agent's reading of the parenthetical (confirm pending): the
+  parenthesized money = current floating P/L minus the forecast's
+  profit-at-TP = the dollars still to travel until the TP is hit
+  (negative until then; P/L +$18.17 with $34.63 at TP shows
+  "(-$16.46"). Uses the CURRENT declared TP (slider-walked; tpMoney
+  recomputes each move - the v5.13 law, untouched).
+- mapping: B = the branch letter, dynamic (whatever the forecast
+  declared), bare - no dash (reading pending confirm); [SELL] caps;
+  E- entry; L- lots; SL-/TP- broker stops; P/L-$+XX.XX = floating
+  money, sign AFTER the $ (the user's template shows both - and + -
+  this row CAN go negative, it is the real trade, unlike P-2);
+  (-$XX.XX) the TP-distance money (reading above); BID-/ASK- the
+  now-price WITH its side named on the row - the code law (ask for
+  buys, bid for sells) is unchanged, it already picks the side; the
+  old a/b letter is replaced by this named label.
+- today's row for contrast (code, Hands.mqh Compose()): open =
+  "M5  B buy <entry> <lots> SL<..> TP<..> +$<..> a<px>"; pending =
+  "B buy pending <px> <lots> SL TP a/b<px>".
+- THE ONLY SEAM (display wiring, flagged honestly): the parenthetical
+  needs the forecast's tpMoney inside Hands' Compose() - Update()
+  already receives the decision reference; a one-line pass-through
+  feeds the SHOW only. No number source changes anywhere; tpMoney
+  stays Decision's own (v5.13 recompute law untouched).
+- open micro-confirmations (asked, awaiting the user's word):
+  (1) B = branch letter, dynamic, bare (no dash) - confirm.
+  (2) parenthetical = P/L minus profit-at-CURRENT-TP (dollars to
+      travel) - confirm the reading.
+  (3) BID-/ASK- caps labels - confirm.
+  (4) PENDING row (a pending has no P/L and no TP-distance): the
+      agent's proposal in the same grammar - "M5 B [SELL] PENDING
+      E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX BID/ASK-XXXX.XX" -
+      the user's word.
+- width: ~88 chars typical - rides the LATER width+height pass (the
+  user's ruling: width set later, together with the height).
+- status: REVISED by the user - NOT BUILT; rulings + build word to
+  come.
+
+### P-3 PROPOSED (2026-11-24 - SUPERSEDED by the user's REVISED definition above; kept as history): the agent's guess
 The user asked: "can you guess what should be now when autotrading
 open? how it should show?" - the agent's guess, same grammar as P-2.
 Today's code (Hands.mqh Compose()): open = "M5  B buy <entry> <lots>
