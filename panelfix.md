@@ -104,15 +104,20 @@ by the user: "if sell then bid if buy then ask".
   already receives the decision reference; a one-line pass-through
   feeds the SHOW only. No number source changes anywhere; tpMoney
   stays Decision's own (v5.13 recompute law untouched).
-- open micro-confirmations (asked, awaiting the user's word):
-  (1) B = branch letter, dynamic, bare (no dash) - confirm.
-  (2) parenthetical = P/L minus profit-at-CURRENT-TP (dollars to
-      travel) - confirm the reading.
-  (3) BID-/ASK- caps labels - confirm.
-  (4) PENDING row (a pending has no P/L and no TP-distance): the
-      agent's proposal in the same grammar - "M5 B [SELL] PENDING
-      E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX BID/ASK-XXXX.XX" -
-      the user's word.
+- THE USER'S CONFIRMATION (2026-11-24): "what you said and what you
+  asked all are okay." The 4 micro-confirmations are RESOLVED:
+  (1) CONFIRMED - B = branch letter, dynamic, bare.
+  (2) CONFIRMED - parenthetical = P/L minus profit-at-CURRENT-TP
+      (dollars to travel).
+  (3) CONFIRMED - BID-/ASK- caps labels.
+  (4) CONFIRMED - the pending row in the same grammar.
+- THE FINAL TEMPLATES (the user's word, byte-exact):
+    OPEN:    M5 B [SELL] E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P/L-$+XX.XX (-$XX.XX) BID-XXXX.XX
+    PENDING: M5 B [SELL] PENDING E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX BID-XXXX.XX
+  (note: the user's final word ADDS the closing ")" after the
+  TP-distance money - the pair "(" ")" is part of the spec.
+  BID-/ASK- renders per side: sell -> BID-, buy -> ASK-.)
+- status: SPEC COMPLETE - awaiting the build word. NOTHING BUILT.
 - width: ~88 chars typical - rides the LATER width+height pass (the
   user's ruling: width set later, together with the height).
 - status: REVISED by the user - NOT BUILT; rulings + build word to
