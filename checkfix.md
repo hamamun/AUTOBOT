@@ -524,8 +524,9 @@ the birth fields so a restored forecast ratchets correctly.
 below +1R the ratchet is silent (chandelier candidate decides);
 c1 3715 (+1.34R), W from closed highs 3715.8 -> ratchet wall 3711.8
 adopted over the worse chandelier candidate; price falls, W static ->
-candidate static (never behind); the 3749 replay (peak 3775 -> wall
-3771, +0.63R locked); a noise catch fires the walked wall (EXITED SL,
+candidate static (never behind); the corrected showcase (passes +1R -> arms -> locks;
+a peak BELOW +1R leaves the ratchet silent - that case belongs to the
+FIX-6 slider); a noise catch fires the walked wall (EXITED SL,
 honest row); trail OFF -> no ratchet at all (byte-exact v5.12).
 F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
 
