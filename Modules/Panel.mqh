@@ -245,7 +245,8 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
          ObjectCreate(0, nm, OBJ_LABEL, 0, 0, 0);
          ObjectSetString(0, nm, OBJPROP_FONT, P_FONTNAME);
          ObjectSetInteger(0, nm, OBJPROP_FONTSIZE,
-                          (cols[i] == CLR_HEAD ? P_FONT_TITLE : P_FONT));
+                          (cols[i] == CLR_HEAD || cols[i] == CLR_TITLE
+                           ? P_FONT_TITLE : P_FONT));   // size 11: brand + section headers (P-1)
          ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, nm, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, nm, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);

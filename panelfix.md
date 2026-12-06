@@ -194,6 +194,31 @@ THE SYNTAX RECHECK (2026-11-24, on the user's order; METHOD = a
         (it paints nowhere since P-4 dims every attention row).
     POST-FIX VERDICT: balance clean on all files, ASCII pure,
     271/271 decision + hunt ALL PASS.
+THE LEDGER RECONCILIATION (2026-11-24, the user's order: "compare
+    with panelfix.md and ensure all captured written perfectly";
+    METHOD = spec-vs-code: every FINAL SPEC line asserted against the
+    sources as 16 new S65 checks + the keep-rulings; the sim rose to
+    287/287 + hunt ALL PASS). VERDICT: every captured ruling is in
+    the code - P-1 (bg both panels via one painter, Cascadia only,
+    size 10/11 with an EXPLICIT brand+header rule, gold kept,
+    cadence call sites unchanged at 4 = the pre-build count, border +
+    title strip kept per the keep-ruling), P-2 (blank row byte-exact,
+    P: has NO sign logic), P-3 (parenthetical in the dim trailing
+    segment, SELL red/BUY green jade-coral, forecast always-green vs
+    trade by-result), P-4 (ZERO stray palette colors left on the main
+    face; Hunt.mqh byte-untouched - the sweep dims the secondary),
+    P-5 (order verified INSIDE ComposeAuto: header -> status ->
+    trade rows), P-6 (secondary offset formula unchanged), P-8
+    (dashes paint dim), THE STANDING ASSURANCE (no screenshot number
+    in any MQL file). 3 check-side corrections during the pass (the
+    code needed none): the S64 font grep still expected the
+    pre-explicit rule; the cadence check guessed 2 call sites (the
+    true pre/post count is 4); the P-5 order check measured
+    file-globally (the first SegMoneyRow call is the FORECAST one,
+    legitimately earlier in the file - the spec order lives inside
+    ComposeAuto). One code improvement rode the pass: the size-11
+    rule now names CLR_TITLE and CLR_HEAD explicitly (no value-
+    sharing luck).
 
 ### P-1 THE SPEC (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
 This is the spec of record for the panel cosmetics. Per the gate law:

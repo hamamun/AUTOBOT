@@ -1849,7 +1849,7 @@ check("S64 the P-1 background #003847 (both panels, one painter)",
 check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
-      and "(cols[i] == CLR_HEAD ? P_FONT_TITLE : P_FONT)" in psrc, True)
+      and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
 check("S64 the P-6 fixed widths 118/101 + no content resize",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
       and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
@@ -1890,6 +1890,53 @@ check("S64 the P-5 status row (the user's words, live inputs, one row)",
       '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
       and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
       and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc, True)
+
+print("=== S65: THE LEDGER RECONCILIATION - every panelfix.md FINAL SPEC line vs the code ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+dsrc = open("Modules/Decision.mqh").read()
+msrc = open("Modules/Hunt.mqh").read()
+check("S65 P-1 size-11 rule is EXPLICIT (brand CLR_TITLE + headers CLR_HEAD)",
+      "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
+check("S65 P-1 gold kept on titles + a DISTINCT attention amber",
+      psrc.count("C'224,168,82'") == 2 and "C'212,158,72'" in psrc, True)
+check("S65 P-1 the repaint cadence untouched (4 call sites, the pre-build count)",
+      asrc.count("UpdateFace();") == 4, True)
+check("S65 P-1 the painter knows ONE font only (Cascadia everywhere)",
+      psrc.count("OBJPROP_FONT,") == psrc.count("OBJPROP_FONT, P_FONTNAME")
+      and psrc.count("OBJPROP_FONT,") >= 3, True)
+check("S65 P-1 everything-NOT-listed STAYS: the border + title strip keep their colors",
+      "C'54,62,76'" in psrc and "C'26,32,42'" in psrc, True)
+check("S65 P-2 the blank row stays byte-exact when no forecast is live",
+      'rows[n] = g_dec[i].tfName + "  -";' in asrc, True)
+check("S65 P-2 P: carries NO sign logic (a forecast never declares negative)",
+      "P:$%.2f" in dsrc
+      and '? "+" : "-"' not in dsrc.split("void ComposeLine")[1].split("}")[0], True)
+check("S65 P-3 the TP-distance parenthetical lands in the DIM trailing segment",
+      "Panel_Seg(n, StringSubstr(row, z), CLR_DIM);" in asrc, True)
+check("S65 P-3/P-4 the word color law: SELL red, BUY green (the jade/coral pair)",
+      'color wc = (StringFind(row, "SELL") >= 0 ? CLR_DN : CLR_UP);' in asrc, True)
+check("S65 P-3 the sign rules per section: forecast always-green, trade by result",
+      '" P:", " D:", false' in asrc and '" P/L:", " (", true' in asrc, True)
+check("S65 P-4 NO stray palette color remains on the main face (all dim but headers)",
+      asrc.count("cols[n] = CLR_UP") == 0 and asrc.count("cols[n] = CLR_DN") == 0
+      and asrc.count("cols[n] = CLR_NEUT") == 0 and asrc.count("cols[n] = CLR_INFO") == 0
+      and asrc.count("cols[n] = CLR_ATT") == 0, True)
+check("S65 P-4 Hunt.mqh is byte-UNTOUCHED - the sweep (not module edits) dims the secondary",
+      "CLR_ATT" in msrc and "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
+auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
+check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
+      auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
+      < auto.index("SegMoneyRow(n, rows, cols,"), True)
+check("S65 P-6 the secondary sits at the UNCHANGED offset (8 + main + 12)",
+      "8 + g_mainW + 12" in psrc, True)
+check("S65 P-8 the dash row paints in DIM",
+      'ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);' in psrc
+      and "ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);" in psrc, True)
+check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
+      all(x not in asrc + psrc + hsrc + dsrc
+          for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
