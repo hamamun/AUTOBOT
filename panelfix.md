@@ -16,6 +16,8 @@ Panel code IN SCOPE for this gate: Modules/Panel.mqh (the painter) +
 the row-composition regions of AUTOBOT.mq5 (UpdateFace / ComposeTrend /
 ComposeForecast / ComposeAuto / rows2hdr / UpdateSecondary) -
 composition WORDS and FORMAT only, never the data they read.
+(Region added for P-2: Modules/Decision.mqh ComposeLine() - the
+forecast row's words/format ONLY.)
 
 **The gate law stands:** a fix here is BUILDABLE only on the user's
 word (abb.md law, same as checkfix.md).
@@ -72,6 +74,36 @@ are exactly the rows painted CLR_HEAD (brand row = title-strip row 0),
 so a size-11 override keys off that existing marker; row height stays
 17 px unless the user says otherwise - an 11 px header may want a
 couple of extra pixels on its own row later (user's call at review).
+
+### P-2 PROPOSED (the user's draft, 2026-11-24 - RECORDED, NOT BUILT): the FORECAST row format
+The user's new format, for each of the 3 TFs WHEN a forecast is live
+(none-live rows keep today's blank "-" - the user's word):
+    M5 -A [SELL] E-XXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P-$XX.XX D-~XXB
+- mapping: -A / -B = the branch letter (A=ALT, B=BASE) dash-joined to
+  the TF; [BUY]/[SELL] caps in brackets; E- entry; L- lots; SL- stop;
+  TP- take; P- the profit-at-TP dollars; D- duration with tilde +
+  capital B. Same numbers, same sources - SHOWING ONLY.
+- worked example (the screenshot's live numbers):
+    today:  M5  A sell 3680.00 0.01 SL3692.93 TP3645.37 +$34.63 ~10b
+    new:    M5 -A [SELL] E-3680.00 L-0.01 SL-3692.93 TP-3645.37 P-$34.63 D-~10B
+- scope note: this row is composed in Decision.mqh ComposeLine() ->
+  ComposeLine() is ADDED to this gate's in-scope composition regions
+  (words/format only). No data, law, or number changes anywhere.
+- honest build notes:
+  (1) NEGATIVE-PROFIT RULING NEEDED: plain P- prefix renders a loss
+      as "P--$34.63" (double dash, ugly). The agent's advice: sign
+      after the $ -> "P-$+34.63" / "P-$-34.63". Awaiting the user.
+  (2) BASE renders "-B" the same way (the user's example showed ALT's
+      "-A" only) - advice given, no objection heard.
+  (3) WIDTH: row grows 56 -> 67 chars (~+90 px) - inside the width
+      law, panel auto-fits, no spill.
+  (4) SIM IMPACT (check text only): sim_decision_check.py asserts the
+      current row wording in several checks; those assertions get
+      updated to the new format when built - display strings, not
+      logic. The 256-check verdict must pass again after the build.
+- status: PROPOSED - the user asked "how is that?"; advice given;
+  awaiting the user's approval (+ the P- sign ruling) and the build
+  word. NOTHING BUILT.
 
 ### P-1 PROPOSED (2026-11-24 - SUPERSEDED by the SPEC above; kept as advice history): the VS Dark Modern theme
 The user loves the VS Code look (screenshot 2026-11-24): Dark Modern
