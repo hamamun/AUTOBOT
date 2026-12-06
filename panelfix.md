@@ -261,18 +261,45 @@ no multi color except below":
   (several labels side by side, x from monospace char counts). The
   painter gains a segment renderer for the colored rows; composers
   emit the segments. SHOWING ONLY - no data, law, or number changes.
-- CLARIFICATIONS ASKED (awaiting the user's word):
-  (1) the direction WORD in the AUTOTRADING rows ([SELL]/[BUY]) -
-      colored too, same rule? Advice: YES, one rule everywhere.
-  (2) the TP-distance parenthetical "(-$XX.XX)" in AUTOTRADING -
-      it is distance-to-TP, not profit/loss. Advice: keep DIM.
-  (3) warning rows (market closed / spread too wide) - dim like all,
-      or keep amber as the alarm voice? Advice: KEEP AMBER.
-  (4) which red/green: the existing palette pair (jade #48BB85 /
-      coral #E76F5C, tuned for dark backgrounds) or pure red/green?
-      Advice: the palette pair.
-- status: RECORDED - clarifications + build word pending. NOTHING
-  BUILT.
+- CLARIFICATIONS RESOLVED (the user's word, 2026-11-24):
+  (1) RESOLVED: the [SELL]/[BUY] word in the AUTOTRADING rows is
+      colored too - same rule ("yes").
+  (2) RESOLVED: the TP-distance parenthetical "(-$XX.XX)" stays DIM
+      ("yes" - distance, not profit/loss).
+  (3) RESOLVED: warning rows go DIM ("keep deem") - the user's word
+      OVERRIDES the agent's keep-amber advice, on record; amber now
+      lives ONLY on the brand + section headers.
+  (4) RESOLVED: red/green = the existing palette pair jade #48BB85 /
+      coral #E76F5C ("yes").
+- status: SPEC COMPLETE - awaiting the build word. NOTHING BUILT.
+
+### P-5 PROPOSED (the user's draft, 2026-11-24 - RECORDED, NOT BUILT): the input-status row
+The user's word: "just below autotrading header: place below thing
+which will show input status at same order in a row":
+    Place SL: on/off | Auto Trading: on/off | Health Trail: on/off
+- PLACEMENT: one new row, immediately BELOW the "A U T O T R A D I N G"
+  header, BEFORE the 3 trade rows (main panel only).
+- the mapping the agent READS into the names (CONFIRM PENDING - no
+  guess is baked without the user's word):
+    "Place SL"      -> InpTrailFollow  (trail-follow: the forecast
+                        walks the broker SL to chandelier+breath)
+    "Auto Trading"  -> InpAutoTrade    (the hands master switch)
+    "Health Trail"  -> InpHealthMonitor(health monitoring: the
+                        forecast's TP slides with its health)
+  (the other two inputs - secondary panel, bypass risk - are NOT in
+  the user's list of three; not shown unless the user says so.)
+- the values are the LIVE input states, one row for all 3 TFs (the
+  inputs are EA-wide). Format exactly: "Place SL: on | Auto Trading:
+  off | Health Trail: on" (on/off words lowercase per the user's
+  template; "at same order" = the user's fixed order).
+- COLOR: a data row -> DIM per the P-4 law by default. MICRO-QUESTION
+  open: should the on/off WORDS be green when on / red when off, or
+  all dim? (advice: on=green/off=red reads instantly; the user's
+  law decides).
+- ROW BUDGET (build note): the main face gains 1 row - verified to
+  fit under P_MAXROWS 26 at build time.
+- status: PROPOSED - mapping + on/off color to confirm, then the
+  build word. NOTHING BUILT.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - a panel WIDTH + HEIGHT pass: the user will set the panel width
