@@ -38,6 +38,19 @@ word (abb.md law, same as checkfix.md).
 - palette: Midnight Slate (user-approved v2 contract) - amber headers /
   attention, neutral primary text, dim labels, jade up, coral down,
   steel info
+- THE ROW-COLOR MAP (verified from the code, the font-color work's
+  base - Panel.mqh :31-38 + the AUTOBOT.mq5 col[] assignments):
+  CLR_TITLE  #E0A852 amber - the brand row (size 11 per P-1)
+  CLR_HEAD   #E0A852 amber - section headers (user: keep gold)
+  CLR_ATT    #E0A852 amber - attention rows (clock/spread warnings)
+  CLR_NEUT   #CBD5E1 - status row + PLAN "tree:" rows
+  CLR_DIM    #7A8492 - trade:/last:/blank "-"/warming up/votes:/gates:
+             /--- idle rows (THE bottom "M30 trade: none yet" row is
+             CLR_DIM - the user's 2026-11-24 question)
+  CLR_UP     #48BB85 jade - trend/forecast/trade lines when up/buy
+  CLR_DN     #E76F5C coral - trend/forecast/trade lines when down/sell
+  CLR_INFO   #6EA8DC steel - TIDE + FLOW rows (the user's old 5.07
+             screenshot shows gold there; v5.13 code says steel)
 - two panels: MAIN AB1_ (x=8), SECONDARY AB2_ right of the main's
   painted width (+12 px gap), secondary only on the "secondary panel"
   input (default false); the out-of-range face is TWO lines and skips
