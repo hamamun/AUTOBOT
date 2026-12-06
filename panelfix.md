@@ -120,8 +120,6 @@ by the user: "if sell then bid if buy then ask".
 - status: SPEC COMPLETE - awaiting the build word. NOTHING BUILT.
 - width: ~88 chars typical - rides the LATER width+height pass (the
   user's ruling: width set later, together with the height).
-- status: REVISED by the user - NOT BUILT; rulings + build word to
-  come.
 
 ### P-3 PROPOSED (2026-11-24 - SUPERSEDED by the user's REVISED definition above; kept as history): the agent's guess
 The user asked: "can you guess what should be now when autotrading
