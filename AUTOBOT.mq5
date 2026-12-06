@@ -67,21 +67,19 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
    for(int i=0; i<3; i++)
      {
       string ar = (g_eye[i].v.dir > 0 ? "^" : (g_eye[i].v.dir < 0 ? "v" : "-"));
-      color  c  = (g_eye[i].v.dir > 0 ? CLR_UP :
-                   (g_eye[i].v.dir < 0 ? CLR_DN : CLR_DIM));
       if(!g_eye[i].v.ready)
         { rows[n] = g_eye[i].tfName + " warming up..."; cols[n] = CLR_DIM; n++; }
       else
         {
          rows[n] = g_eye[i].tfName + " " + ar + " " + g_eye[i].v.line;
-         cols[n] = c;
+         cols[n] = CLR_DIM;    // P-4: the trend rows lose the jade/coral paint
          n++;
         }
      }
    rows[n] = Perception_TideText(g_eye[3]);          // step 6: the big tide
-   cols[n] = CLR_INFO; n++;
+   cols[n] = CLR_DIM; n++;    // P-4: TIDE + FLOW join the all-dim law
    rows[n] = Perception_FlowText(g_eye[0], g_eye[1], g_eye[2], g_eye[3]);
-   cols[n] = CLR_INFO; n++;
+   cols[n] = CLR_DIM; n++;
   }
 
 //--------------------------------------------------------------------
@@ -95,8 +93,9 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
-         rows[n] = g_dec[i].tfName + "  " + g_dec[i].f.line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         SegMoneyRow(n, rows, cols,                                    // P-2 join: ONE space
+                     g_dec[i].tfName + " " + g_dec[i].f.line,
+                     " P:", " D:", false);                             // (the user's template)
          n++;
         }
       else
@@ -132,6 +131,10 @@ void UpdateSecondary()
    // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
    rows2hdr(r2, c2, n2);
    if(n2 > P_MAXROWS) n2 = P_MAXROWS;
+   //--- P-4 (the user's color law): every NON-header row on the
+   //    secondary panel is dim - the hunt's own palette retires to dim
+   for(int i = 0; i < n2; i++)
+      if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;
    Panel_Paint2(r2, c2, n2);
   }
 
@@ -141,6 +144,7 @@ void UpdateSecondary()
 void UpdateFace()
   {
    string rows[P_MAXROWS]; color cols[P_MAXROWS]; int n = 0;
+   Panel_ResetSegs();   // P-4: fresh segment registration every frame
 
    // the HEADER is always the brand - every state (user contract Ch1.5)
    rows[n] = "AUTOBOT v" + AB_VER; cols[n] = CLR_TITLE; n++;
@@ -153,7 +157,7 @@ void UpdateFace()
    if(!TFAllowed())
      {
       rows[n] = "OUT OF RANGE - return to M5 / M15 / M30";
-      cols[n] = CLR_ATT; n++;
+      cols[n] = CLR_DIM; n++;    // P-4: warnings go dim (the user's word; text byte-exact, FIX-5 kept)
       Panel_Paint(rows, cols, n);
       return;                    // no clock, no trend, no forecast, no secondary
      }
@@ -161,7 +165,7 @@ void UpdateFace()
    if(g_clkState == CS_CLOSED)
      {
       rows[n] = "market is closed - will open on " + Clock_NextOpenText();
-      cols[n] = CLR_ATT; n++;
+      cols[n] = CLR_DIM; n++;    // P-4: warnings go dim (the user's word)
      }
    else
      {
@@ -169,7 +173,7 @@ void UpdateFace()
       rows[n] = _Symbol + " | " + g_id.typeName + " | " + Clock_StateText(g_clkState) +
                 " | spread " + IntegerToString((int)sp) +
                 " pts | sv " + Clock_SvClockText();
-      cols[n] = CLR_NEUT; n++;
+      cols[n] = CLR_DIM; n++;    // P-4: the status row joins the all-dim law
       if(g_clkNote != "")
         { rows[n] = g_clkNote; cols[n] = CLR_DIM; n++; }
       rows[n] = "---"; cols[n] = CLR_DIM; n++;
@@ -187,6 +191,47 @@ void UpdateFace()
 // the PLAN detail rows (Ch5.5 amendment 1): tree, votes, gates -
 // the reasoning only, never the contract numbers
 //--------------------------------------------------------------------
+// P-4 SEGMENT PAINTER HELPER (panelfix.md): the direction word and the
+// money are painted as side-by-side labels INSIDE the dim row (one MT5
+// label = one color). Parses OUR OWN fixed row format - deterministic:
+// "[" "]" the word, moneyMark the money, endMark what ends the money.
+// A row without the word (blank/degenerate) stays a plain dim row.
+// signByResult: false = the money is always green (the forecast's P:
+// never goes negative - the user's law); true = green/red by the sign
+// after the $ (the real trade's P/L swims both ways - the user's word).
+//--------------------------------------------------------------------
+void SegMoneyRow(int n, string &r[], color &c[], string row, string moneyMark,
+                 string endMark, bool signByResult)
+  {
+   r[n] = row;                               // the full text (width/fallback)
+   c[n] = CLR_DIM;                           // P-4: the row base is dim
+   int b = StringFind(row, "[");
+   int e = (b >= 0 ? StringFind(row, "]", b) : -1);
+   if(b < 0 || e < 0 || e < b) return;       // no direction word -> plain
+   int m = StringFind(row, moneyMark);
+   int z = (m >= 0 ? StringFind(row, endMark, m + 1) : -1);
+   if(m >= 0 && z < 0) z = StringLen(row);   // degenerate: money runs to end
+   color wc = (StringFind(row, "SELL") >= 0 ? CLR_DN : CLR_UP);
+   color mc = CLR_UP;
+   if(signByResult && m >= 0)
+     {
+      int dollar = StringFind(row, "$", m);
+      mc = (dollar >= 0 && dollar + 1 < StringLen(row) &&
+            StringGetCharacter(row, dollar + 1) == '-' ? CLR_DN : CLR_UP);
+     }
+   Panel_Seg(n, StringSubstr(row, 0, b), CLR_DIM);                  // "M5 B " / "M5 -A "
+   Panel_Seg(n, StringSubstr(row, b, e - b + 1), wc);               // "[SELL]" / "[BUY]"
+   if(m >= 0 && z > m)
+     {
+      Panel_Seg(n, StringSubstr(row, e + 1, m - e - 1), CLR_DIM);   // " E:.. SL:.. TP:.. "
+      Panel_Seg(n, StringSubstr(row, m, z - m), mc);                // the money
+      Panel_Seg(n, StringSubstr(row, z), CLR_DIM);                  // " (-..) BID:.." / " D:.."
+     }
+   else
+      Panel_Seg(n, StringSubstr(row, e + 1), CLR_DIM);              // the pending rest
+  }
+
+//--------------------------------------------------------------------
 void rows2hdr(string &rows[], color &cols[], int &n)
   {
    if(n >= P_MAXROWS - 9) return;
@@ -198,7 +243,7 @@ void rows2hdr(string &rows[], color &cols[], int &n)
           (g_dec[i].f.dirn > 0 ? "buy" : "sell") +
           " - " + g_dec[i].f.treeTxt) :
          "tree: none live");
-      rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
+      rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_DIM; n++;   // P-4: the tree rows join the all-dim law
       rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
                  g_dec[i].f.voteTxt + " -> " +
                  (g_dec[i].f.grade == "" ? "" : g_dec[i].f.grade + " ") +
@@ -219,12 +264,20 @@ void rows2hdr(string &rows[], color &cols[], int &n)
 void ComposeAuto(string &rows[], color &cols[], int &n)
   {
    rows[n] = "A U T O T R A D I N G"; cols[n] = CLR_HEAD; n++;
+   //--- P-5 (panelfix.md, the user's word): the input-status row, the
+   //    3 switches in the user's fixed order, ONE row for all 3 TFs,
+   //    all dim incl. the on/off words; the states are read LIVE at
+   //    every paint (nothing stored, nothing hardcoded)
+   rows[n] = "Place SL: " + (InpTrailFollow ? "on" : "off") +
+             " | Auto Trading: " + (InpAutoTrade ? "on" : "off") +
+             " | Health Trail: " + (InpHealthMonitor ? "on" : "off");
+   cols[n] = CLR_DIM; n++;
    for(int i=0; i<3; i++)
      {
       if(g_hands[i].line != "")
         {
-         rows[n] = g_hands[i].line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         SegMoneyRow(n, rows, cols, g_hands[i].line,              // P-3: word + signed P/L
+                     " P/L:", " (", true);
          n++;
         }
       else

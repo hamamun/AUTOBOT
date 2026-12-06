@@ -77,12 +77,12 @@ def SR(v):
 
 
 def compose_line(f):
-    # mirrors ComposeLine (the 5.5-FINAL law format)
+    # mirrors ComposeLine (the P-2 row, panelfix.md: "-A" branch join,
+    # ":" separators, [BUY]/[SELL], P: always positive, D:~nB)
     bl = "B" if f.branch == "BASE" else "A"
-    dw = "buy" if f.dirn > 0 else "sell"
-    tp_part = "TP%.2f +$%.2f" % (f.tp, f.tpMoney)
-    f.line = "%s %s %.2f %.2f SL%.2f %s ~%db" % (bl, dw, f.entry, f.lots, f.sl,
-                                                 tp_part, f.durBars)
+    dw = "[BUY]" if f.dirn > 0 else "[SELL]"
+    f.line = "-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB" % (
+        bl, dw, f.entry, f.lots, f.sl, f.tp, f.tpMoney, f.durBars)
 
 
 def try_declare(eye, hunt, dec, sym, sv_left=0):
@@ -598,8 +598,8 @@ check("S1 tp/roomR (NEAR TP v5.12: struct 12 away > reach 10 -> capped)",
 check("S1 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMoney, 2)),
       (0.21, 96.6, 210.0))
 check("S1 durBars (the user's ~10b cycle by arithmetic)", f.durBars, 10)
-check("S1 line (5.5-FINAL exact)", f.line,
-      "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b")
+check("S1 line (the P-2 exact form, panelfix.md)", f.line,
+      "-B [SELL] E:3654.00 L:0.21 SL:3658.60 TP:3644.00 P:$210.00 D:~10B")
 check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt,
       "room 2.2R | target: ATR reach | lot: 1% risk ok")
 check("S1 lastEvent", f.lastEvent,
@@ -646,7 +646,7 @@ check("S5 risk/sl", (round(f.riskDist, 2), round(f.sl, 2)), (8.2, 3658.6))
 check("S5 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMoney, 2)),
       (0.12, 98.4, 100.8))
 check("S5 durBars", f.durBars, 10)
-check("S5 line", f.line, "A sell 3650.40 0.12 SL3658.60 TP3642.00 +$100.80 ~10b")
+check("S5 line", f.line, "-A [SELL] E:3650.40 L:0.12 SL:3658.60 TP:3642.00 P:$100.80 D:~10B")
 check("S5 gateTxt room 1.0R kept (8.4 >= 8.2)", f.gateTxt, "room 1.0R | lot: 1% risk ok")
 
 print("=== S6: the 5.2 chop veto - kills momentum, spares ALT ===")
@@ -756,7 +756,7 @@ f = dec["f"]
 check("S28 declared with reach target", ok, True)
 check("S28 tp = entry - 5*ATR", round(f.tp, 2), 3644.0)
 check("S28 line complete (no TP-react)", f.line,
-      "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b")
+      "-B [SELL] E:3654.00 L:0.21 SL:3658.60 TP:3644.00 P:$210.00 D:~10B")
 check("S28 PLAN names the kind", f.gateTxt,
       "room 2.2R | target: ATR reach | lot: 1% risk ok")
 check("S28 duration is true arithmetic", f.durBars, 10)
@@ -927,18 +927,25 @@ def hands_sweep(h, dec, fb):
     if h["pend"] > 0 and not foundP: h["pend"] = 0
     h["ticket"] = 0; h["posid"] = 0; h["pend"] = 0
 
-def compose(h, fb):
+def compose(h, dec, fb):
+    f = dec["f"]
     if h["ticket"] in fb.pos:
         p = fb.pos[h["ticket"]]
-        h["line"] = "M5  %s %.2f %.2f SL%.2f TP%.2f %s$%.2f %s%.2f" % (
-            "B buy" if p["dirn"] > 0 else "S sell", p["open"], p["lots"],
-            p["sl"], p["tp"], "+" if p["profit"] >= 0 else "-", abs(p["profit"]),
-            "a" if p["dirn"] > 0 else "b", FB_ASK if p["dirn"] > 0 else FB_BID)
+        h["line"] = "M5 %s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P/L:$%s%.2f" % (
+            "B" if f.branch == "BASE" else "A",
+            "[BUY]" if p["dirn"] > 0 else "[SELL]", p["open"], p["lots"],
+            p["sl"], p["tp"], "+" if p["profit"] >= 0 else "-", abs(p["profit"]))
+        gap = p["profit"] - f.tpMoney          # the TP-distance money:
+        if f.tpMoney > 0:                       # P/L minus profit-at-TP
+            h["line"] += " (%s$%.2f)" % ("+" if gap >= 0 else "-", abs(gap))
+        h["line"] += " %s:%.2f" % ("ASK" if p["dirn"] > 0 else "BID",
+                                   FB_ASK if p["dirn"] > 0 else FB_BID)
     elif h["pend"] in fb.ords:
         o = fb.ords[h["pend"]]
-        h["line"] = "M5  %s pending %.2f %.2f SL%.2f TP%.2f %s%.2f" % (
-            "B buy" if o["dirn"] > 0 else "S sell", o["price"], o["lots"],
-            o["sl"], o["tp"], "a" if o["dirn"] > 0 else "b",
+        h["line"] = "M5 %s %s PENDING E:%.2f L:%.2f SL:%.2f TP:%.2f %s:%.2f" % (
+            "B" if f.branch == "BASE" else "A",
+            "[BUY]" if o["dirn"] > 0 else "[SELL]", o["price"], o["lots"],
+            o["sl"], o["tp"], "ASK" if o["dirn"] > 0 else "BID",
             FB_ASK if o["dirn"] > 0 else FB_BID)
     else:
         h["line"] = ""
@@ -1004,7 +1011,7 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
             hands_sweep(h, dec, fb)
         if h["ticket"] > 0 and h["ticket"] not in fb.pos:
             on_position_gone(h, dec, fb)
-    compose(h, fb)
+    compose(h, dec, fb)
 
 def base_forecast():
     f = F()
@@ -1027,13 +1034,13 @@ check("S30 opened with stops attached", (len(fb.pos), len(fb.ords)), (1, 0))
 t0 = h["ticket"]
 hands_update(h, dec, fb, bar=2)
 check("S30 no duplicate on the next tick", (h["ticket"], len(fb.pos)), (t0, 1))
-check("S30 row shows the real trade", h["line"].startswith("M5  B buy "), True)
-check("S30 row ends with the ask (buy law)", " a3655.00" in h["line"], True)
+check("S30 row shows the real trade", h["line"].startswith("M5 B [BUY] E:"), True)
+check("S30 row ends with the ask (buy law)", " ASK:3655.00" in h["line"], True)
 # S31: ALT declares -> pending at the re-kiss; fills -> adopted
 fb = FakeBroker(); h = new_hands(); dec = alt_forecast2()
 hands_update(h, dec, fb, bar=1)
 check("S31 pending placed at the re-kiss level", (len(fb.ords), h["pend"] != 0), (1, True))
-check("S31 pending row", "pending 3656.00" in h["line"] and " b3654.00" in h["line"], True)
+check("S31 pending row", "PENDING E:3656.00" in h["line"] and " BID:3654.00" in h["line"], True)
 p0 = h["pend"]
 o = fb.ords.pop(p0)                                  # the broker fills it
 fb.pos[p0] = {"magic": h["magic"], "dirn": -1, "lots": o["lots"], "sl": o["sl"],
@@ -1343,8 +1350,8 @@ check("S20 the cycle message", f.lastEvent, "TIME UP 10/10b - the cycle turns ov
 print("=== S21: the panel contract (composition, amendment 2/4/6) ===")
 check("S21a blank line stays", "M5  -", "M5  -")
 f21 = alt_forecast(True); compose_line(f21)
-check("S21b live row", "M5  " + f21.line,
-      "M5  A sell 3650.40 0.12 SL3658.60 TP3642.00 +$100.80 ~10b")
+check("S21b live row", "M5 " + f21.line,
+      "M5 -A [SELL] E:3650.40 L:0.12 SL:3658.60 TP:3642.00 P:$100.80 D:~10B")
 check("S21c last-event row", "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)",
       "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)")
 
@@ -1369,7 +1376,7 @@ check("S51 tp = the structure, no cap fired", (round(dec["f"].tp, 2), dec["f"].t
       (3649.0, 115.0))
 check("S51 gateTxt has NO reach marker", dec["f"].gateTxt, "room 1.2R | lot: 1% risk ok")
 check("S51 line", dec["f"].line,
-      "B sell 3654.00 0.23 SL3658.30 TP3649.00 +$115.00 ~10b")
+      "-B [SELL] E:3654.00 L:0.23 SL:3658.30 TP:3649.00 P:$115.00 D:~10B")
 # S51b: a FAR structure target yields to the pace (the user's near law).
 # same eye, default far swing 3642 (dist 12) -> capped to 3649 (dist 5)
 dec = new_dec()
@@ -1526,7 +1533,7 @@ v = run_live(mk_eye(atr=4.0, vdir=1, r1=bar(3714.0, 3715.8, 3713.5, 3715.0),
 check("S55b armed at +1.34R (the spec's own case)", v, "RUNNING")
 check("S55b the wall = W - 1.0 ATR = 3711.8 (spec arithmetic)", round(f.sl, 2), 3711.80)
 check("S55b the forecast row shows the CURRENT wall (THE LINES)",
-      ("SL3711.80" in f.line, "TP3744.00" in f.line), (True, True))
+      ("SL:3711.80" in f.line, "TP:3744.00" in f.line), (True, True))
 # S55c: below +1R the ratchet is silent (the chandelier candidate decides)
 f = F()
 f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
@@ -1829,6 +1836,107 @@ check("S61b in-trade: the slider is alive (score 80 -> TP 3643.18)",
 check("S61b in-trade: the eased row names the cause",
       dec["journal"][-1],
       ("SYSTEM", "M5 target eased: score 80 - TP 3643.18 (was 3642.00)"))
+
+print("=== S64: the P-2 width ruling (the user's 67) + the cosmetic build in the source ===")
+check("S64 the P-2 template length is exactly 67 (the user's word)",
+      len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+dsrc = open("Modules/Decision.mqh").read()
+check("S64 the P-1 background #003847 (both panels, one painter)",
+      "P_PANEL_BG  C'0,56,71'" in psrc and "OBJPROP_BGCOLOR, P_PANEL_BG" in psrc, True)
+check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
+      '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
+      and "#define P_FONT_TITLE 11" in psrc
+      and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
+check("S64 the P-6 fixed widths 118/101 + no content resize",
+      "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
+      and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
+      and "maxLen" not in psrc, True)
+check("S64 the P-6 measure fix (the real font before TextGetSize)",
+      "TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font" in psrc, True)
+check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
+      'g_dashRow += "- "' in psrc and "DS" in psrc
+      and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
+      and "DV" not in psrc.split('if(rows[i] == "---")')[1].split("continue;")[0], True)
+check("S64 the approved builder note: P_MAXROWS 27",
+      "#define P_MAXROWS 27" in psrc, True)
+check("S64 the P-4 segment store + the painter renders segments",
+      "void Panel_ResetSegs()" in psrc and "bool Panel_Seg(int row, string txt, color c)" in psrc
+      and "if(g_segCnt[i] > 0)" in psrc, True)
+check("S64 the P-2 compose (Decision, byte-exact form)",
+      '"-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB"' in dsrc, True)
+check("S64 the P-3 OPEN row (Hands, byte-exact form incl. the parenthetical)",
+      '" P/L:$" + (pf >= 0 ? "+" : "-")' in hsrc
+      and "double gap = pf - dec.f.tpMoney;" in hsrc
+      and '(buy ? " ASK:" : " BID:")' in hsrc, True)
+check("S64 the P-3 PENDING row (Hands, byte-exact form)",
+      '" PENDING" +' in hsrc, True)
+check("S64 the P-4 dim law: trend/TIDE/FLOW/status/tree/warnings all dim",
+      "cols[n] = CLR_DIM;    // P-4: the trend rows lose the jade/coral paint" in asrc
+      and "cols[n] = CLR_DIM; n++;    // P-4: TIDE + FLOW join the all-dim law" in asrc
+      and "cols[n] = CLR_DIM; n++;    // P-4: the status row joins the all-dim law" in asrc
+      and asrc.count("cols[n] = CLR_DIM; n++;    // P-4: warnings go dim") == 2
+      and "cols[n] = CLR_DIM; n++;   // P-4: the tree rows join the all-dim law" in asrc, True)
+check("S64 the P-4 word/money segments wired for forecast AND trade rows",
+      'SegMoneyRow(n, rows, cols,' in asrc and asrc.count('SegMoneyRow(n, rows, cols,') == 2
+      and '" P:", " D:", false' in asrc
+      and '" P/L:", " (", true' in asrc
+      and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
+check("S64 the P-4 secondary sweep (every non-header row dim)",
+      "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
+check("S64 the P-5 status row (the user's words, live inputs, one row)",
+      '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
+      and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc, True)
+
+print("=== S65: THE LEDGER RECONCILIATION - every panelfix.md FINAL SPEC line vs the code ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+dsrc = open("Modules/Decision.mqh").read()
+msrc = open("Modules/Hunt.mqh").read()
+check("S65 P-1 size-11 rule is EXPLICIT (brand CLR_TITLE + headers CLR_HEAD)",
+      "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
+check("S65 P-1 gold kept on titles + a DISTINCT attention amber",
+      psrc.count("C'224,168,82'") == 2 and "C'212,158,72'" in psrc, True)
+check("S65 P-1 the repaint cadence untouched (4 call sites, the pre-build count)",
+      asrc.count("UpdateFace();") == 4, True)
+check("S65 P-1 the painter knows ONE font only (Cascadia everywhere)",
+      psrc.count("OBJPROP_FONT,") == psrc.count("OBJPROP_FONT, P_FONTNAME")
+      and psrc.count("OBJPROP_FONT,") >= 3, True)
+check("S65 P-1 everything-NOT-listed STAYS: the border + title strip keep their colors",
+      "C'54,62,76'" in psrc and "C'26,32,42'" in psrc, True)
+check("S65 P-2 the blank row stays byte-exact when no forecast is live",
+      'rows[n] = g_dec[i].tfName + "  -";' in asrc, True)
+check("S65 P-2 P: carries NO sign logic (a forecast never declares negative)",
+      "P:$%.2f" in dsrc
+      and '? "+" : "-"' not in dsrc.split("void ComposeLine")[1].split("}")[0], True)
+check("S65 P-3 the TP-distance parenthetical lands in the DIM trailing segment",
+      "Panel_Seg(n, StringSubstr(row, z), CLR_DIM);" in asrc, True)
+check("S65 P-3/P-4 the word color law: SELL red, BUY green (the jade/coral pair)",
+      'color wc = (StringFind(row, "SELL") >= 0 ? CLR_DN : CLR_UP);' in asrc, True)
+check("S65 P-3 the sign rules per section: forecast always-green, trade by result",
+      '" P:", " D:", false' in asrc and '" P/L:", " (", true' in asrc, True)
+check("S65 P-4 NO stray palette color remains on the main face (all dim but headers)",
+      asrc.count("cols[n] = CLR_UP") == 0 and asrc.count("cols[n] = CLR_DN") == 0
+      and asrc.count("cols[n] = CLR_NEUT") == 0 and asrc.count("cols[n] = CLR_INFO") == 0
+      and asrc.count("cols[n] = CLR_ATT") == 0, True)
+check("S65 P-4 Hunt.mqh is byte-UNTOUCHED - the sweep (not module edits) dims the secondary",
+      "CLR_ATT" in msrc and "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
+auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
+check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
+      auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
+      < auto.index("SegMoneyRow(n, rows, cols,"), True)
+check("S65 P-6 the secondary sits at the UNCHANGED offset (8 + main + 12)",
+      "8 + g_mainW + 12" in psrc, True)
+check("S65 P-8 the dash row paints in DIM",
+      'ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);' in psrc
+      and "ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);" in psrc, True)
+check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
+      all(x not in asrc + psrc + hsrc + dsrc
+          for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
