@@ -25,9 +25,10 @@
 #define HUNT_MQH
 #include "Journal.mqh"
 
-#define HN_COOL   20     // cooldown: closed bars a fired zone stays silent
 #define HN_AT     0.5    // "AT a location" = within 0.5 x ATR
 #define HN_SPREAD 0.10   // blown out: spread >= 0.10 x ATR (in price units)
+// (HN_COOL is retired in v5.13 - FIX-1: the cooldown IS the forecast's
+//  own n bars, noted by the decision at declaration, not a fixed number)
 
 class CHunt
   {
@@ -45,6 +46,10 @@ public:
    bool     fireNow;      // Ch5 consumer: a fire exists on the last closed bar
    string   fireTrig;     // the trigger name
    bool     fireBull;     // the trigger's side
+   bool     coolOn;       // v5.13 FIX-1: the cooldown slot (the declared zone's own n)
+   double   coolLvl;      // the silenced level
+   datetime coolT;        // the fire bar (the clock starts here)
+   int      coolBars;     // the forecast's own n
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, int a_slot)
      {
@@ -52,6 +57,20 @@ public:
       sWatch = ""; sNeed = ""; sEvent = "";
       hasFire = false; fireT = 0; fireLvl = 0; lastKey = "";
       fireNow = false; fireTrig = ""; fireBull = false;
+      coolOn = false; coolLvl = 0; coolT = 0; coolBars = 0;
+     }
+
+   //----------------------------------------------------------------
+   // THE ZONE'S OWN CLOCK (v5.13 FIX-1, the user's law): the decision
+   // notes the declared forecast - that zone goes silent for the
+   // forecast's OWN n bars, from the fire bar. A REFUSED fire is never
+   // noted, so it silences nothing. A swap overwrites the slot: each
+   // fresh forecast carries its own zone and its own n.
+   //----------------------------------------------------------------
+   void NoteForecast(double lvl, int bars)
+     {
+      if(bars <= 0) return;
+      coolOn = true; coolLvl = lvl; coolT = fireT; coolBars = bars;
      }
 
    //----------------------------------------------------------------
@@ -268,21 +287,22 @@ public:
             cw = CLR_DN;
            }
         }
-      //--- cooldown expiry (zone memory, per TF)
-      if(hasFire && iBarShift(_Symbol, tf, fireT) > HN_COOL)
-         hasFire = false;
+      //--- cooldown expiry (zone memory, per TF - v5.13: the slot holds
+      //    the LIVE forecast's zone and its own n; expiry ends the silence)
+      if(coolOn && iBarShift(_Symbol, tf, coolT) > coolBars)
+         coolOn = false;
 
       if(matched)
         {
-         //--- THE COOLDOWN LAW: a fired zone stays silent
-         //    (fireT != bar1.time: the fire bar itself keeps showing FIRED
-         //     for the whole bar - found by the scenario simulation read)
-         int shift = iBarShift(_Symbol, tf, fireT);
-         if(hasFire && fireT != eye.r[1].time &&
-            MathAbs(c1 - fireLvl) <= HN_AT*atr && shift <= HN_COOL)
+         //--- THE COOLDOWN LAW (v5.13 FIX-1): the declared zone stays
+         //    silent for the forecast's OWN n bars (the fire bar itself
+         //    keeps showing FIRED - found by the scenario simulation read)
+         int shift = iBarShift(_Symbol, tf, coolT);
+         if(coolOn && fireT != eye.r[1].time &&
+            MathAbs(c1 - coolLvl) <= HN_AT*atr && shift <= coolBars)
            {
-            sEvent = "cooldown: " + DoubleToString(fireLvl, _Digits) + " - " +
-                     IntegerToString(HN_COOL - shift) + " bars left";
+            sEvent = "cooldown: " + DoubleToString(coolLvl, _Digits) + " - " +
+                     IntegerToString(coolBars - shift) + " bars left";
             ce = CLR_INFO;
            }
          else
@@ -307,9 +327,10 @@ public:
                            snap);
               }
             fireNow = true; fireTrig = trig; fireBull = bullSide;
+            //--- (v5.13) no "- N bars" tail: the silence is the forecast's
+            //    OWN n, noted by the decision at declaration - unknown here
             sEvent = "FIRED: " + trig + where + " " +
-                     DoubleToString(lvl, _Digits) + " [" + gr + "] - " +
-                     IntegerToString(HN_COOL) + " bars";
+                     DoubleToString(lvl, _Digits) + " [" + gr + "]";
             ce = (bullSide ? CLR_UP : CLR_DN);
            }
         }

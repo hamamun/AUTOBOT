@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.12"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.13"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -37,6 +37,7 @@ input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
 input bool InpTrailFollow    = false;   // trail-follow: the forecast walks the broker SL to the chandelier+breath (never widens risk)
+input bool InpHealthMonitor  = true;    // health monitoring: the forecast's TP slides with its health (false = TP frozen at birth)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
@@ -144,11 +145,19 @@ void UpdateFace()
    // the HEADER is always the brand - every state (user contract Ch1.5)
    rows[n] = "AUTOBOT v" + AB_VER; cols[n] = CLR_TITLE; n++;
 
-   if(!TFAllowed())     // PERSISTENCE LAW: warn, but keep the whole face -
-     {                  // the eyes/hunt/forecast run on their OWN clocks
-      rows[n] = "OUT OF RANGE - return to M5 / M15 / M30 (state kept)";
+   //--- FIX-5 (v5.13, the user's law): outside M5/M15/M30 the face is
+   //    the Ch1.5 contract restored byte-exact - TWO lines only. The
+   //    state keeps living underneath (the v5.05 persistence law is
+   //    untouched: the engines run on their OWN clocks) and the full
+   //    face returns when the chart comes back.
+   if(!TFAllowed())
+     {
+      rows[n] = "OUT OF RANGE - return to M5 / M15 / M30";
       cols[n] = CLR_ATT; n++;
+      Panel_Paint(rows, cols, n);
+      return;                    // no clock, no trend, no forecast, no secondary
      }
+
    if(g_clkState == CS_CLOSED)
      {
       rows[n] = "market is closed - will open on " + Clock_NextOpenText();
@@ -267,19 +276,6 @@ int OnInit()
       if(dismissed != "")
          Journal_Log("SYSTEM", "clean start dismissed: " + dismissed,
                      "the law resets state - the journal remembers what existed");
-      int orphanTickets = 0;
-      for(int j=0; j<PositionsTotal(); j++)
-        {
-         ulong t = PositionGetTicket(j);
-         if(t == 0) continue;
-         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-         long m = PositionGetInteger(POSITION_MAGIC);
-         if(m >= InpMagicBase && m <= InpMagicBase+2) orphanTickets++;
-        }
-      if(orphanTickets > 0)
-         Journal_Log("SYSTEM", "hands: " + IntegerToString(orphanTickets) +
-                     " open ticket(s) at reset - the sweep will close them (no live forecast)",
-                     "trades without forecasts cannot live - the coupling law");
       g_eye[0].Configure(PERIOD_M5,  "M5",  0);
       g_eye[1].Configure(PERIOD_M15, "M15", 1);
       g_eye[2].Configure(PERIOD_M30, "M30", 2);
@@ -287,12 +283,80 @@ int OnInit()
       g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
       g_hunt[1].Configure(PERIOD_M15, "M15", 1);
       g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpTrailFollow);
-      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpTrailFollow);
-      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpTrailFollow);
+      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpTrailFollow, InpHealthMonitor);
+      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpTrailFollow, InpHealthMonitor);
+      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpTrailFollow, InpHealthMonitor);
       g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
       g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
       g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
+      //--- FIX-4 (v5.13, the user's law): a running order keeps its
+      //    forecast alive across terminal close / MT5 reopen / PC
+      //    restart. The restore reads the memory FIRST, then finds the
+      //    order: still running -> re-adopt (never re-open, never
+      //    swept); closed while offline -> the honest close from the
+      //    deal history; memory without an order -> dismissed (nothing
+      //    to save). TF-switch survival is untouched (the path above).
+      for(int i=0; i<3; i++)
+        {
+         if(!g_dec[i].RestoreFromGV()) continue;
+         ulong posT = 0, pendT = 0;
+         for(int j=0; j<PositionsTotal(); j++)
+           {
+            ulong t = PositionGetTicket(j);
+            if(t == 0) continue;
+            if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+            if(PositionGetInteger(POSITION_MAGIC) != InpMagicBase + i) continue;
+            posT = t;
+           }
+         for(int j=0; j<OrdersTotal(); j++)
+           {
+            ulong t = OrderGetTicket(j);
+            if(t == 0) continue;
+            if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
+            if(OrderGetInteger(ORDER_MAGIC) != InpMagicBase + i) continue;
+            pendT = t;
+           }
+         if(posT > 0)
+           {
+            g_hands[i].RestoreAdoptPosition(posT, g_dec[i]);
+            Journal_Log("SYSTEM", g_dec[i].tfName + " forecast restored with order",
+                        "the persistence amendment: the order keeps its forecast");
+           }
+         else if(pendT > 0)
+           {
+            g_hands[i].RestoreAdoptPending(pendT, g_dec[i]);
+            Journal_Log("SYSTEM", g_dec[i].tfName + " forecast restored with pending",
+                        "the persistence amendment: the order keeps its forecast");
+           }
+         else if(g_dec[i].RestoreClosedOffline())
+           {
+            // the honest close is already journaled inside - the truth
+            // is never lost; the forecast retired through the coupling door
+           }
+         else
+           {
+            Journal_Log("SYSTEM", g_dec[i].tfName + " restored forecast had no order - dismissed",
+                        "the persistence amendment: no order, nothing to save (the user's law)");
+            g_dec[i].ZeroF();     // live=false FIRST - a dismissed forecast opens nothing
+            g_dec[i].DiscardGV();
+           }
+        }
+      int orphanTickets = 0;
+      for(int j=0; j<PositionsTotal(); j++)
+        {
+         ulong t = PositionGetTicket(j);
+         if(t == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         long m = PositionGetInteger(POSITION_MAGIC);
+         if(m < InpMagicBase || m > InpMagicBase+2) continue;
+         int ti = (int)(m - InpMagicBase);
+         if(g_dec[ti].f.live) continue;   // FIX-4: adopted = not an orphan
+         orphanTickets++;
+        }
+      if(orphanTickets > 0)
+         Journal_Log("SYSTEM", "hands: " + IntegerToString(orphanTickets) +
+                     " open ticket(s) at reset - the sweep will close them (no live forecast)",
+                     "trades without forecasts cannot live - the coupling law");
      }
    else
      {
@@ -344,6 +408,13 @@ void OnTimer()                         // 1-second heartbeat: clock + hands + fa
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
    g_hands[2].Update(g_dec[2], g_clkState);
+   //--- FIX-4 (v5.13): the restart memory, refreshed every heartbeat -
+   //    a running order keeps its forecast alive across restarts
+   for(int i=0; i<3; i++)
+     {
+      g_dec[i].Persist();
+      g_hands[i].PersistTicket();
+     }
    UpdateFace();
   }
 

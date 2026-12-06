@@ -47,6 +47,10 @@
 #define DC_ADX_LVL  25.0    // strength vote threshold
 #define DC_ER_LVL   0.30    // cleanliness vote threshold
 #define DC_TRLBUF   0.30    // the breath beyond the chandelier line (trail-follow; the SL-buffer philosophy)
+#define DC_MINAGE   3       // the swap door: ages 1-2 are protected; first swap at bar 3's close
+#define DC_RAT_AT   1.0     // the profit ratchet arms at +1R (the user's law)
+#define DC_RAT_K    1.0     // the ratchet wall: 1.0 x ATR behind the best price seen
+#define DC_WH_RAIL  0.3     // the health slider's floor: 0.3 x ATR beyond the water mark
 
 struct SForecast
   {
@@ -60,6 +64,11 @@ struct SForecast
    datetime born;
    int      durBars;
    bool     trigged;      // ALT: the pending has been touched
+   double   birthTp;      // v5.13: the target the forecast declared (the slider's ceiling)
+   double   waterMark;    // v5.13: the best favorable extreme of CLOSED bars (never retreats)
+   int      birthConf;    // v5.13: the eye's confidence at birth (the exam's baseline)
+   int      birthHealth;  // v5.13: the pullback depth at birth
+   bool     ratchetOn;    // v5.13: the profit ratchet has armed (one journal row, once)
    string   line;         // the MAIN FORECAST row
    string   lastEvent;    // the MAIN last-event row
    string   treeTxt;      // the tree in WORDS (amendment 1: no numbers on the PLAN)
@@ -76,13 +85,15 @@ public:
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
+   bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, bool a_trail)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, bool a_trail, bool a_health)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
+      healthOn = a_health;
       lastEyeDir = 0;
       lastWitBar = 0;
       ZeroF();
@@ -98,6 +109,8 @@ public:
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
       f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
+      f.birthTp = 0; f.waterMark = 0; f.ratchetOn = false;
+      f.birthConf = 2; f.birthHealth = 1;
      }
 
    //----------------------------------------------------------------
@@ -148,8 +161,44 @@ public:
       if(clk == CS_CLOSED) return;
 
       ReadInstruments(eye);
+      datetime fireBar = eye.r[1].time;   // the last closed bar (both gates consume it)
+      //--- THE SWAP DOOR (v5.13, the user's law): a REAL reversal - the
+      //    FULL pipeline declaring the opposite side - retires the old
+      //    story and its order (the hands' born-guard swaps the ticket)
+      //    and the fresh contract opens at this same bar close. Ages 1-2
+      //    are protected; a REFUSED reversal was never real - the old
+      //    story is untouched (the atomic order: declare first, retire
+      //    only on success).
+      if(f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar
+         && hunt.fireBull != (f.dirn > 0)
+         && iBarShift(_Symbol, tf, f.born) >= DC_MINAGE)
+        {
+         string oldId = f.branch + "/" + f.grade + " @" + DoubleToString(f.entry, _Digits);
+         string oldEv = f.lastEvent, oldVote = f.voteTxt, oldGate = f.gateTxt,
+                oldTree = f.treeTxt;
+         int    oldVotes = f.votes; string oldGrade = f.grade;
+         lastFireUsed = fireBar;
+         if(TryDeclare(eye, hunt))
+           {
+            Journal_Log("EVENT", tfName + " REVERSED: " + oldId + " retires - the fresh " +
+                        f.branch + "/" + f.grade + " takes the story",
+                        "the swap door: a real reversal at age >= " + IntegerToString(DC_MINAGE) +
+                        " - the born-guard swaps the order");
+            Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
+                        f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
+                        "/5]", f.voteTxt + " | " + f.gateTxt);
+            Persist();
+           }
+         else
+           {
+            // the reversal was refused - the live contract keeps its true face
+            f.lastEvent = oldEv; f.voteTxt = oldVote; f.gateTxt = oldGate;
+            f.treeTxt = oldTree; f.votes = oldVotes; f.grade = oldGrade;
+           }
+         return;
+        }
+
       //--- declaration: a fire on the last closed bar, not yet consumed
-      datetime fireBar = eye.r[1].time;
       if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
         {
          lastFireUsed = fireBar;
@@ -344,6 +393,15 @@ public:
       ComposeLine();
       f.lastEvent = "declared " + f.grade + " " + IntegerToString(f.votes) + "/5 - " +
                     (riskBy ? "BYPASSED " + DoubleToString(byPct, 1) + "% eq" : f.gateTxt);
+      //--- the birth record (v5.13): the slider's ceiling and baselines,
+      //    the water mark's seed - and the zone's own clock (FIX-1: the
+      //    cooldown IS the forecast's n bars, from the fire bar)
+      f.birthTp = tp;
+      f.birthConf = eye.v.conf;
+      f.birthHealth = eye.v.health;
+      f.waterMark = (dirn > 0 ? eye.r[1].high : eye.r[1].low);
+      f.ratchetOn = false;
+      hunt.NoteForecast(hunt.fireLvl, dur);
       return(true);
      }
 
@@ -369,6 +427,14 @@ public:
       // PRICE doors were never affected, only every displayed R number)
       double curR = (f.riskDist > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
 
+      //--- THE WATER MARK (v5.13): the best favorable extreme of CLOSED
+      //    bars - never retreats. The slider's floor and the ratchet's
+      //    wall both stand on it.
+      if(f.dirn > 0)
+        { if(eye.r[1].high > f.waterMark) f.waterMark = eye.r[1].high; }
+      else
+        { if(f.waterMark <= 0 || eye.r[1].low < f.waterMark) f.waterMark = eye.r[1].low; }
+
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
         { Terminate("DEAD: story line crossed at " + DoubleToString(c1, _Digits)); return; }
@@ -377,9 +443,10 @@ public:
       //    SL checked FIRST: if a missed-tick gap ever spans both lines,
       //    the honest claim is the loss (No-Promise Law - the exam never
       //    counts a profit it did not see happen first)
-      if((f.dirn < 0 && eye.r[0].high >= f.sl) || (f.dirn > 0 && eye.r[0].low <= f.sl))
+      if(f.trigged &&
+         ((f.dirn < 0 && eye.r[0].high >= f.sl) || (f.dirn > 0 && eye.r[0].low <= f.sl)))
         { Terminate("STOPPED -1R (-$" + DoubleToString(f.oneRmoney, 2) + ")"); return; }
-      if(f.tp > 0 && ((f.dirn < 0 && eye.r[0].low <= f.tp) || (f.dirn > 0 && eye.r[0].high >= f.tp)))
+      if(f.trigged && f.tp > 0 && ((f.dirn < 0 && eye.r[0].low <= f.tp) || (f.dirn > 0 && eye.r[0].high >= f.tp)))
         {
          Terminate("TP REACHED +$" + DoubleToString(f.tpMoney, 2) +
                    " in " + IntegerToString(age) + " bars (forecast ~" +
@@ -460,8 +527,65 @@ public:
       if(trailOn)
         {
          double cand = (f.dirn > 0 ? ch - DC_TRLBUF*atr : ch + DC_TRLBUF*atr);
+         //--- THE PROFIT RATCHET (v5.13, the user's law): past +1R the
+         //    wall follows the best price seen (1.0 x ATR room) - the
+         //    chandelier's 2.5 ATR lag plus its pre-entry window cannot
+         //    protect a winner the user's size. The better wall wins;
+         //    never-behind stays the law of both stages.
+         if(curR >= DC_RAT_AT && f.waterMark > 0)
+           {
+            if(!f.ratchetOn)
+              {
+               f.ratchetOn = true;
+               Journal_Log("SYSTEM", tfName + " RATCHET armed at " + SR(curR) +
+                           "R - the wall follows the best price (1.0 x ATR room)",
+                           "the profit ratchet (v5.13): much closer, locks much more");
+              }
+            double candR = (f.dirn > 0 ? f.waterMark - DC_RAT_K*atr
+                                       : f.waterMark + DC_RAT_K*atr);
+            if(f.dirn > 0 && candR > cand) cand = candR;
+            if(f.dirn < 0 && candR < cand) cand = candR;
+           }
          if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
             f.sl = cand;
+        }
+
+      //--- THE HEALTH SLIDER (v5.13, the user's law): the living target.
+      //    The TP fluctuates WITH the forecast's health - gradually, back
+      //    and forth between just-above-the-best-price and the birth
+      //    target - exactly how a human trader walks it. NO activation
+      //    point: tied to the forecast, every closed bar, birth to death.
+      //    The doors stay untouched: the slider never closes anything.
+      if(healthOn && f.birthTp > 0 && f.waterMark > 0)
+        {
+         int ageL = (age < f.durBars ? age : f.durBars);
+         double confT   = (eye.v.conf == 2 ? 100.0 : (eye.v.conf == 1 ? 50.0 : 0.0));
+         double healthT = (eye.v.health == 0 ? 100.0 : (eye.v.health == 1 ? 50.0 : 0.0));
+         double intactT = (eye.v.intact ? 100.0 : 0.0);
+         double ageT    = 100.0 * (1.0 - (double)ageL / (double)MathMax(f.durBars, 1));
+         double score   = (confT + healthT + intactT + ageT) / 4.0;
+         double floorPx = f.waterMark + f.dirn * DC_WH_RAIL * atr;
+         double want    = floorPx + (f.birthTp - floorPx) * score / 100.0;
+         //--- the two rails (hard): never beyond the birth TP (the
+         //    forecast's own ceiling), never behind the floor (the
+         //    water mark only rises - no instant fills)
+         if(f.dirn > 0) want = MathMin(MathMax(want, floorPx), f.birthTp);
+         else           want = MathMax(MathMin(want, floorPx), f.birthTp);
+         want = NormalizeDouble(want, _Digits);
+         if(MathAbs(want - f.tp) > _Point/2)
+           {
+            string was = DoubleToString(f.tp, _Digits);
+            f.tp = want;
+            double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+            double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+            if(tSize > 0 && tVal > 0)   // honesty: the panel +$ must match the target
+               f.tpMoney = MathAbs(f.tp - f.entry)/tSize*tVal*f.lots;
+            ComposeLine();
+            Journal_Log("SYSTEM", tfName + " target eased: score " +
+                        IntegerToString((int)(score + 0.5)) + " - TP " +
+                        DoubleToString(f.tp, _Digits) + " (was " + was + ")",
+                        "the health slider (v5.13): the order sticks with its forecast");
+           }
         }
 
       //--- ALT trigger: the pending re-kiss (real-time price fact)
@@ -477,8 +601,12 @@ public:
       //    expiry, 5.4). The TRIGGERED contract now also ends by its own
       //    clock - TIME UP above (v5.12, the user's law; the old
       //    "never by time" is reversed by the same voice that set it).
-      if(f.branch == "ALT" && !f.trigged && age >= DC_EXPIRY)
-        { Terminate("EXPIRED untriggered (" + IntegerToString(DC_EXPIRY) + " bars)"); return; }
+      //--- THE HALF-LIFE (v5.13, the user's law): an untriggered pending
+      //    dies at HALF its own plan - the fixed 10 is retired; the life
+      //    belongs to the forecast's own n, synced with TIME UP's clock.
+      if(f.branch == "ALT" && !f.trigged && age*2 >= f.durBars)
+        { Terminate("EXPIRED half-life (" + IntegerToString(age) + "/" +
+                    IntegerToString(f.durBars) + "b untriggered)"); return; }
 
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
@@ -500,6 +628,120 @@ public:
       f.lastEvent = ev;
       Journal_Log("EVENT", tfName + " " + ev, "forecast " + f.branch + "/" + f.grade +
                   " closed - the exam will grade it");
+      Persist();   // FIX-4: a dead forecast's restart memory is deleted the same second
+     }
+
+   //----------------------------------------------------------------
+   // THE RESTART MEMORY (v5.13 FIX-4, the user's law): a running order
+   // keeps its forecast alive across terminal close / MT5 reopen / PC
+   // restart. Terminal GlobalVariables, namespaced per symbol+TF. A
+   // dead forecast deletes its memory the same second; the restore
+   // rules (re-adopt, offline-death history read, dismissal) live in
+   // AUTOBOT's OnInit - this class only owns the truth of its fields.
+   //----------------------------------------------------------------
+   string GVK(string k) { return("AB_" + _Symbol + "_" + tfName + "_" + k); }
+
+   void Persist()
+     {
+      if(!f.live) { DiscardGV(); return; }
+      GlobalVariableSet(GVK("lv"), 1);
+      GlobalVariableSet(GVK("dirn"), f.dirn);
+      GlobalVariableSet(GVK("br"), (f.branch == "ALT" ? 1 : 0));
+      GlobalVariableSet(GVK("votes"), f.votes);
+      GlobalVariableSet(GVK("gr"), (f.grade == "A" ? 4 : (f.grade == "B" ? 3 : 2)));
+      GlobalVariableSet(GVK("entry"), f.entry);
+      GlobalVariableSet(GVK("sl"), f.sl);
+      GlobalVariableSet(GVK("tp"), f.tp);
+      GlobalVariableSet(GVK("btp"), f.birthTp);
+      GlobalVariableSet(GVK("wm"), f.waterMark);
+      GlobalVariableSet(GVK("lots"), f.lots);
+      GlobalVariableSet(GVK("risk"), f.riskDist);
+      GlobalVariableSet(GVK("oneR"), f.oneRmoney);
+      GlobalVariableSet(GVK("tpM"), f.tpMoney);
+      GlobalVariableSet(GVK("death"), f.death);
+      GlobalVariableSet(GVK("born"), (double)f.born);
+      GlobalVariableSet(GVK("dur"), f.durBars);
+      GlobalVariableSet(GVK("trg"), (f.trigged ? 1 : 0));
+      GlobalVariableSet(GVK("conf"), f.birthConf);
+      GlobalVariableSet(GVK("health"), f.birthHealth);
+      GlobalVariableSet(GVK("led"), lastEyeDir);
+     }
+
+   void DiscardGV()
+     {
+      GlobalVariableDel(GVK("lv"));   GlobalVariableDel(GVK("dirn"));
+      GlobalVariableDel(GVK("br"));   GlobalVariableDel(GVK("votes"));
+      GlobalVariableDel(GVK("gr"));   GlobalVariableDel(GVK("entry"));
+      GlobalVariableDel(GVK("sl"));   GlobalVariableDel(GVK("tp"));
+      GlobalVariableDel(GVK("btp"));  GlobalVariableDel(GVK("wm"));
+      GlobalVariableDel(GVK("lots")); GlobalVariableDel(GVK("risk"));
+      GlobalVariableDel(GVK("oneR")); GlobalVariableDel(GVK("tpM"));
+      GlobalVariableDel(GVK("death"));GlobalVariableDel(GVK("born"));
+      GlobalVariableDel(GVK("dur"));  GlobalVariableDel(GVK("trg"));
+      GlobalVariableDel(GVK("conf")); GlobalVariableDel(GVK("health"));
+      GlobalVariableDel(GVK("led"));
+     }
+
+   bool RestoreFromGV()
+     {
+      if(!GlobalVariableCheck(GVK("lv"))) return(false);
+      if(GlobalVariableGet(GVK("lv")) < 0.5) { DiscardGV(); return(false); }
+      f.dirn     = (int)GlobalVariableGet(GVK("dirn"));
+      f.branch   = (GlobalVariableGet(GVK("br")) > 0.5 ? "ALT" : "BASE");
+      f.votes    = (int)GlobalVariableGet(GVK("votes"));
+      int g      = (int)GlobalVariableGet(GVK("gr"));
+      f.grade    = (g >= 4 ? "A" : (g >= 3 ? "B" : "C"));
+      f.entry    = GlobalVariableGet(GVK("entry"));
+      f.sl       = GlobalVariableGet(GVK("sl"));
+      f.tp       = GlobalVariableGet(GVK("tp"));
+      f.birthTp  = GlobalVariableGet(GVK("btp"));
+      f.waterMark= GlobalVariableGet(GVK("wm"));
+      f.lots     = GlobalVariableGet(GVK("lots"));
+      f.riskDist = GlobalVariableGet(GVK("risk"));
+      f.oneRmoney= GlobalVariableGet(GVK("oneR"));
+      f.tpMoney  = GlobalVariableGet(GVK("tpM"));
+      f.death    = GlobalVariableGet(GVK("death"));
+      f.born     = (datetime)GlobalVariableGet(GVK("born"));
+      f.durBars  = (int)GlobalVariableGet(GVK("dur"));
+      f.trigged  = (GlobalVariableGet(GVK("trg")) > 0.5);
+      f.birthConf= (int)GlobalVariableGet(GVK("conf"));
+      f.birthHealth = (int)GlobalVariableGet(GVK("health"));
+      lastEyeDir = (int)GlobalVariableGet(GVK("led"));
+      // the staleness door: a plan past its own n is judged, not resurrected
+      int ageR = iBarShift(_Symbol, tf, f.born);
+      if(f.durBars > 0 && ageR >= f.durBars) { DiscardGV(); ZeroF(); return(false); }
+      f.live = true;
+      f.ratchetOn = false;
+      f.lastEvent = "restored - the doors judge on the first closed bar";
+      ComposeLine();
+      return(true);
+     }
+
+   bool RestoreClosedOffline()
+     {
+      long pid = (long)GlobalVariableGet(GVK("pid"));
+      if(pid <= 0 || !HistorySelectByPosition(pid)) return(false);
+      int total = HistoryDealsTotal();
+      double profit = 0; string rTxt = "unknown"; bool anyOut = false;
+      for(int i=0; i<total; i++)
+        {
+         ulong dt = HistoryDealGetTicket(i);
+         if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+         profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
+         long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
+         rTxt = (r == DEAL_REASON_TP ? "TP" : (r == DEAL_REASON_SL ? "SL" :
+                 (r == DEAL_REASON_CLIENT ? "manual (user)" : "manual/broker")));
+         anyOut = true;
+        }
+      if(!anyOut) return(false);
+      Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
+                  (profit >= 0 ? "+" : "") + DoubleToString(profit, 2) +
+                  " (real) - closed while the terminal was off",
+                  "the restore read the history first (v5.13): the truth is never lost");
+      ForceRetire(rTxt == "manual (user)" ?
+                  "STOPPED by the user (manual close) - the story follows its trade" :
+                  "STOPPED by the broker (" + rTxt + " fired) - the story follows its trade");
+      return(true);
      }
 
    void ComposeLine()

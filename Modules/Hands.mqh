@@ -48,6 +48,7 @@ public:
    bool     prevLive;       // the forecast's life sign last update
    int      tries;          // attempts spent on the current forecast
    datetime lastTryBar;     // one attempt per closed bar
+   datetime bornAt;         // v5.13: the birth bar the tracked order belongs to
 
    CTrade   trade;
 
@@ -56,7 +57,7 @@ public:
       slot = a_slot; tfName = a_name; magic = a_magic; enabled = a_enabled;
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
-      prevLive = false; tries = 0; lastTryBar = 0;
+      prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -105,11 +106,57 @@ public:
                dec.ForceRetire("the pending was removed (user or broker) - the story follows its order");
            }
 
+         //--- THE BORN-GUARD (v5.13 FIX-2): the forecast's birth changed
+         //    = a NEW story (the swap door). The tracked order belongs to
+         //    the OLD story - close/delete it FIRST; the fresh order
+         //    opens below through the normal coupling. This is the fix
+         //    for the SyncStops-contamination path (the old ticket must
+         //    never wear the new story's stops). THE ATOMIC ORDER: the
+         //    swap completes only when the old order is gone - a failed
+         //    close retries next update (bornAt stays old), the fresh
+         //    open waits (the coupling sees ticket/pend still set).
+         if(!dec.f.live)
+            bornAt = 0;                        // the story died: the tracking memory dies too
+         else if(bornAt != dec.f.born)
+           {
+            bool swapped = true;
+            if(ticket > 0 && PositionSelectByTicket(ticket))
+              {
+               if(trade.PositionClose(ticket))
+                 {
+                  lastEvent = "trade: swapped out - the fresh story takes the wheel";
+                  Journal_Log("TRADE", tfName + " swapped out: the fresh story replaces it",
+                              "the swap door (v5.13): one story, one order");
+                  ticket = 0; posId = 0;
+                 }
+               else
+                 {
+                  swapped = false;
+                  lastEvent = "trade: swap close FAILED " +
+                              IntegerToString((int)trade.ResultRetcode()) +
+                              " - the old order leaves first (retry)";
+                  Journal_Log("TRADE", tfName + " swap close failed: " +
+                              IntegerToString((int)trade.ResultRetcode()),
+                              "honest failure - the atomic order: the old order leaves first");
+                 }
+              }
+            if(swapped && pendTicket > 0)
+              {
+               if(OrderSelect(pendTicket) && trade.OrderDelete(pendTicket))
+                  pendTicket = 0;
+               else
+                  swapped = false;            // finish the swap on the next update
+              }
+            if(swapped)
+               bornAt = dec.f.born;           // the fresh story takes the wheel
+           }
+
          //--- THE COUPLING: birth opens; retirement closes (below)
          if(dec.f.live)
            {
             if(ticket == 0 && pendTicket == 0) OpenFor(dec);
             else if(ticket > 0)                SyncStops(dec);
+            else if(pendTicket > 0)            SyncPending(dec);
            }
          else
            {
@@ -157,7 +204,7 @@ public:
               }
             if(ticket > 0 && !found)     OnPositionGone(dec);   // the broker beat us to it
             if(pendTicket > 0 && !foundP) pendTicket = 0;    // vanished: filled->adopt above, or gone
-            ticket = 0; posId = 0; pendTicket = 0;
+            ticket = 0; posId = 0; pendTicket = 0; bornAt = 0;
            }
 
          //--- did the position vanish broker-side (TP/SL/manual)?
@@ -166,6 +213,84 @@ public:
         }
 
       Compose();
+     }
+
+   //----------------------------------------------------------------
+   // THE PENDING WIRE (v5.13 FIX-3, the user's law): the resting order
+   // is born of the forecast - its entry/SL/TP follow the forecast the
+   // same bar (the trail's walk reaches the pending too). Silence when
+   // equal - the wire never touches a matching contract.
+   //----------------------------------------------------------------
+   void SyncPending(CDecision &dec)
+     {
+      if(!OrderSelect(pendTicket)) return;
+      double wantPx = NormalizeDouble(dec.f.entry, _Digits);
+      double wantSl = NormalizeDouble(dec.f.sl, _Digits);
+      double wantTp = NormalizeDouble(dec.f.tp, _Digits);
+      double oPx = OrderGetDouble(ORDER_PRICE_OPEN);
+      double oSl = OrderGetDouble(ORDER_SL);
+      double oTp = OrderGetDouble(ORDER_TP);
+      if(MathAbs(wantPx - oPx) < _Point/2 && MathAbs(wantSl - oSl) < _Point/2 &&
+         MathAbs(wantTp - oTp) < _Point/2) return;
+      if(trade.OrderModify(pendTicket, wantPx, wantSl, wantTp, ORDER_TIME_GTC, 0))
+        {
+         lastEvent = "trade: pending synced (entry " + DoubleToString(wantPx, _Digits) +
+                     " SL" + DoubleToString(wantSl, _Digits) +
+                     " TP" + DoubleToString(wantTp, _Digits) + ")";
+         Journal_Log("TRADE", tfName + " pending synced: entry " +
+                     DoubleToString(wantPx, _Digits) + " SL" + DoubleToString(wantSl, _Digits) +
+                     " TP" + DoubleToString(wantTp, _Digits),
+                     "the coupling law: the order follows the forecast (v5.13)");
+        }
+      else
+        {
+         lastEvent = "trade: pending sync FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+                     " (" + trade.ResultRetcodeDescription() + ")";
+         Journal_Log("TRADE", tfName + " pending sync failed: " +
+                     IntegerToString((int)trade.ResultRetcode()),
+                     "honest failure - retry on the next update");
+        }
+     }
+
+   //----------------------------------------------------------------
+   // THE RESTART MEMORY (v5.13 FIX-4): the tracked order's tickets are
+   // written to terminal GlobalVariables every heartbeat, so a restart
+   // can find the order and RE-ADOPT it (never re-open, never sweep).
+   //----------------------------------------------------------------
+   void PersistTicket()
+     {
+      string p = "AB_" + _Symbol + "_" + tfName + "_";
+      if(ticket > 0)
+        { GlobalVariableSet(p + "tk", (double)ticket); GlobalVariableSet(p + "pid", (double)posId); }
+      else { GlobalVariableDel(p + "tk"); GlobalVariableDel(p + "pid"); }
+      if(pendTicket > 0) GlobalVariableSet(p + "ptk", (double)pendTicket);
+      else               GlobalVariableDel(p + "ptk");
+     }
+
+   void RestoreAdoptPosition(ulong t, CDecision &dec)
+     {
+      if(!PositionSelectByTicket(t)) return;
+      ticket = t;
+      posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
+      prevLive = true; bornAt = dec.f.born; tries = 0;
+      lastEvent = "trade: restored with order (re-adopted, never re-opened)";
+      Journal_Log("TRADE", tfName + " restored: re-adopted ticket " +
+                  IntegerToString((int)t) + " @ " +
+                  DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits) +
+                  " SL" + DoubleToString(PositionGetDouble(POSITION_SL), _Digits) +
+                  " TP" + DoubleToString(PositionGetDouble(POSITION_TP), _Digits),
+                  "the persistence amendment (v5.13): the order keeps its forecast");
+     }
+
+   void RestoreAdoptPending(ulong t, CDecision &dec)
+     {
+      if(!OrderSelect(t)) return;
+      pendTicket = t;
+      prevLive = true; bornAt = dec.f.born; tries = 0;
+      lastEvent = "trade: restored with pending (re-adopted, never re-placed)";
+      Journal_Log("TRADE", tfName + " restored: re-adopted pending " +
+                  IntegerToString((int)t),
+                  "the persistence amendment (v5.13): the order keeps its forecast");
      }
 
    //----------------------------------------------------------------
