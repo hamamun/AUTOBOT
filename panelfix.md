@@ -22,6 +22,18 @@ forecast row's words/format ONLY.)
 **The gate law stands:** a fix here is BUILDABLE only on the user's
 word (abb.md law, same as checkfix.md).
 
+**THE STANDING ASSURANCE (the user asked 2026-11-24: "confirm all are
+cosmetics you are not hard coding any data shown from the picture.
+that was for example" - the agent's word on record):** everything in
+this gate is COSMETICS/SHOWING only. NO data from any screenshot is
+or will be hardcoded - the picture numbers were demonstration (the
+user's own ruling, P-2 item 4). Every value the panel shows is read
+LIVE at runtime from the same sources as today (the inputs, the
+forecast, the trades, the market). The only fixed words are the
+user's own format labels (E:/L:/SL:/TP:/P:/D:, [BUY]/[SELL], PENDING,
+BID:/ASK:, and the status row's "Place SL:"/"Auto Trading:"/"Health
+Trail:"/"on"/"off") - format, not data.
+
 ## THE BASELINE (read from the code - the facts the cosmetics work starts from)
 
 - row height: P_ROWH = P_FONT + 7 = 17 px (font size 10); row i's text
@@ -279,8 +291,7 @@ which will show input status at same order in a row":
     Place SL: on/off | Auto Trading: on/off | Health Trail: on/off
 - PLACEMENT: one new row, immediately BELOW the "A U T O T R A D I N G"
   header, BEFORE the 3 trade rows (main panel only).
-- the mapping the agent READS into the names (CONFIRM PENDING - no
-  guess is baked without the user's word):
+- THE MAPPING (CONFIRMED by the user, 2026-11-24: "1 to 3 all yes"):
     "Place SL"      -> InpTrailFollow  (trail-follow: the forecast
                         walks the broker SL to chandelier+breath)
     "Auto Trading"  -> InpAutoTrade    (the hands master switch)
@@ -292,14 +303,12 @@ which will show input status at same order in a row":
   inputs are EA-wide). Format exactly: "Place SL: on | Auto Trading:
   off | Health Trail: on" (on/off words lowercase per the user's
   template; "at same order" = the user's fixed order).
-- COLOR: a data row -> DIM per the P-4 law by default. MICRO-QUESTION
-  open: should the on/off WORDS be green when on / red when off, or
-  all dim? (advice: on=green/off=red reads instantly; the user's
-  law decides).
+- COLOR: RESOLVED (the user's word: "all dim no red green") - the
+  whole row DIM #7A8492 including the on/off words, per the P-4 law.
 - ROW BUDGET (build note): the main face gains 1 row - verified to
   fit under P_MAXROWS 26 at build time.
-- status: PROPOSED - mapping + on/off color to confirm, then the
-  build word. NOTHING BUILT.
+- status: SPEC COMPLETE (mapping confirmed, all-dim ruled) - awaiting
+  the build word. NOTHING BUILT.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - a panel WIDTH + HEIGHT pass: the user will set the panel width
