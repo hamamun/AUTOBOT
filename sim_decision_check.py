@@ -257,7 +257,14 @@ def run_live(eye, f, dec, age):
         term(f, dec, "DEAD: story line crossed at %.2f" % c1); return "DEAD"
 
     if f.trigged and ((f.dirn < 0 and eye["r"][0]["high"] >= f.sl) or (f.dirn > 0 and eye["r"][0]["low"] <= f.sl)):
-        term(f, dec, "STOPPED -1R (-$%.2f)" % f.oneRmoney); return "STOPPED"
+        # the wall's honest R (the v5.09 law): the birth stop reads the
+        # exact v5.12 row; a WALKED wall reads its TRUE R
+        wallR = (f.sl - f.entry) * f.dirn / f.riskDist if f.riskDist > 0 else -1.0
+        if wallR <= -0.995:
+            term(f, dec, "STOPPED -1R (-$%.2f)" % f.oneRmoney)
+        else:
+            term(f, dec, "STOPPED at the wall at %.2f (%sR)" % (f.sl, SR(wallR)))
+        return "STOPPED"
 
     if f.trigged and f.tp > 0 and ((f.dirn < 0 and eye["r"][0]["low"] <= f.tp) or (f.dirn > 0 and eye["r"][0]["high"] >= f.tp)):
         term(f, dec, "TP REACHED +$%.2f in %d bars (forecast ~%d)" % (f.tpMoney, age, f.durBars))
@@ -317,6 +324,7 @@ def run_live(eye, f, dec, age):
                 cand = candR
         if (f.dirn > 0 and cand > f.sl) or (f.dirn < 0 and cand < f.sl):
             f.sl = cand
+            compose_line(f)   # THE LINES: the forecast row shows the CURRENT wall
 
     #--- THE HEALTH SLIDER (v5.13, the user's law): the living target. The
     #    TP fluctuates WITH the forecast's health - gradually, back and
@@ -425,12 +433,14 @@ def gv_persist(gv, dec, tf="M5", sym_="XAUUSD"):
     gv[p + "risk"] = f.riskDist
     gv[p + "oneR"] = f.oneRmoney
     gv[p + "tpM"] = f.tpMoney
+    gv[p + "death"] = f.death
     gv[p + "born"] = f.born
     gv[p + "dur"] = f.durBars
     gv[p + "trg"] = 1 if f.trigged else 0
     gv[p + "conf"] = f.birthConf
     gv[p + "health"] = f.birthHealth
     gv[p + "rat"] = 1 if f.ratchetOn else 0
+    gv[p + "led"] = dec["lastEyeDir"]
 
 
 def gv_restore(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
@@ -447,15 +457,15 @@ def gv_restore(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
     f.birthTp = gv[p + "btp"]; f.waterMark = gv[p + "wm"]
     f.lots = gv[p + "lots"]; f.riskDist = gv[p + "risk"]
     f.oneRmoney = gv[p + "oneR"]; f.tpMoney = gv[p + "tpM"]
+    f.death = gv[p + "death"]
     f.born = int(gv[p + "born"]); f.durBars = int(gv[p + "dur"])
     f.trigged = gv[p + "trg"] > 0.5
     f.birthConf = int(gv[p + "conf"]); f.birthHealth = int(gv[p + "health"])
     f.ratchetOn = gv.get(p + "rat", 0) > 0.5    # armed stays armed - no second row
-    if f.durBars > 0 and age_now >= f.durBars:
-        for k in [k for k in gv if k.startswith(p)]:
-            del gv[k]
-        f.__init__()
-        return False
+    dec["lastEyeDir"] = int(gv.get(p + "led", 0))
+    #--- NO staleness kill (v5.13 spec alignment): the doors retire a
+    #    stale story with their TRUE names on the first closed bar; a
+    #    stale memory with no order is dismissed in the restore flow
     f.lastEvent = "restored - the doors judge on the first closed bar"
     compose_line(f)
     return True
@@ -479,6 +489,21 @@ def gv_restore_closed_offline(gv, dec, tf="M5", sym_="XAUUSD"):
                    if rTxt == "manual (user)" else
                    "STOPPED by the broker (%s fired) - the story follows its trade" % rTxt)
     return True
+
+
+def restore_dismiss(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
+    # mirrors AUTOBOT's no-order branch: the memory is found but no order
+    # runs and no deal closed it - clear + journal (stale names itself)
+    p = "AB_%s_%s_" % (sym_, tf)
+    f = dec["f"]
+    stale = f.durBars > 0 and age_now >= f.durBars
+    row = ("M5 restored forecast is stale (age past its own n) - dismissed" if stale
+           else "M5 restored forecast had no order - dismissed")
+    dec["journal"].append(("SYSTEM", row))
+    f.__init__()
+    for k in [k for k in gv if k.startswith(p)]:
+        del gv[k]
+    return row
 
 
 def clock_seconds_left(tt, day, sv_secs, tt247):
@@ -839,8 +864,8 @@ def sync_pending(h, dec, fb):
        abs(wantTp - o["tp"]) < 0.005:
         return
     o["price"], o["sl"], o["tp"] = wantPx, wantSl, wantTp
-    h["ev"] = "trade: pending synced (entry %.2f SL%.2f TP%.2f)" % (wantPx, wantSl, wantTp)
-    h["journal"].append(("TRADE", "M5 pending synced"))
+    h["ev"] = "trade: stops synced (pending) (entry %.2f SL %.2f TP %.2f)" % (wantPx, wantSl, wantTp)
+    h["journal"].append(("TRADE", "M5 stops synced (pending): entry %.2f SL %.2f TP %.2f" % (wantPx, wantSl, wantTp)))
 
 def hands_restore_adopt(h, dec, fb):
     # mirrors the FIX-4 restore flow in AUTOBOT's OnInit: the order found
@@ -850,6 +875,7 @@ def hands_restore_adopt(h, dec, fb):
             h["ticket"] = t; h["posid"] = t; h["bornAt"] = dec["f"].born
             h["prevLive"] = True; h["tries"] = 0
             h["ev"] = "trade: restored with order (re-adopted, never re-opened)"
+            dec["f"].lastEvent = "(restored with order) - the doors judge on the first closed bar"
             h["journal"].append(("TRADE", "M5 restored: re-adopted ticket %d" % t))
             return "pos"
     for t, o in sorted(fb.ords.items()):
@@ -857,6 +883,7 @@ def hands_restore_adopt(h, dec, fb):
             h["pend"] = t; h["bornAt"] = dec["f"].born
             h["prevLive"] = True; h["tries"] = 0
             h["ev"] = "trade: restored with pending (re-adopted, never re-placed)"
+            dec["f"].lastEvent = "(restored with pending) - the doors judge on the first closed bar"
             h["journal"].append(("TRADE", "M5 restored: re-adopted pending %d" % t))
             return "pend"
     return ""
@@ -1481,8 +1508,40 @@ check("S55 armed ONCE (never re-announced)",
 v = run_live(mk_eye(atr=2.0, vdir=1, r1=bar(3709.0, 3709.5, 3704.2, 3704.6),
                     r0=bar(3704.6, 3705.2, 3703.5, 3704.0)), f, dec, 5)
 check("S55 step 4: the wall catches the collapse (locks +2.0R)", v, "STOPPED")
-check("S55 the close wording is untouched (THE LINES: closes unchanged)",
-      f.lastEvent, "STOPPED -1R (-$100.00)")
+check("S55 the honest wall row (the v5.09 law: no displayed R lies)",
+      f.lastEvent, "STOPPED at the wall at 3710.00 (+2.00R)")
+# S55b: the spec's own hand-computed case (entry 3700, risk 11.2, ATR 4):
+# c1 3715 = +1.34R; W from closed highs 3715.8 -> wall 3711.8 adopted over
+# the worse chandelier candidate
+f = F()
+f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3688.8; f.tp = 3744.0; f.lots = 0.1; f.trigged = True
+f.riskDist = 11.2; f.oneRmoney = 112.0; f.tpMoney = 392.0
+f.death = 3650.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3744.0; f.waterMark = 3715.8
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+v = run_live(mk_eye(atr=4.0, vdir=1, r1=bar(3714.0, 3715.8, 3713.5, 3715.0),
+                    r0=bar(3715.0, 3715.9, 3714.2, 3715.5)), f, dec, 2)
+check("S55b armed at +1.34R (the spec's own case)", v, "RUNNING")
+check("S55b the wall = W - 1.0 ATR = 3711.8 (spec arithmetic)", round(f.sl, 2), 3711.80)
+check("S55b the forecast row shows the CURRENT wall (THE LINES)",
+      ("SL3711.80" in f.line, "TP3744.00" in f.line), (True, True))
+# S55c: below +1R the ratchet is silent (the chandelier candidate decides)
+f = F()
+f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3688.8; f.tp = 3744.0; f.lots = 0.1; f.trigged = True
+f.riskDist = 11.2; f.oneRmoney = 112.0; f.tpMoney = 392.0
+f.death = 3650.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3744.0; f.waterMark = 3713.0
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+v = run_live(mk_eye(atr=4.0, vdir=1, r1=bar(3710.0, 3713.0, 3709.5, 3711.0),
+                    r0=bar(3711.0, 3712.0, 3710.2, 3711.5)), f, dec, 2)
+check("S55c below +1R: the ratchet is silent (0.98R < 1R)",
+      (f.ratchetOn, round(f.sl, 2),
+       sum(1 for x in dec["journal"] if "RATCHET armed" in x[1])),
+      (False, 3688.80, 0))
 
 print("=== S56: the swap door (v5.13 FIX-2, the user's law) ===")
 # a LIVE BUY, age 5, and the FULL pipeline declares a SELL on the last
@@ -1602,7 +1661,8 @@ hands_update(h, dec, fb, bar=2)
 o = fb.ords[t_pend]
 check("S58 the pending wears the forecast's entry/SL/TP",
       (o["price"], o["sl"], o["tp"]), (3655.00, 3657.40, 3644.00))
-check("S58 the synced row", any("pending synced" in x[1] for x in h["journal"]), True)
+check("S58 the synced row (the spec's pinned wording)",
+      any("stops synced (pending)" in x[1] for x in h["journal"]), True)
 before = len(h["journal"])
 hands_update(h, dec, fb, bar=3)
 check("S58 silence when equal (the wire never touches a matching contract)",
@@ -1631,11 +1691,19 @@ f2b = F(); dec2b = {"f": f2b}
 gv_restore(gv, dec2b, 3)
 check("S59 the armed ratchet survives the restart (no second armed row)",
       f2b.ratchetOn, True)
+SNAP = dict(gv)      # a live memory snapshot (S59c empties gv; S59h needs a live one)
 gv2 = dict(gv)
-dec3 = {"f": F()}
-check("S59b the staleness door (age >= n is judged, not resurrected)",
-      gv_restore(gv2, dec3, f.durBars), False)
-check("S59b the stale memory is deleted", "AB_XAUUSD_M5_lv" in gv2, False)
+dec3 = {"f": F(), "journal": [], "lastEyeDir": 0, "lastWitBar": 0, "trail": False,
+        "health": True, "bypass": False, "adx": 0.0, "pdi": 0.0, "mdi": 0.0,
+        "rsi": 50.0, "er": 0.0, "lastFireUsed": 0}
+check("S59b the stale story is restored - no pre-kill (spec: the doors decide)",
+      gv_restore(gv2, dec3, f.durBars), True)
+check("S59b the restored memory carries the eye (the WITHDRAWN door judges true)",
+      dec3["lastEyeDir"], dec["lastEyeDir"])
+v = run_live(mk_eye(vdir=dec["lastEyeDir"]), dec3["f"], dec3, f.durBars)
+check("S59b the first closed bar retires it under the NORMAL rules", v, "TIMEUP")
+check("S59b the true-name row (never a bare dismissal)", dec3["f"].lastEvent,
+      "TIME UP 10/10b - the cycle turns over")
 term(dec["f"], dec, "TIME UP 10/10b - the cycle turns over")
 gv_persist(gv, dec)
 check("S59c a dead forecast deletes its memory the same second", len(gv), 0)
@@ -1669,6 +1737,29 @@ check("S59g the order is re-adopted (never re-opened)",
       (which, len(fb.pos), h["ticket"]), ("pos", 1, 777))
 check("S59g the restored row",
       any("re-adopted ticket 777" in x[1] for x in h["journal"]), True)
+check("S59g the restored banner (the spec's panel words)",
+      dec["f"].lastEvent, "(restored with order) - the doors judge on the first closed bar")
+# the spec's sim list: SL/TP verify-and-sync on restore - the order's stops
+# drifted while offline; the first update carries them back (the wire)
+fb.pos[777]["sl"] = round(dec["f"].sl + 1.0, 2)
+hands_update(h, dec, fb, bar=1)
+check("S59g the restore verifies and syncs the stops (the wire)",
+      "stops synced (SL" in h["ev"], True)
+check("S59g the order wears the forecast's SL again",
+      round(fb.pos[777]["sl"], 2), round(dec["f"].sl, 2))
+# S59h: the dismissal rows (stale names itself; plain names the law)
+gv3 = dict(SNAP); dec_d = {"f": F(), "journal": [], "lastEyeDir": 0}
+gv_restore(gv3, dec_d, 3)
+row = restore_dismiss(gv3, dec_d, 3)
+check("S59h the plain dismissal row", row,
+      "M5 restored forecast had no order - dismissed")
+gv4 = dict(SNAP); dec_e = {"f": F(), "journal": [], "lastEyeDir": 0}
+gv_restore(gv4, dec_e, f.durBars)
+row = restore_dismiss(gv4, dec_e, f.durBars)
+check("S59h the stale dismissal row", row,
+      "M5 restored forecast is stale (age past its own n) - dismissed")
+check("S59h the dismissal cleared the memory", len(gv4), 0)
+check("S59h the dismissed forecast opens nothing", dec_e["f"].live, False)
 
 print("=== S60: the zone's own clock (v5.13 FIX-1) ===")
 dec = new_dec()
@@ -1684,6 +1775,32 @@ hunt60b = {k: v for k, v in HUNT_SELL_ENG.items() if k != "cool"}
 try_declare(mk_eye(vdir=1, volavg=2000.0), hunt60b, dec, SYM)
 check("S60b a REFUSED fire silences nothing (no cooldown note)",
       "cool" in hunt60b, False)
+
+print("=== S62: the phantom killers hold (FIX-3's bonus finding, spec sim list) ===")
+# a spike bar spans BOTH the entry and the TP of a resting sell pending:
+# the old unguarded TP door pre-empted the trigger and claimed "TP REACHED"
+# with NO POSITION (a phantom exam win). Now the trigger door answers first.
+dec = new_dec(); f = alt_forecast(False)
+dec["lastEyeDir"] = -1
+v = run_live(mk_eye(vdir=-1, r1=bar(3651.0, 3652.0, 3650.8, 3651.5),
+                    r0=bar(3651.5, 3652.0, 3641.0, 3651.0)), f, dec, 2)
+check("S62 the spike bar triggers honestly (no phantom pre-emption)",
+      (v, f.trigged), ("TRIGGERED", True))
+check("S62 no phantom TP REACHED row", "TP REACHED" not in f.lastEvent, True)
+# an untrigged DEATH still retires (honest)
+dec = new_dec(); f = alt_forecast(False)
+dec["lastEyeDir"] = -1
+v = run_live(mk_eye(vdir=-1, r1=bar(3657.0, 3659.5, 3656.5, 3659.0),
+                    r0=bar(3659.0, 3659.8, 3658.2, 3659.2)), f, dec, 2)
+check("S62 an untrigged DEATH still retires (honest)", v, "DEAD")
+
+print("=== S63: the FIX-5 face, byte-checked in the source (the oracle reads the MQL) ===")
+src = open("AUTOBOT.mq5").read()
+check("S63 the banner is byte-exact (Ch1 wording, no suffix)",
+      'rows[n] = "OUT OF RANGE - return to M5 / M15 / M30";' in src, True)
+check("S63 the '(state kept)' suffix is retired", "(state kept)" in src, False)
+check("S63 the face stops after two lines (paint + return)",
+      "Panel_Paint(rows, cols, n);\n      return;" in src, True)
 
 print("=== S61: an untriggered pending is untouched by slider and ratchet ===")
 # the spec's honest edge: moving a paper target cannot create a fill - the

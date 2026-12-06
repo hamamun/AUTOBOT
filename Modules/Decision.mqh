@@ -452,7 +452,19 @@ public:
       //    counts a profit it did not see happen first)
       if(f.trigged &&
          ((f.dirn < 0 && eye.r[0].high >= f.sl) || (f.dirn > 0 && eye.r[0].low <= f.sl)))
-        { Terminate("STOPPED -1R (-$" + DoubleToString(f.oneRmoney, 2) + ")"); return; }
+        {
+         //--- the wall's honest R (the v5.09 law: no displayed R lies):
+         //    the birth stop reads the exact v5.12 row; a WALKED wall
+         //    (trail/ratchet) caught by noise reads its TRUE R - the
+         //    broker's "CLOSED SL ... (real)" row still carries the money
+         double wallR = (f.riskDist > 0 ? (f.sl - f.entry)*f.dirn/f.riskDist : -1.0);
+         if(wallR <= -0.995)
+            Terminate("STOPPED -1R (-$" + DoubleToString(f.oneRmoney, 2) + ")");
+         else
+            Terminate("STOPPED at the wall at " + DoubleToString(f.sl, _Digits) +
+                      " (" + SR(wallR) + "R)");
+         return;
+        }
       if(f.trigged && f.tp > 0 && ((f.dirn < 0 && eye.r[0].low <= f.tp) || (f.dirn > 0 && eye.r[0].high >= f.tp)))
         {
          Terminate("TP REACHED +$" + DoubleToString(f.tpMoney, 2) +
@@ -554,7 +566,10 @@ public:
             if(f.dirn < 0 && candR < cand) cand = candR;
            }
          if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
+           {
             f.sl = cand;
+            ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
+           }
         }
 
       //--- THE HEALTH SLIDER (v5.13, the user's law): the living target.
@@ -719,9 +734,12 @@ public:
       f.birthHealth = (int)GlobalVariableGet(GVK("health"));
       f.ratchetOn= (GlobalVariableGet(GVK("rat")) > 0.5);   // armed stays armed - no second row
       lastEyeDir = (int)GlobalVariableGet(GVK("led"));
-      // the staleness door: a plan past its own n is judged, not resurrected
-      int ageR = iBarShift(_Symbol, tf, f.born);
-      if(f.durBars > 0 && ageR >= f.durBars) { DiscardGV(); ZeroF(); return(false); }
+      //--- NO staleness kill here (v5.13 spec alignment): the restore
+      //    rules retire an offline-stale story through the NORMAL doors
+      //    on the first closed bar (TIME UP / DEAD / WITHDRAWN / the
+      //    EXITED fallback - all with their true names), so a running
+      //    order closes through the coupling, never the sweep. A stale
+      //    memory with NO order is dismissed in AUTOBOT's restore flow.
       f.live = true;
       f.lastEvent = "restored - the doors judge on the first closed bar";
       ComposeLine();

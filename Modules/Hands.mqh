@@ -249,12 +249,12 @@ public:
          MathAbs(wantTp - oTp) < _Point/2) return;
       if(trade.OrderModify(pendTicket, wantPx, wantSl, wantTp, ORDER_TIME_GTC, 0))
         {
-         lastEvent = "trade: pending synced (entry " + DoubleToString(wantPx, _Digits) +
-                     " SL" + DoubleToString(wantSl, _Digits) +
-                     " TP" + DoubleToString(wantTp, _Digits) + ")";
-         Journal_Log("TRADE", tfName + " pending synced: entry " +
-                     DoubleToString(wantPx, _Digits) + " SL" + DoubleToString(wantSl, _Digits) +
-                     " TP" + DoubleToString(wantTp, _Digits),
+         lastEvent = "trade: stops synced (pending) (entry " + DoubleToString(wantPx, _Digits) +
+                     " SL " + DoubleToString(wantSl, _Digits) +
+                     " TP " + DoubleToString(wantTp, _Digits) + ")";
+         Journal_Log("TRADE", tfName + " stops synced (pending): entry " +
+                     DoubleToString(wantPx, _Digits) + " SL " + DoubleToString(wantSl, _Digits) +
+                     " TP " + DoubleToString(wantTp, _Digits),
                      "the coupling law: the order follows the forecast (v5.13)");
         }
       else
@@ -289,6 +289,7 @@ public:
       posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
       prevLive = true; bornAt = dec.f.born; tries = 0;
       lastEvent = "trade: restored with order (re-adopted, never re-opened)";
+      dec.f.lastEvent = "(restored with order) - the doors judge on the first closed bar";
       Journal_Log("TRADE", tfName + " restored: re-adopted ticket " +
                   IntegerToString((int)t) + " @ " +
                   DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits) +
@@ -303,6 +304,7 @@ public:
       pendTicket = t;
       prevLive = true; bornAt = dec.f.born; tries = 0;
       lastEvent = "trade: restored with pending (re-adopted, never re-placed)";
+      dec.f.lastEvent = "(restored with pending) - the doors judge on the first closed bar";
       Journal_Log("TRADE", tfName + " restored: re-adopted pending " +
                   IntegerToString((int)t),
                   "the persistence amendment (v5.13): the order keeps its forecast");

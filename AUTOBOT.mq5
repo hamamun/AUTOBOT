@@ -335,7 +335,11 @@ int OnInit()
            }
          else
            {
-            Journal_Log("SYSTEM", g_dec[i].tfName + " restored forecast had no order - dismissed",
+            bool stale = (g_dec[i].f.durBars > 0 &&
+                          iBarShift(_Symbol, g_dec[i].tf, g_dec[i].f.born) >= g_dec[i].f.durBars);
+            Journal_Log("SYSTEM", g_dec[i].tfName + (stale ?
+                        " restored forecast is stale (age past its own n) - dismissed" :
+                        " restored forecast had no order - dismissed"),
                         "the persistence amendment: no order, nothing to save (the user's law)");
             g_dec[i].ZeroF();     // live=false FIRST - a dismissed forecast opens nothing
             g_dec[i].DiscardGV();
