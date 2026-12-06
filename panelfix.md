@@ -47,6 +47,25 @@ Trail:"/"on"/"off") - format, not data.
   cap but the LABEL TEXT is not truncated - an over-long row would
   visually spill past the panel edge (no clip, no wrap). No composed
   row is near that today.
+- THE WIDTH PLANNING FACT (measured from the code, 2026-11-24, for the
+  later width+height pass - the user asked which row is longest):
+  post-implementation leaderboard (chars):
+  118  declared last: row, worst legal words (reach + broker-minimum
+       lot + horizon - Decision.mqh :387-394); 103 reach+horizon;
+       ~54 typical
+  101  PLAN gates row (secondary) - same gate words, worst
+  93   swap event row (Hands)
+  88-90 P-3 OPEN row - the longest NEW fixed-format row (3-dec gold;
+       84 in the 2-dec template)
+  83/81/80 broker-stop / stops-synced / pending-removed wordings
+  74   P-3 PENDING (gold); 70/67 P-2 (gold / template); FLOW ties 67
+  NOTE: the user's 67-char P-2 ruling is the TEMPLATE count; on the
+  user's 3-decimal gold the code renders 70 (8-char prices). The
+  auto-fit never cuts a row today; a FIXED width at ~120 covers all
+  wordings, ~90 covers the everyday rows but the rare 103-118
+  wordings would spill (no-truncate nuance). The user decides at the
+  width pass; trimming wordings would be a text change needing its
+  own spec word.
 - palette: Midnight Slate (user-approved v2 contract) - amber headers /
   attention, neutral primary text, dim labels, jade up, coral down,
   steel info
