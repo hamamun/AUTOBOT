@@ -77,18 +77,15 @@ given in chat, recorded here:
   - ACCENT (what the old open question was): the section title rows
     (TREND / FORECAST / AUTOTRADING / OPPORTUNITY / PLAN) are painted
     AMBER (gold) today; the retired VS proposal would have offered
-    VS-blue #0078D4 for them. AGENT ADVICE on the #003847 background:
-    KEEP AMBER (dark VS-blue on dark teal reads poorly; gold pops and
-    is the panel's attention color; a lighter #569CD6 exists if the
-    user ever wants a bluer feel). AWAITING the user's pick; until
-    then "not listed = stays as is" keeps amber.
+    VS-blue #0078D4 for them. RESOLVED (the user's word): "i would
+    like to keep existing gold amber" -> the titles stay amber; the
+    accent question is CLOSED for good.
   - REPAINT CADENCE (P-1b): the face updates on every price tick AND
     a 1-second timer; objects are created ONCE, each update only
     sets text/colors + one ChartRedraw (microseconds; the heavy work
-    already lives on the 1s timer, not ticks). AGENT ADVICE: KEEP THE
-    CURRENT CADENCE - 1-second-only would save nothing real and make
-    the price/money rows feel slower. P-1b ADVISED CLOSED (remains
-    available only if the user ever asks again).
+    already lives on the 1s timer, not ticks). RESOLVED (the user's
+    word): "just keep the current existing rules" -> the cadence
+    stays tick + 1-second; P-1b is CLOSED for good.
 
 Build note for later (composition facts only, no code): header rows
 are exactly the rows painted CLR_HEAD (brand row = title-strip row 0),
@@ -138,6 +135,10 @@ by the user: "if sell then bid if buy then ask".
   (note: the user's final word ADDS the closing ")" after the
   TP-distance money - the pair "(" ")" is part of the spec.
   BID-/ASK- renders per side: sell -> BID-, buy -> ASK-.)
+- SEPARATOR AMENDMENT (the user's ruling: P-3 uses the ":" grammar
+  too) - THE BUILD FORMS:
+    OPEN:    M5 B [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P/L:$+XX.XX (-$XX.XX) BID:XXXX.XX
+    PENDING: M5 B [SELL] PENDING E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX BID:XXXX.XX
 - status: SPEC COMPLETE - awaiting the build word. NOTHING BUILT.
 - width: ~88 chars typical - rides the LATER width+height pass (the
   user's ruling: width set later, together with the height).
@@ -209,23 +210,22 @@ The user's new format, for each of the 3 TFs WHEN a forecast is live
       confuse with negative sign". THE TEMPLATE BECOMES:
         M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB
       (colons swap 1-for-1: the row stays 67 chars, no width change.)
-      TWO OPEN MICRO-QUESTIONS from this ruling (agent advice given,
-      the user's pick pending):
-        (a) the branch join "-A" - a dash joining TF to the branch
-            LETTER (no figure, no negative confusion). Advice: KEEP
-            "-A" as the one remaining dash; or ":A" if the user
-            wants zero dashes anywhere.
-        (b) P-3's rows use the same dash grammar - apply ":" there
-            too? Advice: YES (exactly the user's case: "P/L:$-18.17"
-            reads clean, "P/L-$-18.17" is the confusion to kill).
+      MICRO-QUESTIONS RESOLVED (the user's word, 2026-11-24):
+        (a) RESOLVED: KEEP the branch join "-A" ("i agree") - the
+            one remaining dash in the row.
+        (b) RESOLVED: P-3's rows get the ":" separator too ("yes of
+            course. obviously.").
+  (6) FINAL P-2 TEMPLATE (locked, byte-exact; 67 chars; "-A" is the
+      branch join; every label-figure pair uses ":"):
+        M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB
 - honest build notes that remain:
   (a) WIDTH inside the law: 56 -> 67 chars (~+90 px), auto-fit holds.
   (b) SIM IMPACT (check text only): sim_decision_check.py asserts the
       current row wording in several checks; those assertions get
       updated to the new format when built - display strings, not
       logic. The 256-check verdict must pass again after the build.
-- status: PROPOSED with rulings RECORDED - awaiting the build word.
-  NOTHING BUILT.
+- status: SPEC COMPLETE (all rulings resolved) - awaiting the build
+  word. NOTHING BUILT.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - a panel WIDTH + HEIGHT pass: the user will set the panel width
