@@ -69,6 +69,27 @@ dividers, geometry). The Dark Modern color map and the accent question
 (blue #0078D4 vs amber) in the PROPOSED block below remain OPEN - the
 user has not ruled on them.
 
+THE USER'S CONFIRMATION (2026-11-24): "P-1 PROPOSED: answer: yes
+replaced with #003847" -> the Dark Modern proposal is USER-CONFIRMED
+retired; the #003847 spec above is the only theme spec of record.
+TWO CLARIFICATIONS ASKED BY THE USER (2026-11-24) - agent answers
+given in chat, recorded here:
+  - ACCENT (what the old open question was): the section title rows
+    (TREND / FORECAST / AUTOTRADING / OPPORTUNITY / PLAN) are painted
+    AMBER (gold) today; the retired VS proposal would have offered
+    VS-blue #0078D4 for them. AGENT ADVICE on the #003847 background:
+    KEEP AMBER (dark VS-blue on dark teal reads poorly; gold pops and
+    is the panel's attention color; a lighter #569CD6 exists if the
+    user ever wants a bluer feel). AWAITING the user's pick; until
+    then "not listed = stays as is" keeps amber.
+  - REPAINT CADENCE (P-1b): the face updates on every price tick AND
+    a 1-second timer; objects are created ONCE, each update only
+    sets text/colors + one ChartRedraw (microseconds; the heavy work
+    already lives on the 1s timer, not ticks). AGENT ADVICE: KEEP THE
+    CURRENT CADENCE - 1-second-only would save nothing real and make
+    the price/money rows feel slower. P-1b ADVISED CLOSED (remains
+    available only if the user ever asks again).
+
 Build note for later (composition facts only, no code): header rows
 are exactly the rows painted CLR_HEAD (brand row = title-strip row 0),
 so a size-11 override keys off that existing marker; row height stays
@@ -121,7 +142,7 @@ by the user: "if sell then bid if buy then ask".
 - width: ~88 chars typical - rides the LATER width+height pass (the
   user's ruling: width set later, together with the height).
 
-### P-3 PROPOSED (2026-11-24 - SUPERSEDED by the user's REVISED definition above; kept as history): the agent's guess
+### P-3 PROPOSED (2026-11-24 - SUPERSEDED by the user's REVISED definition above; kept as HISTORY ONLY - clarified for the user: nothing to decide here, the user's confirmation already settled everything): the agent's guess
 The user asked: "can you guess what should be now when autotrading
 open? how it should show?" - the agent's guess, same grammar as P-2.
 Today's code (Hands.mqh Compose()): open = "M5  B buy <entry> <lots>
@@ -183,6 +204,20 @@ The user's new format, for each of the 3 TFs WHEN a forecast is live
       height. Until then the panel keeps its auto-fit.
   (4) "do not consider any data from screenshot... all are for
       demonstration" -> all examples use placeholders only.
+  (5) SEPARATOR (the user's word, 2026-11-24): use ":" between each
+      label and its figure, not "-" - "reason '-' some places cause
+      confuse with negative sign". THE TEMPLATE BECOMES:
+        M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB
+      (colons swap 1-for-1: the row stays 67 chars, no width change.)
+      TWO OPEN MICRO-QUESTIONS from this ruling (agent advice given,
+      the user's pick pending):
+        (a) the branch join "-A" - a dash joining TF to the branch
+            LETTER (no figure, no negative confusion). Advice: KEEP
+            "-A" as the one remaining dash; or ":A" if the user
+            wants zero dashes anywhere.
+        (b) P-3's rows use the same dash grammar - apply ":" there
+            too? Advice: YES (exactly the user's case: "P/L:$-18.17"
+            reads clean, "P/L-$-18.17" is the confusion to kill).
 - honest build notes that remain:
   (a) WIDTH inside the law: 56 -> 67 chars (~+90 px), auto-fit holds.
   (b) SIM IMPACT (check text only): sim_decision_check.py asserts the
