@@ -326,11 +326,11 @@ reversal declares directly at the swap; no missed-fire window needed).
 Kept here for the record of how the design evolved.
 
 **The unwired whisper (verified Dec 5):** the eye's health/intact/conf
-fields are read by NO door - only v.dir. The Dec 1-4 exam showed the eye
-weakening (strong -> moderate, pullback deep) 3.5 hours before the flip
-it never acted on. Candidate law (the whisper door) stays in the drawer
-until the WITNESS data proves it - one signal never closes, per the
-user's "not false" rule.
+fields were read by NO door - only v.dir. The Dec 1-4 exam showed the
+eye weakening (strong -> moderate, pullback deep) 3.5 hours before the
+flip it never acted on. SUPERSEDED: the user ordered the whisper heard
+(FIX-6) - not as a closer (his "one signal never closes" rule stands;
+only the flip closes) but as a TARGET-TIGHTENER. See FIX-6.
 
 **The M5 weakness (the user's grading, carried):** candidates for the
 next exam's data read - M5's eye flips fastest (whipsaw), M5 spread is
@@ -340,4 +340,70 @@ vote floor on M5 only, or a wider room gate on M5. EVIDENCE FIRST: the
 v5.12 run's WITNESS + FORECAST + REFUSED rows decide - no law from
 theory (the Dec 1-5 lesson).
 
+---
+
+## FIX-6 (user-ordered): THE WHISPER DOOR - DETERIORATION TIGHTENS THE TARGET
+
+**The user's law (his words):** the whisper must be listened to - "when
+in these cases (signals deteriorating, pullback going deep but flip not
+done) then tp should be tightened considering bars progress. order has
+x amount profit, tp still faraway, whisper telling -> tp should fetch
+nearer." The MECHANISM of bringing it nearer is the agent's to design
+(his word). WITHDRAWN stays untouched (a flip = instant close, higher
+law than any whisper).
+
+**What the whisper IS (all computed today, read by no door - the fix
+wires them):** the same-TF eye's SVerdict - conf (strong/moderate/weak),
+health (pullback shallow/normal/deep), intact (the line in the sand).
+Stored at declaration: birthConf, birthHealth (new f fields).
+
+**Whisper active (per closed bar, same-TF):**
+- conf dropped below birth (strong->moderate, or any->weak), OR
+- pullback deeper than birth (health increased), OR
+- intact lost (the line in the sand failed).
+Relative to BIRTH, not absolute - a trade born moderate must not fire
+on day-one moderation; only DETERIORATION from its own birth speaks.
+
+**The tightening ladder (never widens, monotonic - once nearer, stays
+nearer; even if the eye recovers):**
+1. FIRST whisper (any age): TP capped at entry + 2.0 x riskDist.
+   Exception: if price has already run past that cap, bank from here -
+   TP = price + 0.5 x riskDist (never BEHIND price: no instant fill).
+2. Whisper PERSISTS and age >= n/2 (bars progress - the user's clause):
+   TP glues to price + 0.3 x riskDist (one more push banks it).
+3. The trail and the walk-never-behind law are untouched; TIME UP,
+   DEATH, SL unchanged. A tightened TP fills by the broker's normal TP
+   execution and reads "CLOSED TP (real)" - no new exit vocabulary.
+4. The sync wire carries the new TP to the broker the same bar (the
+   position), and to the resting pending via FIX-3's SyncPending.
+
+**Journal (the exam grades the whisper):** on first activation:
+"WHISPER heard: <what changed> - TP tightened to X (was Y)" (SYSTEM
+tag) + the usual "stops synced" TRADE row. The WITNESS rows (v5.12)
+keep recording flips; whisper rows join them, so the next run's data
+decides whether tightening earns its keep.
+
+**Honest edges (specced, not silent):**
+- born-deep trades: health cannot rise further -> only conf/intact
+  whisper for them (no false positive from a birth condition).
+- an ALT pending untouched by the whisper (no fill) still dies by the
+  half-life (FIX-3) - tightening a paper target cannot create a fill.
+- TP is already <= the cap (near-TP law, v5.12): whisper changes
+  nothing - the ladder only ever pulls FARTHER targets nearer.
+- WITHDRAWN dominates: flip closes instantly regardless of any whisper.
+
+**New constants:** DC_WH_CAP1 2.0 (R), DC_WH_GAP2 0.5 (R), DC_WH_GLUE
+0.3 (R) - the n/2 reuse of the half-life concept needs no constant.
+
+**sim additions:** strong-born trade, conf drops -> TP capped 2R +
+journal row; price already beyond 2R -> TP = price + 0.5R; age >= n/2
+still whispering -> glue price + 0.3R; eye recovers -> TP stays tight;
+never-widen (a later whisper cannot loosen); intact lost alone fires;
+born-moderate stays silent at moderation (relative rule); pending
+target refreshed via SyncPending; flip still WITHDRAWN instantly.
+F7 = the oracle. v5.13 = FIX-1..6. PR only on the user's word.
+
+---
+
 *This file is the gate: a fix here is BUILDABLE only on the user's word.*
+
