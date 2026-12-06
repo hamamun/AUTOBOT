@@ -358,8 +358,11 @@ screenshot).
 - status: RECORDED - awaiting the build word. NOTHING BUILT.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
-- a panel WIDTH + HEIGHT pass: the user will set the panel width
-  (with the height in mind) later. Await the user's numbers and word.
+- the panel HEIGHT part of the geometry pass: the user originally
+  said they would set "panel width with the heights width" - the
+  WIDTH part is now settled by P-6 (fixed budgets); the HEIGHT part
+  (row height, padding, total face height) remains the user's future
+  call. Await the user's numbers and word.
 
 ### P-1 PROPOSED (2026-11-24 - SUPERSEDED by the SPEC above; kept as advice history): the VS Dark Modern theme
 The user loves the VS Code look (screenshot 2026-11-24): Dark Modern
