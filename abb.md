@@ -443,6 +443,120 @@ withdrawn; one line per bar - no flood). Hunt sim 17/17. v5.12 both
 sites. DC_REACH (5) now serves twice - fallback (5.4) and cap (the near
 law); no new constants.
 
+### 5.13 THE SEVEN FIXES (v5.13 - the checkfix.md audit becomes the build)
+
+THE GATE: checkfix.md delivered complete at a878b38 (FIX-1..7 + the
+expert-view note + the audit records + THE LINES + the corrected
+replay); the user's recheck word - "recheck again our decision reflect
+perfectly at checkfix.md and if no problem found. yes implement plz
+all itmes" - is the build word. Sim first (the F7 oracle has no MQL
+compiler), MQL mirrored line-for-line, then the F7 line audit. One
+commit: e304857 (7 files, +1038/-56).
+
+THE SEVEN, each on its law:
+1. THE ZONE'S OWN CLOCK (FIX-1): the cooldown IS the forecast's own n
+   bars, from the fire bar - the TIME UP law's sibling for the zone
+   (HN_COOL 20 retired). A REFUSED fire notes nothing, silences
+   nothing (RESOLVED by the user's own swap-discussion words). A swap
+   overwrites the slot: each fresh forecast carries its own zone and
+   its own n. The FIRED row's "- 20 bars" tail is retired - the n is
+   unknown at fire time, and the row must not lie.
+2. THE SWAP DOOR (FIX-2, the user's law "a REAL reversal"): Update's
+   first gate - a live forecast of age >= 3 (DC_MINAGE) facing a fresh
+   opposite full-pipeline fire is REVERSED: declare FIRST, retire only
+   on success (a refused reversal was never real - the old face is
+   restored byte-exact). All three TFs by construction (each decision
+   owns its gate; the swap supersedes the cooldown slot). The hands'
+   BORN-GUARD makes it atomic: the old order closes/deletes BEFORE the
+   fresh opens (the SyncStops-contamination path is dead); a failed
+   close retries next update - the fresh open waits (the atomic order).
+3. THE PENDING WIRE + THE HALF-LIFE (FIX-3, the coupling law reaches
+   the resting order): SyncPending carries entry/SL/TP to the pending
+   the same bar (silence when equal); the untriggered pending dies at
+   HALF its own plan (EXPIRED half-life n/2 - the fixed 10 retired);
+   the SL/TP touch doors are trigged-guarded - the phantom
+   "TP REACHED" on a resting pending is dead.
+4. THE RESTART MEMORY (FIX-4, the user's law: "a running order keeps
+   its forecast alive across terminal close / MT5 reopen / PC
+   restart"): the decision's fields and the hands' tickets live in
+   terminal GlobalVariables (namespaced AB_<symbol>_<TF>_*), refreshed
+   every heartbeat. A fresh start reads the memory FIRST: a running
+   order is RE-ADOPTED (never re-opened, never swept); a close that
+   happened offline is read from the deal history ("closed while the
+   terminal was off" - the truth is never lost); memory without an
+   order is dismissed (nothing to save - ZeroF first, it opens
+   nothing). A dead forecast deletes its memory the same second.
+   TF-switch survival (v5.05) untouched.
+5. THE TWO-LINE FACE (FIX-5, the user chose option A): outside
+   M5/M15/M30 the face is the Ch1.5 contract restored byte-exact -
+   brand + "OUT OF RANGE - return to M5 / M15 / M30", nothing else;
+   the "(state kept)" suffix is retired; the engines keep their own
+   clocks underneath and the full face returns on return.
+6. THE HEALTH SLIDER (FIX-6, the user's third ruling: "flexible and
+   work gradually ... follow forecast watching like human do and back
+   and forth between above current profit to birth tp"): score 0-100
+   = confidence 100/50/0 + pullback 100/50/0 + intact 100/0 + age
+   100x(1-age/n), equal weights, EVERY closed bar (no activation
+   point - user-confirmed); TP = floor + (birthTp - floor) x score/100,
+   floor = water-mark + 0.3 x ATR (DC_WH_RAIL), ceiling = the birth
+   TP; tpMoney recomputed every slide (the panel +$ matches the
+   target); journal only on actual moves ("target eased: score N -
+   TP X (was Y)"); input Health Monitoring default TRUE (false = the
+   v5.12 byte-exact frozen TP); TIME UP and WITHDRAWN untouched; the
+   slider never closes anything.
+7. THE PROFIT RATCHET (FIX-7, the user accepted "+1R profit-ratchet"
+   and delegated the design: "fraction of the highest price seen ...
+   the price is it can be caught by ordinary noise"): the water mark =
+   the best favorable extreme of CLOSED bars (never retreats); armed
+   ONCE at curR >= +1R (DC_RAT_AT) with THE LINES' exact row; the wall
+   = the water mark -/+ 1.0 x ATR (DC_RAT_K) competing per bar with
+   the chandelier candidate - the better wall wins; never-behind
+   holds for both stages; no new input (InpTrailFollow governs both).
+
+THE LINES CONTRACT HELD: armed row once ("RATCHET armed at +1.01R -
+the wall follows the best price (1.0 x ATR room)" form), the sync
+wording untouched ("stops synced: SL ... TP ...", WIDTH LAW - the
+stages are told apart by the armed row + the wall level), the close
+wording untouched ("CLOSED ... (real)" / "EXITED chandelier ..."),
+the forecast row recomposes with the CURRENT wall; PLAN rows keep the
+birth words. THE CLOSING RULES UNCHANGED: the slider never closes,
+the ratchet's wall is a stop level not a door; REVERSED retires
+through the hands' born-guard plus the fresh declare; the broker's
+SL/TP and the user's hand still clear the forecast the same second.
+
+PRE-COMMIT CATCHES (the F7 line audit - the compiler-less build's
+honesty): (a) the born-guard's failed close would have orphaned the
+old order and stacked the fresh one - the atomic retry added; (b) the
+dismissal path called DiscardGV without ZeroF - a dismissed forecast
+would have opened a fresh order against the user's law - fixed;
+(c) removing HN_COOL left the FIRED tail referencing it - would not
+compile - the tail retired with the law; (d) the score rounding made
+deterministic half-away on both sides (int(score+0.5) in sim and MQL
+- DoubleToString(x,0) at .5 is implementation-defined); (e) the swap
+door's fireBar used before declaration - caught and fixed in the same
+breath it was written.
+
+SIM: decision 221/221 - S14 rewritten under the half-life (dies at 5/
+10b, survives at 4); S54 the spec's worked example exact (95 -> 3742.46,
+62.5 -> 3732.45, 5 -> 3714.74, recovery to strong age 6 -> 85 ->
+3739.38, intact lost alone -> 70 -> 3734.76, score 100 pins the birth
+TP with no row, OFF freezes at birth, TIME UP outranks the slider);
+S55 the ratchet showcase (armed at +1.2R once, wall 3704.50 -> 3710.00
+following the best price, the collapse caught at the wall - +2.0R
+locked where the chandelier sat at ~3648); S56 the swap door
+(REVERSED with the fresh zone clock; the refused reversal keeps the
+old face; ages 1-2 protected, the fire waits unconsumed); S57 the
+born-guard (the old order gone, the fresh order wears the FRESH stops,
+same update; the pending swapped atomically); S58 SyncPending + the
+silence law; S59 the restart memory (persist/restore field-exact, the
+staleness door, the dead forecast's memory cleared, the offline TP and
+manual closes read from history, memory without an order = nothing to
+save, the re-adopt never re-opens); S60 the zone's own clock (the
+declared forecast notes its zone with its own n; the refused fire
+notes nothing). Hunt 22 checks (S2 note-driven, S2b a refused fire
+re-fires, S2c a short plan's silence ends at its own n). All files
+pure ASCII, braces balanced, every grep anchor verified in place.
+
 ---
 
 ## Chapter 5 - THE DECISION (scenario trees, validated plans)
