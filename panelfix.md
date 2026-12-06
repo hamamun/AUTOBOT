@@ -329,6 +329,34 @@ which will show input status at same order in a row":
 - status: SPEC COMPLETE (mapping confirmed, all-dim ruled) - awaiting
   the build word. NOTHING BUILT.
 
+### P-6 THE FIXED WIDTHS (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
+The user's word: main panel width covers 118 characters; secondary
+panel width covers 101 characters. The user's reason, on record:
+"autosize does not work properly and left unnecessary space" (their
+screenshot).
+- THE DIAGNOSIS (from the code, given to the user): two real painter
+  defects explain the dead space - (1) Panel_MeasureChar() calls
+  TextGetSize WITHOUT TextSetFont first -> it measures the platform
+  DEFAULT font, not Consolas -> g_charw ~10 px/char instead of the
+  true ~8 -> every row budgeted ~25% too wide; (2) the width
+  recomputes every frame (maxLen*g_charw+30) -> the panel breathes/
+  jumps as wordings change. The user's fixed width kills both
+  symptoms.
+- THE SPEC: constant character budgets - MAIN 118 chars, SECONDARY
+  101 chars (the measured worst rows, see THE WIDTH PLANNING FACT).
+  Pixels = budget x measured g_charw + 30 pad - NO hardcoded pixels,
+  DPI-safe. P-6's build includes the measure fix: TextSetFont(
+  P_FONTNAME, P_FONT) before TextGetSize (painter-only, in-gate) so
+  the budget math is exact (~975 / ~840 px at 100% DPI).
+- behavior after the build: constant width every frame (no breathing,
+  no content-dependent resize); the secondary panel sits at a
+  constant x; the chart-width cap stays as the off-screen safety.
+- honest consequence (on record): on quiet days the panels show
+  empty right space BY DESIGN (the user's chosen tradeoff). The
+  budgets are one word to change if the user re-chooses after seeing
+  (e.g. 90).
+- status: RECORDED - awaiting the build word. NOTHING BUILT.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - a panel WIDTH + HEIGHT pass: the user will set the panel width
   (with the height in mind) later. Await the user's numbers and word.
