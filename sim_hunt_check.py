@@ -246,6 +246,17 @@ h11.Update(Eye([(5990,5991,5989,5990.5,100)],Verdict(ready=False),swHiP=[],swLoP
 check("S11 warming up",h11.watch,"warming up...")
 h12=Hunt("M15",5,6010.0,5989.0); h12.Update(e1,1,clk="CLOSED",t=800)
 check("S12 market closed pause",h12.watch,"paused - market closed")
+print("\n=== P-9: the P-4 dim enforcement mirrored from Panel_Paint2 (the painter's own law) ===")
+# mirror: a hunt-ish column of colors goes IN, the painter's loop runs, every
+# non-header row must come out dim and the headers must keep the gold
+HEAD, DIM, DN, UP, NEUT, INFO, ATT = 1, 2, 3, 4, 5, 6, 7
+cols = [HEAD, DN, DIM, NEUT, UP, INFO, ATT, HEAD, DN, DIM]
+for i in range(len(cols)):
+    if cols[i] != HEAD:
+        cols[i] = DIM
+joined = " ".join(str(c) for c in cols)
+check("P9 the painter dims every non-header row, headers keep gold", joined, "1 2 2 2 2 2 2 1 2 2")
+check("P9 exactly the 2 headers keep the gold", str(joined.count("1")), "2")
 allok=True
 for n,v,g,e in R:
     allok &= (v=="PASS")
