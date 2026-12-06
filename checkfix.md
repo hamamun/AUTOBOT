@@ -364,33 +364,36 @@ Stored at declaration: birthConf, birthHealth (new f fields).
 Relative to BIRTH, not absolute - a trade born moderate must not fire
 on day-one moderation; only DETERIORATION from its own birth speaks.
 
-**The tightening ladder - AMENDED by the user (Dec 5): THE LIVING
-TARGET, not a ratchet.** The user's law: "running order will stick with
-forecast as it born by forecast - order's life span will fluctuate with
-forecast. lower health = current profit above; higher health = the tp
-declared by forecast at birth." The TP is a living line bound to the
-forecast's HEALTH, both directions:
-1. Whisper ACTIVE: TP pulled near profit - TP = min(birth TP,
-   price + 2.0 x riskDist); if price already past that cap, TP =
-   price + 0.5 x riskDist; at age >= n/2 with the whisper persisting,
-   the glue tightens to price + 0.3 x riskDist (the user's bars-
-   progress clause - age matters only WHILE whispering).
-2. Whisper CLEARED (the eye recovers, any age): TP pushed back OUT to
-   the BIRTH TP - release, journaled "eye recovered - TP released to
-   birth target (was X)". The give-back risk is guarded by the walked
-   SL (once ahead, never behind - the realized floor); the exam data
-   grades whether release-when-recovered wins or loses.
-3. THE TWO RAILS (unchanged, hard): the TP is never behind price (no
-   instant fills) and never beyond the BIRTH TP (the forecast's own
-   ceiling). If the tightened TP FILLS first, the broker closes the
-   trade - the coupling law follows; nothing to release after.
-4. Every change rides the sync wire the same bar (position + pending
-   via FIX-3), journaled both directions, so the panel always shows
-   the forecast's CURRENT contract. The order never abandons the
-   forecast: the forecast is the master, TP/SL/trail are its
-   instruments; the forecast's own doors remain the only autobot
-   closes (REVERSED/TIME UP/DEAD/WITHDRAWN/chandelier + the broker's
-   and the user's own actions).
+**The tightening ladder - REPLACED by the user's third ruling (Dec 5):
+THE HEALTH SLIDER - gradual, both directions, no fixed snap points.**
+"you are fixing with fixed terms - i am asking it will be flexible and
+work gradually ... follow forecast watching like human do and back and
+forth between above current profit to birth tp." Per closed bar:
+1. THE HEALTH SCORE (0-100, equal weights, all relative to BIRTH):
+   conf strong/moderate/weak = 100/50/0; pullback shallow/normal/deep =
+   100/50/0; intact = 100/0; age = 100 x (1 - age/n) - the older the
+   plan without results, the closer the exit (the user's bars-progress
+   clause, now continuous).
+2. THE SLIDER: TP = floor + (birthTP - floor) x score/100, where
+   floor = water-mark (best favorable price seen) + 0.3 x ATR breathing
+   margin. Healthy+young -> TP ~ birth TP; deteriorating -> the TP
+   eases toward the floor (just above the best price); recovering ->
+   the TP eases back out - the same loop a human trader walks, back and
+   forth, never crossing the birth TP (the forecast's own ceiling) and
+   never behind price (the floor only rises - the water mark never
+   retreats). TIME UP at bar n stands untouched.
+3. The trail and the walked-SL law are untouched (the realized floor);
+   DEATH/SL/WITHDRAWN unchanged. A slid TP fills by the broker's
+   normal TP execution - "CLOSED TP (real)", no new exit vocabulary;
+   after that there is nothing to slide (coupling law).
+4. Every actual move rides the sync wire the same bar (position +
+   pending via FIX-3) and is journaled with its cause ("target eased:
+   score 62 - TP 3732.5 (was 3744.0)"), so the panel always shows the
+   forecast's CURRENT contract. The order never abandons the forecast:
+   the forecast is the master, TP/SL/trail are its instruments; the
+   forecast's own doors remain the only autobot closes (REVERSED/TIME
+   UP/DEAD/WITHDRAWN/chandelier + the broker's and the user's own
+   actions).
 
 **Journal (the exam grades the whisper):** on first activation:
 "WHISPER heard: <what changed> - TP tightened to X (was Y)" (SYSTEM
@@ -407,15 +410,19 @@ decides whether tightening earns its keep.
   nothing - the ladder only ever pulls FARTHER targets nearer.
 - WITHDRAWN dominates: flip closes instantly regardless of any whisper.
 
-**New constants:** DC_WH_CAP1 2.0 (R), DC_WH_GAP2 0.5 (R), DC_WH_GLUE
-0.3 (R) - the n/2 reuse of the half-life concept needs no constant.
+**New constants:** DC_WH_RAIL 0.3 (x ATR - the breathing margin above
+the water mark). Score weights are equal by law (no constants); the
+slider's ceiling IS the birth TP (no new number).
 
-**sim additions:** strong-born trade, conf drops -> TP capped 2R +
-journal row; price already beyond 2R -> TP = price + 0.5R; age >= n/2
-still whispering -> glue price + 0.3R; eye recovers -> TP stays tight;
-recovery releases to the birth TP (the living target both ways); intact lost alone fires;
-born-moderate stays silent at moderation (relative rule); pending
-target refreshed via SyncPending; flip still WITHDRAWN instantly.
+**sim additions (slider, hand-computed: entry 3700, birthTP 3744,
+water-mark 3712, rail 1.2 -> floor 3713.2):** strong/shallow/intact
+age 2 -> score 95 -> TP 3742.5; moderate/normal age 5 -> score 62.5 ->
+TP 3732.5; weak/deep/broken age 8 -> score 5 -> TP 3714.7; recovery to
+strong age 6 -> score 85 -> TP 3739.4 (the slide back out); the floor
+never falls (water-mark monotonic); the ceiling never crossed (score
+100 clamps at 3744); TIME UP still ends at n; intact lost alone moves
+the score; SyncPending refreshes the resting order; a flip is still
+WITHDRAWN instantly (higher law than any slider).
 F7 = the oracle. v5.13 = FIX-1..6. PR only on the user's word.
 
 ---
