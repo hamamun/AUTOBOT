@@ -364,18 +364,33 @@ Stored at declaration: birthConf, birthHealth (new f fields).
 Relative to BIRTH, not absolute - a trade born moderate must not fire
 on day-one moderation; only DETERIORATION from its own birth speaks.
 
-**The tightening ladder (never widens, monotonic - once nearer, stays
-nearer; even if the eye recovers):**
-1. FIRST whisper (any age): TP capped at entry + 2.0 x riskDist.
-   Exception: if price has already run past that cap, bank from here -
-   TP = price + 0.5 x riskDist (never BEHIND price: no instant fill).
-2. Whisper PERSISTS and age >= n/2 (bars progress - the user's clause):
-   TP glues to price + 0.3 x riskDist (one more push banks it).
-3. The trail and the walk-never-behind law are untouched; TIME UP,
-   DEATH, SL unchanged. A tightened TP fills by the broker's normal TP
-   execution and reads "CLOSED TP (real)" - no new exit vocabulary.
-4. The sync wire carries the new TP to the broker the same bar (the
-   position), and to the resting pending via FIX-3's SyncPending.
+**The tightening ladder - AMENDED by the user (Dec 5): THE LIVING
+TARGET, not a ratchet.** The user's law: "running order will stick with
+forecast as it born by forecast - order's life span will fluctuate with
+forecast. lower health = current profit above; higher health = the tp
+declared by forecast at birth." The TP is a living line bound to the
+forecast's HEALTH, both directions:
+1. Whisper ACTIVE: TP pulled near profit - TP = min(birth TP,
+   price + 2.0 x riskDist); if price already past that cap, TP =
+   price + 0.5 x riskDist; at age >= n/2 with the whisper persisting,
+   the glue tightens to price + 0.3 x riskDist (the user's bars-
+   progress clause - age matters only WHILE whispering).
+2. Whisper CLEARED (the eye recovers, any age): TP pushed back OUT to
+   the BIRTH TP - release, journaled "eye recovered - TP released to
+   birth target (was X)". The give-back risk is guarded by the walked
+   SL (once ahead, never behind - the realized floor); the exam data
+   grades whether release-when-recovered wins or loses.
+3. THE TWO RAILS (unchanged, hard): the TP is never behind price (no
+   instant fills) and never beyond the BIRTH TP (the forecast's own
+   ceiling). If the tightened TP FILLS first, the broker closes the
+   trade - the coupling law follows; nothing to release after.
+4. Every change rides the sync wire the same bar (position + pending
+   via FIX-3), journaled both directions, so the panel always shows
+   the forecast's CURRENT contract. The order never abandons the
+   forecast: the forecast is the master, TP/SL/trail are its
+   instruments; the forecast's own doors remain the only autobot
+   closes (REVERSED/TIME UP/DEAD/WITHDRAWN/chandelier + the broker's
+   and the user's own actions).
 
 **Journal (the exam grades the whisper):** on first activation:
 "WHISPER heard: <what changed> - TP tightened to X (was Y)" (SYSTEM
@@ -398,7 +413,7 @@ decides whether tightening earns its keep.
 **sim additions:** strong-born trade, conf drops -> TP capped 2R +
 journal row; price already beyond 2R -> TP = price + 0.5R; age >= n/2
 still whispering -> glue price + 0.3R; eye recovers -> TP stays tight;
-never-widen (a later whisper cannot loosen); intact lost alone fires;
+recovery releases to the birth TP (the living target both ways); intact lost alone fires;
 born-moderate stays silent at moderation (relative rule); pending
 target refreshed via SyncPending; flip still WITHDRAWN instantly.
 F7 = the oracle. v5.13 = FIX-1..6. PR only on the user's word.
