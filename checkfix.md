@@ -33,10 +33,11 @@ for 10 bars, not 20.
    ends (TIME UP) and the zone reopens on the same bar - the user's
    cycle: forecast -> order -> clock -> fresh forecast, same place
    allowed again.
-2. Fire + jury REFUSES -> NO cooldown (proposal - the watchman may ask
-   again whenever the market re-presents a trigger; the jury answers
-   honestly every time). Decision point marked for the user; default
-   until his word: no cooldown on refusals.
+2. Fire + jury REFUSES -> NO cooldown - RESOLVED by the user's own
+   words in the swap-door discussion ("this is for existing forecast,
+   when no forecast exist then as usual no cooldown zone and nothing"):
+   the watchman may ask again whenever the market re-presents a
+   trigger; the jury answers honestly every time.
 3. Early retirement (WITHDRAWN / DEAD / SL / TP before bar n) does NOT
    shorten the silence - the law is literal: n bars from the fire bar.
 4. Opposite-side trigger at the same zone inside the window: still
@@ -403,12 +404,14 @@ an aging plan drifts nearer continuously).**
 - PLACEMENT: a management step AFTER the trail walk, BEFORE the ALT
   trigger (after every door; a bar ended by TIME UP slides nothing).
 
-**Whisper active (per closed bar, same-TF):**
-- conf dropped below birth (strong->moderate, or any->weak), OR
-- pullback deeper than birth (health increased), OR
-- intact lost (the line in the sand failed).
-Relative to BIRTH, not absolute - a trade born moderate must not fire
-on day-one moderation; only DETERIORATION from its own birth speaks.
+**THE SCORE'S INPUTS (per closed bar, same-TF) - there is NO activation
+event (user-confirmed: the slider is tied to the forecast); these three
+readings, all relative to BIRTH, feed the score:**
+- confidence: strong/moderate/weak (birth baseline stored)
+- pullback: shallow/normal/deep (birth baseline stored)
+- intact: the line in the sand (holds/lost).
+Relative to BIRTH, not absolute - a trade born moderate starts from its
+own baseline; only CHANGE from its own birth moves the score.
 
 **The tightening ladder - REPLACED by the user's third ruling (Dec 5):
 THE HEALTH SLIDER - gradual, both directions, no fixed snap points.**
@@ -441,20 +444,23 @@ forth between above current profit to birth tp." Per closed bar:
    UP/DEAD/WITHDRAWN/chandelier + the broker's and the user's own
    actions).
 
-**Journal (the exam grades the whisper):** on first activation:
-"WHISPER heard: <what changed> - TP tightened to X (was Y)" (SYSTEM
-tag) + the usual "stops synced" TRADE row. The WITNESS rows (v5.12)
-keep recording flips; whisper rows join them, so the next run's data
-decides whether tightening earns its keep.
+**Journal (the exam grades the slider):** every ACTUAL move is
+journaled with its cause - "target eased: score 62 - TP 3732.5 (was
+3744.0)" (SYSTEM tag) + the usual "stops synced" TRADE row from the
+wire; unchanged scores write nothing (no per-bar noise). The WITNESS
+rows (v5.12) keep recording flips; slider rows join them, so the next
+run's data decides whether the living target earns its keep.
 
 **Honest edges (specced, not silent):**
-- born-deep trades: health cannot rise further -> only conf/intact
-  whisper for them (no false positive from a birth condition).
-- an ALT pending untouched by the whisper (no fill) still dies by the
-  half-life (FIX-3) - tightening a paper target cannot create a fill.
-- TP is already <= the cap (near-TP law, v5.12): whisper changes
-  nothing - the ladder only ever pulls FARTHER targets nearer.
-- WITHDRAWN dominates: flip closes instantly regardless of any whisper.
+- born-deep trades: the pullback term sits at 0 from birth (a birth
+  baseline, not deterioration) - the score just starts lower; no false
+  positive from a birth condition.
+- an ALT pending untouched by the slider (no fill) still dies by the
+  half-life (FIX-3) - moving a paper target cannot create a fill.
+- TP already near the floor (the near-TP law's tight targets): the
+  slider's range floor..birthTP is simply small - it eases within it;
+  the ceiling law (never beyond birth TP) bounds every case.
+- WITHDRAWN dominates: flip closes instantly regardless of any score.
 
 **New constants:** DC_WH_RAIL 0.3 (x ATR - the breathing margin above
 the water mark). Score weights are equal by law (no constants); the
@@ -470,8 +476,10 @@ strong age 6 -> score 85 -> TP 3739.4 (the slide back out); the floor
 never falls (water-mark monotonic); the ceiling never crossed (score
 100 clamps at 3744); TIME UP still ends at n; intact lost alone moves
 the score; SyncPending refreshes the resting order; a flip is still
-WITHDRAWN instantly (higher law than any slider).
-F7 = the oracle. v5.13 = FIX-1..6. PR only on the user's word.
+WITHDRAWN instantly (higher law than any slider); the forecast ROW
+recomposes with the current TP (ComposeLine re-run on every actual
+move - the 5.5-FINAL format byte-identical, only the values live).
+F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
 
 ---
 
@@ -506,12 +514,34 @@ caught by ordinary noise." The design is the agent's, per his word.
 - The EXITED fallback door stays on the chandelier line (conservative:
   the broker wall may be tighter than the fallback - correct order).
 
-**The replay (the exam's biggest lesson, hand-computed):** XAU M15 buy
-entry 3749.471, risk 34.0, ATR ~4: price peaked ~3775 -> W ~3775 ->
-ratchet wall ~3771 -> the give-back fires it at ~+0.63R (+$21) instead
-of dying -31.02. Swing on ONE trade: ~$52. Honest cost: an ordinary
-noise pullback of ~1 ATR can catch the wall earlier and smaller -
-journaled honestly; the exam grades whether the ratchet earns its keep.
+**The honest replay CORRECTION (found while answering "from when is
+it active", Dec 5):** the M15 loser peaked at only ~+0.75R (entry
+3749.5, risk 34 -> +1R = 3783.5; peak ~3775) - BELOW the +1R arming
+law the user chose - so the ratchet never arms on that trade and an
+earlier "+$21 locked" replay is WITHDRAWN. That trade's save belongs
+to FIX-6's slider (the age term eases the birth TP toward ~3732;
+price passes it on the way up -> filled ~+0.6R instead of -31.02).
+FIX-7's true showcase is a trade that PASSES +1R and then collapses:
+entry 3749.5, risk 34, price 3784 (+1.01R) -> ratchet wall 3780,
+adopted; price 3790 -> wall 3786 (never behind); the collapse fires
+it at ~+1.1R banked - where the as-built wall (2.5 ATR + window lag)
+would still sit near 3720 and the give-back would surrender ~2R. The
+exam will measure which instrument actually saves which trade - the
+journals decide, as always.
+
+**THE LINES (FIX-7 produces exactly these - nothing else):**
+- ONCE per contract, on the first bar the +1R law arms: SYSTEM row
+  "RATCHET armed at +1.01R - the wall follows the best price (1.0 x
+  ATR room)" (arming is monotonic - one row, never repeated).
+- THE MOVES: the EXISTING "stops synced: SL ... TP ..." wording is
+  UNTOUCHED (WIDTH LAW - text the user liked; the wire is shared by
+  both trail stages; the exam tells the stages apart by the armed row
+  and the wall level, not by new words).
+- THE CLOSES: unchanged - the broker's "CLOSED SL ... (real)" or the
+  fallback "EXITED chandelier at ... (xR)".
+- THE FORECAST ROW: recomposes with the CURRENT wall (same law as
+  FIX-6's current target - the 5.5-FINAL format byte-identical, the
+  values live; the PLAN rows keep the birth words).
 
 **Conflict table (all clean):** the TP slider (FIX-6) is INTENT, the
 ratchet is the REALIZED floor - independent instruments of one
