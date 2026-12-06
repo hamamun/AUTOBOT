@@ -45,6 +45,36 @@ word (abb.md law, same as checkfix.md).
 
 (blank - awaiting the user's items)
 
+### P-1 PROPOSED (recorded, NOT built - awaiting the user's word): the VS Dark Modern theme
+The user loves the VS Code look (screenshot 2026-11-24): Dark Modern
+backgrounds + its font. ADVICE GIVEN:
+- FONT: no change - the panel already uses Consolas, which IS the
+  VS Code code font on Windows. Segoe UI (VS's UI font) advised AGAINST
+  for data rows (proportional = misaligned columns). Optional:
+  Cascadia Mono if the user prefers (one-word swap).
+- COLOR MAP (all in Modules/Panel.mqh's 11 constants - zero functional
+  lines touched):
+  - panel background C'16,20,28'      -> C'24,24,24'   (#181818, the screenshot gray)
+  - title strip     C'26,32,42'      -> C'31,31,31'   (#1F1F1F)
+  - border          C'54,62,76'      -> C'51,51,51'   (#333333)
+  - dividers        C'44,52,64'      -> C'43,43,43'   (#2B2B2B)
+  - primary text    C'203,213,225'   -> C'204,204,204'(#CCCCCC, VS foreground)
+  - dim labels      C'122,132,146'   -> C'157,157,157'(#9D9D9D)
+  - headers/attention C'224,168,82'  -> C'0,120,212'  (#0078D4 VS accent) OR keep amber - user decides
+  - up/jade         C'72,187,133'    -> C'13,220,121' (#0DBC79 VS terminal green)
+  - down/coral      C'231,111,92'    -> C'244,135,113'(#F48771 VS terminal red)
+  - info/steel      C'110,168,220'   -> C'86,156,214' (#569CD6 VS blue)
+- LIGHTNESS (checked, from the painter): objects are created ONCE
+  (ObjectFind guard) and each paint only updates properties + one
+  ChartRedraw; a theme change adds ZERO cost - same objects, same
+  cadence (1-second heartbeat + ticks), no flicker, no chart-wide
+  repaint. The TextGetSize measure stays one-shot (g_charwOK).
+- OPTIONAL P-1b (display cadence, only on the user's word): the face
+  currently repaints on every tick AND every second; could go 1 Hz
+  only (ticks update the live price row) - showing-only, no logic.
+- OPEN QUESTION for the user: headers blue (#0078D4, faithful VS) or
+  amber (today, warnings pop)?
+
 ---
 
 *This file is the gate: a cosmetic fix here is BUILDABLE only on the user's word.*
