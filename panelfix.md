@@ -45,7 +45,35 @@ word (abb.md law, same as checkfix.md).
 
 (blank - awaiting the user's items)
 
-### P-1 PROPOSED (recorded, NOT built - awaiting the user's word): the VS Dark Modern theme
+### P-1 THE SPEC (the user's word, 2026-11-24 - RECORDED, NOT BUILT)
+This is the spec of record for the panel cosmetics. Per the gate law:
+BUILD only on the user's separate build word. (Note on record: the
+agent began building BEFORE the word on this day; the user stopped it
+and the code edits were reverted the same turn - Panel.mqh back to
+HEAD, zero code changed. The gate law stands.)
+
+1.  Panel background color: #003847   (MQL: C'0,56,71')
+2.  Font: Cascadia Mono
+3.  Font size 10 for ALL text
+4.  Font size 11 for the main header "AUTOBOT VXX" (the brand row)
+5.  Same font + same panel color for the SECONDARY panel
+6.  Font size 11 for ALL section headers:
+      main panel:      TREND (the FLOW row) / FORECAST / AUTOTRADING
+      secondary panel: OPPORTUNITY / PLAN (how decided)
+
+Everything NOT listed above stays as it is today (the rest of the
+Midnight Slate palette - text/dim/up/down/info colors, border,
+dividers, geometry). The Dark Modern color map and the accent question
+(blue #0078D4 vs amber) in the PROPOSED block below remain OPEN - the
+user has not ruled on them.
+
+Build note for later (composition facts only, no code): header rows
+are exactly the rows painted CLR_HEAD (brand row = title-strip row 0),
+so a size-11 override keys off that existing marker; row height stays
+17 px unless the user says otherwise - an 11 px header may want a
+couple of extra pixels on its own row later (user's call at review).
+
+### P-1 PROPOSED (2026-11-24 - SUPERSEDED by the SPEC above; kept as advice history): the VS Dark Modern theme
 The user loves the VS Code look (screenshot 2026-11-24): Dark Modern
 backgrounds + its font. ADVICE GIVEN:
 - FONT: no change - the panel already uses Consolas, which IS the
