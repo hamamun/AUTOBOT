@@ -357,6 +357,35 @@ screenshot).
   (e.g. 90).
 - status: RECORDED - awaiting the build word. NOTHING BUILT.
 
+### P-7 PROPOSED (the user's ask, 2026-11-24 - RECORDED, NOT BUILT): a friendlier section view
+The user's word: "you made separation with lines of each section. can
+you make something more easy friendly view?"
+- WHAT THE SEPARATORS ARE (from the painter): the "---" rows already
+  render as 1-px divider lines (rectangle C'44,52,64', x0+10,
+  w-28 wide) at the row's vertical middle - one hairline after every
+  section.
+- THE OPTIONS GIVEN (the user picks one):
+  A (AGENT RECOMMENDATION) - AIR AND GOLD: remove the 3 divider
+     lines; ONE blank spacer row above each section header; the amber
+     titles alone carry the structure (VS Code-sidebar calm). Frees
+     the row budget. Applies to both panels (secondary has 2 headers).
+  B - REFINED LINES: keep rules, restyle shorter + softer shade +
+     breathing rows. Same row math as A.
+  C - NUMBERED SECTIONS: tiny dim index "01 / 02 / 03" before each
+     title, no lines, no extra rows.
+- THE DISCOVERED BUG (honesty on record, found reading the painter
+  for this ask): the main face WITH P-5's status row = exactly 26
+  rows (= P_MAXROWS cap) and 27 when the session-note row shows ->
+  the bottom "M30 trade:" row would be CUT whenever the note appears.
+  P-5's earlier note ("verified to fit at build time") was WRONG -
+  corrected here. Option A or B fixes this by design (dividers
+  become blanks: typically 24-25 rows); without A/B, P_MAXROWS must
+  rise to 27+ (painter-only change, unused rows delete themselves).
+- height stays 17 px/row for now (the user's deferred HEIGHT pass
+  can revisit).
+- status: PROPOSED - the user picks A/B/C, then this joins the
+  package build. NOTHING BUILT.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the
