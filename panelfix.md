@@ -79,31 +79,44 @@ couple of extra pixels on its own row later (user's call at review).
 The user's new format, for each of the 3 TFs WHEN a forecast is live
 (none-live rows keep today's blank "-" - the user's word):
     M5 -A [SELL] E-XXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P-$XX.XX D-~XXB
-- mapping: -A / -B = the branch letter (A=ALT, B=BASE) dash-joined to
-  the TF; [BUY]/[SELL] caps in brackets; E- entry; L- lots; SL- stop;
-  TP- take; P- the profit-at-TP dollars; D- duration with tilde +
-  capital B. Same numbers, same sources - SHOWING ONLY.
-- worked example (the screenshot's live numbers):
-    today:  M5  A sell 3680.00 0.01 SL3692.93 TP3645.37 +$34.63 ~10b
-    new:    M5 -A [SELL] E-3680.00 L-0.01 SL-3692.93 TP-3645.37 P-$34.63 D-~10B
+- mapping: -A / -B = the branch letter dash-joined to the TF, showing
+  whatever the forecast declared (A=ALT, B=BASE); [BUY]/[SELL] caps in
+  brackets; E- entry; L- lots; SL- stop; TP- take; P- the profit-at-TP
+  dollars; D- duration with tilde + capital B. Same numbers, same
+  sources - SHOWING ONLY (cosmetics; the user's reminder stands).
+- worked example (PLACEHOLDERS ONLY - the user's word: screenshot
+  numbers were demonstration, never bake them into anything):
+    today:  M5  A sell XXXX.XX X.XX SLXXXX.XX TPXXXX.XX +$XX.XX ~XXb
+    new:    M5 -A [SELL] E-XXXX.XX L-X.XX SL-XXXX.XX TP-XXXX.XX P-$XX.XX D-~XXB
 - scope note: this row is composed in Decision.mqh ComposeLine() ->
   ComposeLine() is ADDED to this gate's in-scope composition regions
   (words/format only). No data, law, or number changes anywhere.
-- honest build notes:
-  (1) NEGATIVE-PROFIT RULING NEEDED: plain P- prefix renders a loss
-      as "P--$34.63" (double dash, ugly). The agent's advice: sign
-      after the $ -> "P-$+34.63" / "P-$-34.63". Awaiting the user.
-  (2) BASE renders "-B" the same way (the user's example showed ALT's
-      "-A" only) - advice given, no objection heard.
-  (3) WIDTH: row grows 56 -> 67 chars (~+90 px) - inside the width
-      law, panel auto-fits, no spill.
-  (4) SIM IMPACT (check text only): sim_decision_check.py asserts the
+- THE USER'S RULINGS (2026-11-24, on record):
+  (1) NEGATIVE PROFIT: "there is no chance that forecast declare
+      negative profit. this is forecast not autotrading section."
+      -> no sign handling; render exactly per the template P-$XX.XX.
+  (2) BRANCH LETTER: "A i mention for you to demonstrate. what
+      forecast through will appear here." -> the letter is dynamic:
+      whatever the forecast declared appears (-A or -B).
+  (3) WIDTH: "note down that row width will be 67 characters. we will
+      later set panel width with the heights width." -> 67 chars is
+      the P-2 row width, on record; a LATER separate pass (the user's
+      word still to come) will set the panel width together with the
+      height. Until then the panel keeps its auto-fit.
+  (4) "do not consider any data from screenshot... all are for
+      demonstration" -> all examples use placeholders only.
+- honest build notes that remain:
+  (a) WIDTH inside the law: 56 -> 67 chars (~+90 px), auto-fit holds.
+  (b) SIM IMPACT (check text only): sim_decision_check.py asserts the
       current row wording in several checks; those assertions get
       updated to the new format when built - display strings, not
       logic. The 256-check verdict must pass again after the build.
-- status: PROPOSED - the user asked "how is that?"; advice given;
-  awaiting the user's approval (+ the P- sign ruling) and the build
-  word. NOTHING BUILT.
+- status: PROPOSED with rulings RECORDED - awaiting the build word.
+  NOTHING BUILT.
+
+### FUTURE (the user's stated intent, not yet proposed - no spec yet):
+- a panel WIDTH + HEIGHT pass: the user will set the panel width
+  (with the height in mind) later. Await the user's numbers and word.
 
 ### P-1 PROPOSED (2026-11-24 - SUPERSEDED by the SPEC above; kept as advice history): the VS Dark Modern theme
 The user loves the VS Code look (screenshot 2026-11-24): Dark Modern
