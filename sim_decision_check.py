@@ -243,13 +243,15 @@ def run_live(eye, f, dec, age):
     curR = (c1 - f.entry) * f.dirn / f.riskDist if f.riskDist > 0 else 0.0  # THE HONEST R (v5.09)
 
     #--- THE WATER MARK (v5.13): the best favorable extreme of CLOSED bars -
-    #    never retreats. The slider's floor and the ratchet's wall stand on it.
-    if f.dirn > 0:
-        if eye["r"][1]["high"] > f.waterMark:
-            f.waterMark = eye["r"][1]["high"]
-    else:
-        if f.waterMark <= 0 or eye["r"][1]["low"] < f.waterMark:
-            f.waterMark = eye["r"][1]["low"]
+    #    never retreats. In-trade only: a resting pending's paper extremes
+    #    are not the trade's life - the mark starts walking at the trigger.
+    if f.trigged:
+        if f.dirn > 0:
+            if eye["r"][1]["high"] > f.waterMark:
+                f.waterMark = eye["r"][1]["high"]
+        else:
+            if f.waterMark <= 0 or eye["r"][1]["low"] < f.waterMark:
+                f.waterMark = eye["r"][1]["low"]
 
     if (f.dirn < 0 and c1 > f.death) or (f.dirn > 0 and c1 < f.death):
         term(f, dec, "DEAD: story line crossed at %.2f" % c1); return "DEAD"
@@ -304,7 +306,7 @@ def run_live(eye, f, dec, age):
         #--- THE PROFIT RATCHET (v5.13, the user's law): past +1R the wall
         #    follows the best price seen (1.0 x ATR room); the better wall
         #    wins; never-behind stays the law of both stages.
-        if curR >= DC_RAT_AT and f.waterMark > 0:
+        if f.trigged and curR >= DC_RAT_AT and f.waterMark > 0:
             if not f.ratchetOn:
                 f.ratchetOn = True
                 dec["journal"].append(("SYSTEM", "M5 RATCHET armed at %sR - the wall follows the best price (1.0 x ATR room)" % SR(curR)))
@@ -320,9 +322,11 @@ def run_live(eye, f, dec, age):
     #    TP fluctuates WITH the forecast's health - gradually, back and
     #    forth between just-above-the-best-price and the birth target -
     #    exactly how a human trader walks it. NO activation point: tied to
-    #    the forecast, every closed bar, birth to death. The doors stay
-    #    untouched: the slider never closes anything.
-    if dec["health"] and f.birthTp > 0 and f.waterMark > 0:
+    #    the forecast, every closed bar, birth to death. An UNTRIGGERED
+    #    pending stays untouched (the spec's honest edge: moving a paper
+    #    target cannot create a fill - the half-life ends it). The doors
+    #    stay untouched: the slider never closes anything.
+    if dec["health"] and f.trigged and f.birthTp > 0 and f.waterMark > 0:
         ageL = age if age < f.durBars else f.durBars
         confT = 100.0 if eye["v"]["conf"] == 2 else (50.0 if eye["v"]["conf"] == 1 else 0.0)
         healthT = 100.0 if eye["v"]["health"] == 0 else (50.0 if eye["v"]["health"] == 1 else 0.0)
@@ -372,12 +376,16 @@ def sim_update(eye, hunt, dec, age, sym=None):
     if f.live and hunt.get("fireNow") and hunt.get("fireT") == fireBar and \
        dec["lastFireUsed"] != fireBar and hunt["fireBull"] != (f.dirn > 0) and \
        age >= DC_MINAGE:
-        old = (f.lastEvent, f.voteTxt, f.gateTxt, f.treeTxt, f.votes, f.grade)
+        old = (f.lastEvent, f.voteTxt, f.gateTxt, f.treeTxt, f.votes, f.grade, f.branch)
         dec["lastFireUsed"] = fireBar
         if try_declare(eye, hunt, dec, sym if sym else SYM):
-            dec["journal"].append(("EVENT", "M5 REVERSED: the fresh %s/%s takes the story" % (f.branch, f.grade)))
+            # MQL order: the REVERSED row first, then the fresh declare row
+            if dec["journal"] and dec["journal"][-1][0] == "FORECAST":
+                fc = dec["journal"].pop()
+                dec["journal"].append(("EVENT", "M5 REVERSED: the fresh %s/%s takes the story" % (f.branch, f.grade)))
+                dec["journal"].append(fc)
             return ("SWAP", "REVERSED")
-        f.lastEvent, f.voteTxt, f.gateTxt, f.treeTxt, f.votes, f.grade = old
+        f.lastEvent, f.voteTxt, f.gateTxt, f.treeTxt, f.votes, f.grade, f.branch = old
         return ("KEPT", "")
     #--- declaration: a fire on the last closed bar, not yet consumed
     if not f.live and hunt.get("fireNow") and hunt.get("fireT") == fireBar and \
@@ -422,6 +430,7 @@ def gv_persist(gv, dec, tf="M5", sym_="XAUUSD"):
     gv[p + "trg"] = 1 if f.trigged else 0
     gv[p + "conf"] = f.birthConf
     gv[p + "health"] = f.birthHealth
+    gv[p + "rat"] = 1 if f.ratchetOn else 0
 
 
 def gv_restore(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
@@ -441,7 +450,7 @@ def gv_restore(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
     f.born = int(gv[p + "born"]); f.durBars = int(gv[p + "dur"])
     f.trigged = gv[p + "trg"] > 0.5
     f.birthConf = int(gv[p + "conf"]); f.birthHealth = int(gv[p + "health"])
-    f.ratchetOn = False
+    f.ratchetOn = gv.get(p + "rat", 0) > 0.5    # armed stays armed - no second row
     if f.durBars > 0 and age_now >= f.durBars:
         for k in [k for k in gv if k.startswith(p)]:
             del gv[k]
@@ -933,16 +942,32 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
         #    a NEW story (the swap door). The tracked order belongs to the
         #    OLD story - close/delete it FIRST; the fresh order opens
         #    below through the normal coupling (no stop contamination).
-        if f.live and h["bornAt"] != 0 and f.born != h["bornAt"]:
-            if h["ticket"] > 0 and h["ticket"] in fb.pos:
-                fb.close(h["ticket"])
-                h["ev"] = "trade: swapped out - the fresh story takes the wheel"
-                h["journal"].append(("TRADE", "M5 swapped out"))
-            h["ticket"] = 0; h["posid"] = 0
-            if h["pend"] > 0:
-                fb.delete(h["pend"])
-            h["pend"] = 0
-        h["bornAt"] = f.born if f.live else 0
+        #    ATOMIC: a failed close retries (bornAt stays old); an old
+        #    order that died on its own is reported from the history -
+        #    its story is already REVERSED, the fresh one must not die.
+        if not f.live:
+            h["bornAt"] = 0                    # the story died: the tracking memory dies too
+        elif f.born != h["bornAt"]:
+            swapped = True
+            if h["ticket"] > 0:
+                if h["ticket"] in fb.pos:
+                    fb.close(h["ticket"])
+                    h["ev"] = "trade: swapped out - the fresh story takes the wheel"
+                    h["journal"].append(("TRADE", "M5 swapped out"))
+                else:
+                    profit, reason = 0.0, "unknown"
+                    for d in fb.hist:
+                        if d["pos"] == h["posid"]:
+                            profit, reason = d["profit"], d["reason"]
+                    h["journal"].append(("TRADE", "M5 CLOSED %s %+.2f (real)" % (reason, profit)))
+                    h["ev"] = "trade: swapped out (the old order closed itself) - the fresh story takes the wheel"
+                h["ticket"] = 0; h["posid"] = 0
+            if swapped and h["pend"] > 0:
+                if h["pend"] in fb.ords:
+                    fb.delete(h["pend"])
+                h["pend"] = 0
+            if swapped:
+                h["bornAt"] = f.born           # first birth seeds here too (mirrors MQL)
 
         if f.live:
             if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
@@ -1479,8 +1504,8 @@ check("S56 the swap fires (REVERSED)", (kind, verdict), ("SWAP", "REVERSED"))
 check("S56 the fresh story is a live sell (declared through the full gates)",
       (f.live, f.dirn, f.branch, f.trigged, f.grade), (True, -1, "BASE", True, "A"))
 check("S56 the fresh birth is the fire bar", f.born, hunt["fireT"])
-check("S56 the journal: the fresh declare, then the reversal",
-      [x[0] for x in dec["journal"][-2:]], ["FORECAST", "EVENT"])
+check("S56 the journal: the reversal, then the fresh declare (MQL order)",
+      [x[0] for x in dec["journal"][-2:]], ["EVENT", "FORECAST"])
 check("S56 the fresh zone clock (the forecast's own n)",
       (hunt["cool"]["on"], hunt["cool"]["lvl"], hunt["cool"]["t"], hunt["cool"]["bars"]),
       (True, hunt["fireLvl"], hunt["fireT"], f.durBars))
@@ -1506,6 +1531,19 @@ check("S56c ages 1-2 are protected (no swap, the fire waits)",
       (kind, verdict), ("LIVE", "RUNNING"))
 check("S56c the fire was NOT consumed", dec["lastFireUsed"], 0)
 check("S56c the old story still lives", (f.live, f.dirn, f.born), (True, 1, 1000))
+# S56d: the refused swap restores the BRANCH too (TryDeclare assigns it
+# before the gates run - the old story must never wear the attempt's branch)
+dec = new_dec(); dec["f"] = swap_buy(); f = dec["f"]
+hunt = dict(HUNT_SELL_ENG)                       # the OPPOSITE side fires (vs the live buy)
+eye = mk_eye(closes=CLOSES_TREND, swHi=(3655.0,), rsi=70)  # 5/5 A, ALT branch, then breath refuses
+hunt["fireT"] = eye["r"][1]["time"]
+kind, verdict = sim_update(eye, hunt, dec, 5)
+check("S56d the refused reversal (refusal after the branch assign)",
+      (kind, verdict), ("KEPT", ""))
+check("S56d the branch is restored (no borrowed branch)",
+      (f.branch, f.trigged, f.live, f.dirn), ("BASE", True, True, 1))
+check("S56d the old face stands (votes/grade/event)",
+      (f.votes, f.grade, f.lastEvent), (3, "B", "running 5/10b +1.00R"))
 
 print("=== S57: the born-guard (v5.13: one story, one order) ===")
 # the tracked order belongs to the OLD story; the swap's fresh story must
@@ -1536,6 +1574,22 @@ hands_update(h, dec, fb, bar=2)
 check("S57b the old pending is deleted", t_pend in fb.ords, False)
 check("S57b the fresh story rests again (atomic swap)",
       (h["pend"] > 0, h["pend"] != t_pend), (True, True))
+# S57c: the old order died on its own the same instant as the swap - the
+# honest close from the history, and the FRESH forecast must not die with it
+fb = FakeBroker(); h = new_hands(); dec = base_forecast()
+dec["f"].born = 1000
+hands_update(h, dec, fb, bar=1)
+t_old = h["ticket"]
+fb.pos.pop(t_old)                                # the broker SL hit between updates
+fb.hist.append({"pos": h["posid"], "profit": -99.0, "reason": "SL"})
+dec["f"].born = 2000                             # the swap
+hands_update(h, dec, fb, bar=2)
+t_new = h["ticket"]
+check("S57c the vanished old order reported honestly",
+      any("CLOSED SL -99.00 (real)" in x[1] for x in h["journal"]), True)
+check("S57c the fresh forecast SURVIVES (the reversal owns the retirement)",
+      (dec["f"].live, t_new > 0, t_new != t_old), (True, True, True))
+check("S57c the fresh order is the only order", len(fb.pos), 1)
 
 print("=== S58: the pending wire (v5.13 FIX-3: perfect sync) ===")
 fb = FakeBroker(); h = new_hands(); dec = alt_forecast2()
@@ -1571,6 +1625,12 @@ check("S59 the restored fields match",
       (f2.live, f2.dirn, f2.entry, f2.sl, f2.tp, f2.birthTp, f2.durBars, f2.trigged),
       (f.live, f.dirn, f.entry, f.sl, f.tp, f.birthTp, f.durBars, f.trigged))
 check("S59 the restored face recomposes", f2.line, f.line)
+f.ratchetOn = True                               # armed before the restart
+gv_persist(gv, dec)
+f2b = F(); dec2b = {"f": f2b}
+gv_restore(gv, dec2b, 3)
+check("S59 the armed ratchet survives the restart (no second armed row)",
+      f2b.ratchetOn, True)
 gv2 = dict(gv)
 dec3 = {"f": F()}
 check("S59b the staleness door (age >= n is judged, not resurrected)",
@@ -1624,6 +1684,34 @@ hunt60b = {k: v for k, v in HUNT_SELL_ENG.items() if k != "cool"}
 try_declare(mk_eye(vdir=1, volavg=2000.0), hunt60b, dec, SYM)
 check("S60b a REFUSED fire silences nothing (no cooldown note)",
       "cool" in hunt60b, False)
+
+print("=== S61: an untriggered pending is untouched by slider and ratchet ===")
+# the spec's honest edge: moving a paper target cannot create a fill - the
+# pending's TP stays birth, the water mark does not walk, the ratchet sleeps
+dec = new_dec(); f = alt_forecast(False)         # ALT sell pending, durBars 10
+dec["health"] = True; dec["trail"] = True; dec["lastEyeDir"] = -1
+v = run_live(mk_eye(atr=2.0, vdir=-1, r1=bar(3651.0, 3651.9, 3650.8, 3651.5),
+                    r0=bar(3651.5, 3651.9, 3650.8, 3651.5)), f, dec, 2)
+check("S61 the pending rests on (no re-kiss: the low stays above the entry)", v, "RUNNING")
+check("S61 the TP is untouched (no paper slide)", round(f.tp, 2), 3642.00)
+check("S61 the water mark does not walk pre-trigger", f.waterMark, 0)
+check("S61 the ratchet never arms pre-trigger", f.ratchetOn, False)
+check("S61 no eased row", sum(1 for x in dec["journal"] if "target eased" in x[1]), 0)
+# S61b: fill it - the machinery wakes on the first closed bar IN-TRADE
+dec = new_dec(); f = alt_forecast(False)
+f.birthTp = f.tp                                 # the birth record a real declare writes
+dec["health"] = True; dec["trail"] = True; dec["lastEyeDir"] = -1
+v = run_live(mk_eye(atr=2.0, vdir=-1, r1=bar(3651.0, 3652.0, 3650.8, 3651.5),
+                    r0=bar(3651.5, 3652.2, 3650.0, 3651.0)), f, dec, 2)
+check("S61b the re-kiss fills the pending", v, "TRIGGERED")
+run_live(mk_eye(atr=2.0, vdir=-1, r1=bar(3649.5, 3650.5, 3648.5, 3649.0),
+                r0=bar(3649.0, 3649.8, 3648.4, 3649.4)), f, dec, 3)
+check("S61b in-trade: the water mark starts walking", round(f.waterMark, 2), 3648.50)
+check("S61b in-trade: the slider is alive (score 80 -> TP 3643.18)",
+      round(f.tp, 2), 3643.18)
+check("S61b in-trade: the eased row names the cause",
+      dec["journal"][-1],
+      ("SYSTEM", "M5 target eased: score 80 - TP 3643.18 (was 3642.00)"))
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

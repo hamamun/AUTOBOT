@@ -120,32 +120,47 @@ public:
          else if(bornAt != dec.f.born)
            {
             bool swapped = true;
-            if(ticket > 0 && PositionSelectByTicket(ticket))
+            if(ticket > 0)
               {
-               if(trade.PositionClose(ticket))
+               if(PositionSelectByTicket(ticket))
                  {
-                  lastEvent = "trade: swapped out - the fresh story takes the wheel";
-                  Journal_Log("TRADE", tfName + " swapped out: the fresh story replaces it",
-                              "the swap door (v5.13): one story, one order");
-                  ticket = 0; posId = 0;
+                  if(trade.PositionClose(ticket))
+                    {
+                     lastEvent = "trade: swapped out - the fresh story takes the wheel";
+                     Journal_Log("TRADE", tfName + " swapped out: the fresh story replaces it",
+                                 "the swap door (v5.13): one story, one order");
+                     ticket = 0; posId = 0;
+                    }
+                  else
+                    {
+                     swapped = false;
+                     lastEvent = "trade: swap close FAILED " +
+                                 IntegerToString((int)trade.ResultRetcode()) +
+                                 " - the old order leaves first (retry)";
+                     Journal_Log("TRADE", tfName + " swap close failed: " +
+                                 IntegerToString((int)trade.ResultRetcode()),
+                                 "honest failure - the atomic order: the old order leaves first");
+                    }
                  }
                else
                  {
-                  swapped = false;
-                  lastEvent = "trade: swap close FAILED " +
-                              IntegerToString((int)trade.ResultRetcode()) +
-                              " - the old order leaves first (retry)";
-                  Journal_Log("TRADE", tfName + " swap close failed: " +
-                              IntegerToString((int)trade.ResultRetcode()),
-                              "honest failure - the atomic order: the old order leaves first");
+                  //--- the old order died on its own the same instant (the
+                  //    broker's SL/TP beat the swap): report it honestly
+                  //    from the history - its story is already retired
+                  //    (REVERSED); the fresh forecast must NOT die with it
+                  JournalClosed(posId, "the swap door");
+                  lastEvent = "trade: swapped out (the old order closed itself) - the fresh story takes the wheel";
+                  ticket = 0; posId = 0;
                  }
               }
             if(swapped && pendTicket > 0)
               {
-               if(OrderSelect(pendTicket) && trade.OrderDelete(pendTicket))
+               if(!OrderSelect(pendTicket))
+                  pendTicket = 0;              // vanished (filled->adopted above): nothing to delete
+               else if(trade.OrderDelete(pendTicket))
                   pendTicket = 0;
                else
-                  swapped = false;            // finish the swap on the next update
+                  swapped = false;             // finish the swap on the next update
               }
             if(swapped)
                bornAt = dec.f.born;           // the fresh story takes the wheel

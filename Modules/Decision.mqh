@@ -175,7 +175,7 @@ public:
         {
          string oldId = f.branch + "/" + f.grade + " @" + DoubleToString(f.entry, _Digits);
          string oldEv = f.lastEvent, oldVote = f.voteTxt, oldGate = f.gateTxt,
-                oldTree = f.treeTxt;
+                oldTree = f.treeTxt, oldBranch = f.branch;
          int    oldVotes = f.votes; string oldGrade = f.grade;
          lastFireUsed = fireBar;
          if(TryDeclare(eye, hunt))
@@ -191,9 +191,11 @@ public:
            }
          else
            {
-            // the reversal was refused - the live contract keeps its true face
+            // the reversal was refused - the live contract keeps its true
+            // face (branch too: TryDeclare assigns it before the gates run)
             f.lastEvent = oldEv; f.voteTxt = oldVote; f.gateTxt = oldGate;
             f.treeTxt = oldTree; f.votes = oldVotes; f.grade = oldGrade;
+            f.branch = oldBranch;
            }
          return;
         }
@@ -429,11 +431,16 @@ public:
 
       //--- THE WATER MARK (v5.13): the best favorable extreme of CLOSED
       //    bars - never retreats. The slider's floor and the ratchet's
-      //    wall both stand on it.
-      if(f.dirn > 0)
-        { if(eye.r[1].high > f.waterMark) f.waterMark = eye.r[1].high; }
-      else
-        { if(f.waterMark <= 0 || eye.r[1].low < f.waterMark) f.waterMark = eye.r[1].low; }
+      //    wall both stand on it. In-trade only: a resting pending's
+      //    paper extremes are not the trade's life (its R is measured
+      //    from entry) - the mark starts walking at the trigger.
+      if(f.trigged)
+        {
+         if(f.dirn > 0)
+           { if(eye.r[1].high > f.waterMark) f.waterMark = eye.r[1].high; }
+         else
+           { if(f.waterMark <= 0 || eye.r[1].low < f.waterMark) f.waterMark = eye.r[1].low; }
+        }
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
@@ -532,7 +539,7 @@ public:
          //    chandelier's 2.5 ATR lag plus its pre-entry window cannot
          //    protect a winner the user's size. The better wall wins;
          //    never-behind stays the law of both stages.
-         if(curR >= DC_RAT_AT && f.waterMark > 0)
+         if(f.trigged && curR >= DC_RAT_AT && f.waterMark > 0)
            {
             if(!f.ratchetOn)
               {
@@ -556,7 +563,10 @@ public:
       //    target - exactly how a human trader walks it. NO activation
       //    point: tied to the forecast, every closed bar, birth to death.
       //    The doors stay untouched: the slider never closes anything.
-      if(healthOn && f.birthTp > 0 && f.waterMark > 0)
+      //    An UNTRIGGERED pending stays untouched too (the spec's honest
+      //    edge: moving a paper target cannot create a fill - and the
+      //    half-life, not the slider, ends it).
+      if(healthOn && f.trigged && f.birthTp > 0 && f.waterMark > 0)
         {
          int ageL = (age < f.durBars ? age : f.durBars);
          double confT   = (eye.v.conf == 2 ? 100.0 : (eye.v.conf == 1 ? 50.0 : 0.0));
@@ -664,6 +674,7 @@ public:
       GlobalVariableSet(GVK("trg"), (f.trigged ? 1 : 0));
       GlobalVariableSet(GVK("conf"), f.birthConf);
       GlobalVariableSet(GVK("health"), f.birthHealth);
+      GlobalVariableSet(GVK("rat"), (f.ratchetOn ? 1 : 0));
       GlobalVariableSet(GVK("led"), lastEyeDir);
      }
 
@@ -679,7 +690,7 @@ public:
       GlobalVariableDel(GVK("death"));GlobalVariableDel(GVK("born"));
       GlobalVariableDel(GVK("dur"));  GlobalVariableDel(GVK("trg"));
       GlobalVariableDel(GVK("conf")); GlobalVariableDel(GVK("health"));
-      GlobalVariableDel(GVK("led"));
+      GlobalVariableDel(GVK("rat"));  GlobalVariableDel(GVK("led"));
      }
 
    bool RestoreFromGV()
@@ -706,12 +717,12 @@ public:
       f.trigged  = (GlobalVariableGet(GVK("trg")) > 0.5);
       f.birthConf= (int)GlobalVariableGet(GVK("conf"));
       f.birthHealth = (int)GlobalVariableGet(GVK("health"));
+      f.ratchetOn= (GlobalVariableGet(GVK("rat")) > 0.5);   // armed stays armed - no second row
       lastEyeDir = (int)GlobalVariableGet(GVK("led"));
       // the staleness door: a plan past its own n is judged, not resurrected
       int ageR = iBarShift(_Symbol, tf, f.born);
       if(f.durBars > 0 && ageR >= f.durBars) { DiscardGV(); ZeroF(); return(false); }
       f.live = true;
-      f.ratchetOn = false;
       f.lastEvent = "restored - the doors judge on the first closed bar";
       ComposeLine();
       return(true);
