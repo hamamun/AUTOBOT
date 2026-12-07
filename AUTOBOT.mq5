@@ -33,12 +33,12 @@
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 
-input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
-input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
-input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
-input bool InpTrailFollow    = false;   // trail-follow: the forecast walks the broker SL to the chandelier+breath (never widens risk)
-input bool InpHealthMonitor  = true;    // health monitoring: the forecast's TP slides with its health (false = TP frozen at birth)
-input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
+input bool InpSecondaryPanel = false;   // Show Secondary Panel
+input bool InpBypassRisk     = false;   // Bypass Risk Enable:
+input bool InpAutoTrade      = false;   // Auto Trading Enable:
+input bool InpTrailFollow    = false;   // TrailStop Enable:
+input bool InpHealthMonitor  = true;    // TP slide with forecast health:
+input long InpMagicBase      = 865001;  // Base Magic No.
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
@@ -269,7 +269,7 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
    //    3 switches in the user's fixed order, ONE row for all 3 TFs,
    //    all dim incl. the on/off words; the states are read LIVE at
    //    every paint (nothing stored, nothing hardcoded)
-   rows[n] = "Place SL: " + (InpTrailFollow ? "on" : "off") +
+   rows[n] = "TrailStop: " + (InpTrailFollow ? "on" : "off") +
              " | Auto Trading: " + (InpAutoTrade ? "on" : "off") +
              " | Health Trail: " + (InpHealthMonitor ? "on" : "off");
    cols[n] = CLR_DIM; n++;

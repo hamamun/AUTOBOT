@@ -1892,7 +1892,7 @@ check("S64 the P-4 word/money segments wired for forecast AND trade rows",
 check("S64 the P-4 secondary sweep (every non-header row dim)",
       "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
 check("S64 the P-5 status row (the user's words, live inputs, one row)",
-      '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc
       and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
       and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc, True)
 
@@ -1933,7 +1933,7 @@ check("S65 P-4 Hunt.mqh is byte-UNTOUCHED - the sweep (not module edits) dims th
       "CLR_ATT" in msrc and "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
-      auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
+      auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
       < auto.index("SegMoneyRow(n, rows, cols,"), True)
 check("S65 P-6 the secondary sits right of the main (8 + main + P_GAP=12)",
       "8 + g_mainW + P_GAP" in psrc, True)
