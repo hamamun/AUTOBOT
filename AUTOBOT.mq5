@@ -121,6 +121,7 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
 //--------------------------------------------------------------------
 void UpdateSecondary()
   {
+   Panel_ResetSegs();   // secondary composes from an empty store - never the main's colored segments
    if(!InpSecondaryPanel)
      {
       Panel_Wipe2();
@@ -289,8 +290,9 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      }
    for(int i=0; i<3; i++)
      {
-      rows[n] = g_dec[i].tfName + "  trade: " +
-                (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent);
+      string ev = (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent);
+      if(StringFind(ev, "trade: ") == 0) ev = StringSubstr(ev, 7);   // the prefix is added here, once
+      rows[n] = g_dec[i].tfName + "  trade: " + ev;
       cols[n] = CLR_DIM;
       n++;
      }

@@ -635,7 +635,7 @@ public:
 
       //--- the running state (real time, every closed bar)
       f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
-                    "b " + SR(curR) + "R";
+                    "b " + SR(curR) + "R  S/c: " + IntegerToString(f.votes) + "/5";
      }
 
    // THE COUPLING DOOR (v5.09): when the broker fires the SL/TP of a live
