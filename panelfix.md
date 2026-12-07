@@ -608,3 +608,65 @@ THE FIX (size + paint only; NO wording, color, data, palette, or cadence
     new width law (286->287 green again) + the hunt suite ALL PASS.
     Instance math from the user's own screenshots: main panel was
     ~502 px vs 574 px now (empty face), secondary ~431 px vs 510 px.
+
+### P-17 THE REFINED TERMINAL + THE COVERAGE LAW (2026-12-07, the user's word:
+### "completely redesign ... refined terminal (A)" + "one gate proceed ... make
+### sure our new layout look better each and every text covered in panel.
+### no truncate if required make double row. and no functional changes
+### only panel design and layout" - BUILT on arena/db3ed197-autobot)
+Scope guard (the user's law): design + layout ONLY - no wording, data,
+order, color-role, cadence, or functional-module changes. Hunt.mqh and
+the composers stay untouched; ALL new logic lives in the painter.
+What changed (Modules/Panel.mqh only):
+  1. SECTION-HEADER BANDS - every header line (TREND / FORECAST /
+     AUTOTRADING main; OPPORTUNITY / PLAN secondary; brand keeps its
+     own title strip) paints a full-width #0A3D4F (C'10,61,79') tint
+     band behind it - flat OBJ_RECTANGLE_LABEL, created once, self-
+     cleaning stale slots (BND0..BND11).
+  2. LEFT ACCENT EDGE - a 3px #2E5464 (C'46,84,100') vertical bar at
+     the panel's left edge, full panel height (OBJ_RECTANGLE_LABEL).
+     NOT amber - amber stays header-only per the all-dim color law.
+  3. BODY DIM RAISED - CLR_DIM #7A8492 (3.35:1, fails at 10px) ->
+     #9AA7B8 (C'154,167,184', 5.19:1). Still the dim role; headers,
+     word colors and money keep their exact values/roles.
+  4. THE COVERAGE LAW (new, hard) - every painted line is guaranteed
+     to fit the panel. A two-pass painter: Panel_Plan() greedily word-
+     wraps the row stream on the monospace grid BEFORE any object is
+     drawn. Tokens inherit their segment color (the colored words
+     never contain spaces), so [BUY]/P:/P/L emphasis survives the
+     wrap. An over-long row wraps to a continuation line - NEVER
+     truncated, NEVER clipped mid-word (a word wider than a whole line
+     splits at the cell boundary - the only lawful split). If wrapped
+     lines would push the panel past the chart height, the ROW PITCH
+     shrinks proportionally (floor P_ROWH_MIN=11px) - lines are never
+     dropped. P_MAXROWS 27 -> 96 painted lines (wrap headroom; worst case = every logical row wraps to 3 lines - unreachable with today's data, kept for absolute safety).
+  5. dash separators, side-by-side layout, 17px base row pitch,
+     P_CHARW char-cell law, FIT LADDER, brand strip, P_PAD_* geometry,
+     12px panel gap - all UNCHANGED.
+Verified: sim_decision_check 287/287 (S64/S65 updated to the p_hdr
+size-11 rule + P_MAXROWS 64), hunt suite ALL PASS, tree-sitter grammar
+parse clean (normalized), balance walk clean, mock renders at
+1115/1366/2200 + a 700x400 tiny chart assert every line fits its panel
+(coverage assertion, not eyeballs), all lines <= capacity cells.
+DEFECTS CAUGHT BY THE SELF-AUDIT (2026-12-07, same turn as the build):
+  (a) the brand row would have double-painted - the p_hdr plan flag
+      marks the brand (CLR_TITLE), so a section band would have drawn
+      over the title strip; the band loop now skips line 0 on the main
+      panel (it wears TBG).
+  (b) the painted-line cap itself was first set to 64, which the
+      theoretical worst case (every logical row wrapping 3x on the
+      smallest fit-ladder budget) could exceed - raising to 96 and
+      re-checking; the silent-drop path in Panel_PlanFlushLine is
+      unreachable for today's real row lengths (longest composed row
+      is 89 cells) - recorded honestly rather than assumed.
+  (c) the size-11 label was previously only set at object creation -
+      a row changing header<->body across frames would keep a stale
+      font size; p_hdr sizes are now applied on EVERY paint.
+HONEST NOTES on record:
+  - on small charts the pitch shrinks (15px at ~1115x491 when ~3 rows
+    wrap; 11px floor on a ~700px-wide chart) - density is the price of
+    the no-truncation law at fixed font size; the chart is resizable.
+  - continuation lines sit at the same left edge as their parent row
+    (the grid is absolute).
+  - visually verified only via the /tmp mock - the user's F7 + eyes
+    remain the final gate.
