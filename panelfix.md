@@ -761,3 +761,37 @@ FLOW (user ruling Q6); amber tick + 1px hairline under the brand strip;
 continuation lines start at the left inset (absolute grid).
 NOT VERIFIED: the live face on the user's MT5 terminal (user F7 remains the
 final gate; the mock replicates the plan math but is not the MetaQuotes build).
+
+RECHECK OF THE P-18 BUILD (2026-12-07, user's word: "should we have a recheck")
+Re-run from scratch against origin/main - NO PRODUCT DEFECTS FOUND; the PR
+stays as-is (c5a1598). What was re-proven:
+  1. ZERO-DIFF LAW: AUTOBOT.mq5 + Hunt/Decision/Hands/Perception/Journal/
+     Identity/MarketClock/AutoVer all byte-identical to origin/main
+     (git diff --quiet). Only the 3 expected files differ.
+  2. GRAMMAR: C/C++ tree-sitter = 0 errors; balance walk CLEAN; ASCII+LF.
+  3. SIMS: decision 296/296; hunt ALL PASS (post-clamp build).
+  4. COVERAGE MATRIX (rebuilt, exhaustive): the FULL composer row population
+     enumerated from source (36 worst-case rows incl. OUT OF RANGE, market-
+     closed, warming, RANGE verdicts @ 3-digit-price digits, 97-char trade
+     row, 92-char bypassed-lot gates row, 79-char forecast contract) x every
+     reachable cell capacity 33..119. Laws asserted: >= 1 painted line per
+     logical row; every painted line fits (tag rows bounded by capRow, others
+     by capCells); word multiset preserved exactly (gutter tag accounted
+     once); word order preserved; chips geometry-checked with lawful fallback;
+     painted lines peak at 70 (capacity 33) << P_MAXROWS 96 - the silent-drop
+     path is unreachable on every reachable chart (w >= 300 -> capacity >= 33).
+  5. DEAD-CODE/CONFLICT SWEEP: no defined-but-unused symbols (the 6 flagged
+     Panel_* are the panel API consumed by AUTOBOT.mq5; the flagged CLR_* are
+     palette exports used by Hunt/AUTOBOT); removed machinery (g_dashRow,
+     P_BAND_BG, P_PAD_X, Panel_PlanRowTokens) fully absent; the only sim
+     references to g_dashRow/P_BAND_BG are the assertions that they are gone;
+     Configure/Update/ComposeLine 'collisions' are class member functions
+     (OOP), not globals; stale-object one-time sweeps (BND*, DS*) are in the
+     painter for migrating terminals; no AB1_/AB2_ objects are created outside
+     Panel.mqh.
+  6. ONE HARNESS BUG WE OWN: the first matrix run reported 1305 'word
+     mismatches' - all were the gutter tag painted as TAG (not as a segment);
+     the harness forgot to count it. Fixed; matrix now passes 100%.
+NOT VERIFIED (unchanged): the MetaQuotes live face (user F7); gates rows paint
+DIM (the law: only "gates: -" is FAINT - the mock's gray gates were prettier
+than the spec, spec wins); <400px charts clip regardless (pre-existing law).
