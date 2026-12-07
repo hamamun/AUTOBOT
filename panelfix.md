@@ -819,6 +819,26 @@ garbles. THE USER'S RULING: keep the panel at the standard size (ratio
   TF-column law holds, the cap, the SegTailRow law, the byte-untouched
   composers, the 5.19 version). Balance + ASCII clean.
 
+- AMENDMENT (the user's word, same day): "under autotrading the events
+  for each 3 time frame also allocate 2 row space" - the AUTOTRADING
+  trade: events get TWO rows each, like the contract rows. Built as
+  EventTwoRows (display-only): a wording over the row-1 budget (50)
+  wraps at the word boundary nearest its middle, never past the budget;
+  a short wording leaves row 2 blank - the space is allocated regardless
+  (stable layout). Row 2 = the 4-space indent (the P-11 law); both rows
+  plain dim; Hands keeps byte-owning every wording (none hardcoded in
+  AUTOBOT). The forecast-side last: rows stay ONE row (the user scoped
+  autotrading only - they can still run long; follow-up on their word).
+  THE RECOUNT HONESTY: the P-16 cap of 32 was ONE ROW SHORT of the true
+  worst face - the clock-note row (g_clkNote coexists with the status
+  row: "24/7 market") was missed, true prior worst 33. With the events
+  doubled the true worst is 36 (header + status/closed + clock note +
+  3 dividers + trend 6 + forecast 10 + auto 14), so the cap is 37 =
+  worst + 1 headroom. The longest real wording (86 chars, the swapped-
+  out one) wraps to 37 + 52 - both inside the ~54-visible budget on the
+  lying machine. status: BUILT; 357/357 decision + hunt ALL PASS (the
+  S73 mirror). Still ONE version: 5.19 (P-16 is one chapter, unshipped).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

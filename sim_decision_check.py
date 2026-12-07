@@ -1864,8 +1864,8 @@ check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       'g_dashRow += "- "' in psrc and "DS" in psrc
       and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
       and "DV" not in psrc.split('if(rows[i] == "---")')[1].split("continue;")[0], True)
-check("S64 the row cap: 32 (the approved 27 + the P-16 two-row contract rows)",
-      "#define P_MAXROWS 32" in psrc, True)
+check("S64 the row cap: 37 (the P-16 amendment recount: the true worst face 36 + 1 headroom)",
+      "#define P_MAXROWS 37" in psrc, True)
 check("S64 the P-4 segment store + the painter renders segments",
       "void Panel_ResetSegs()" in psrc and "bool Panel_Seg(int row, string txt, color c)" in psrc
       and "if(g_segCnt[i] > 0)" in psrc, True)
@@ -2195,8 +2195,8 @@ check("S72 every split row fits the ~54-visible-char budget on the lying machine
       True)
 check("S72 both split rows keep the TF-column law (the content after the 4-char label column)",
       all(x[4] != " " for x in [r1, r2, t1, t2, p1, p2]), True)
-check("S72 the cap rose to 32 (the two-row worst case: 31 rows needs the headroom)",
-      "#define P_MAXROWS 32" in psrc, True)
+check("S72 the cap covers the true worst face (the recount: 36 + 1 headroom; the clock-note row coexists with the status row)",
+      "#define P_MAXROWS 37" in psrc, True)
 check("S72 the SegTailRow segmenter exists with the sign law + the dim parenthetical/tail",
       "void SegTailRow(int n, string &r[], color &c[], string row, string moneyMark," in asrc
       and 'StringGetCharacter(row, dollar + 1) == \'-\' ? CLR_DN : CLR_UP' in asrc
@@ -2211,6 +2211,60 @@ check("S72 the composers stay BYTE-UNTOUCHED (the split is display-only on the f
 check("S72 the build is 5.19",
       '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
       and '#property version     "5.19"' in asrc, True)
+
+print("=== S73: P-16 amendment - the autotrading events get TWO rows of space (the user's word) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+
+def evt_wrap(row, budget=50):
+    # mirrors EventTwoRows: wrap at the word boundary nearest the middle,
+    # never past the row-1 budget; short rows keep row 2 blank
+    ln = len(row)
+    if ln <= budget: return row, ""
+    mid = (ln + 1) // 2
+    hi = mid if mid < budget else budget
+    cut = -1
+    for p in range(hi, 0, -1):
+        if row[p] == ' ': cut = p; break
+    if cut < 0:
+        for p in range(mid, ln):
+            if row[p] == ' ': cut = p; break
+    if cut < 0: return row, ""
+    return row[:cut], "    " + row[cut+1:]
+
+# the longest REAL wording Hands composes (the code's own worst, with the M5 prefix)
+w1 = "M5  trade: swapped out (the old order closed itself) - the fresh story takes the wheel"
+# the worst synthetic FAILURE wording (retcode + description + attempt counter)
+w2 = "M5  trade: ORDER FAILED 123456 (the broker refused the request outright) attempt 3/3"
+a1, b1 = evt_wrap(w1)
+a2, b2 = evt_wrap(w2)
+check("S73 the longest real wording (86 chars) wraps: row 1 ends on a word boundary",
+      a1, "M5  trade: swapped out (the old order")
+check("S73 the longest real wording: row 2 = the rest, 4-space indent",
+      b1, "    closed itself) - the fresh story takes the wheel")
+check("S73 the worst FAILURE wording wraps inside the row-1 budget too", len(a2) <= 50, True)
+check("S73 every wrapped event row fits the ~54-visible-char budget on the lying machine",
+      all(len(x) <= 54 for x in [a1, b1, a2, b2]), True)
+check("S73 a short wording keeps row 2 blank (the space stays allocated)",
+      evt_wrap("M5  trade: none yet"), ("M5  trade: none yet", ""))
+check("S73 the EventTwoRows helper: the row-1 budget define + the capped boundary scan",
+      "#define P_EVT1 50" in asrc
+      and "void EventTwoRows(int n, string &r[], color &c[], string row)" in asrc
+      and "int hi  = (mid < P_EVT1 ? mid : P_EVT1);" in asrc, True)
+check("S73 the events loop allocates TWO rows per event (n += 2 rides the call)",
+      asrc.count("EventTwoRows(n, rows, cols,") == 1
+      and "EventTwoRows(n, rows, cols,\n                   g_dec[i].tfName + \"  trade: \" +" in asrc, True)
+check("S73 the blank row 2 is an allocated empty row (dim, stable layout)",
+      'r[n + 1] = "";    c[n + 1] = CLR_DIM;' in asrc, True)
+check("S73 no Hands wording is hardcoded in the display (the events stay live-read)",
+      "swapped out" not in asrc and "re-adopted" not in asrc
+      and 'g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent' in asrc, True)
+check("S73 the forecast-side last: rows stay ONE row (the user scoped autotrading only)",
+      'rows[n] = g_dec[i].tfName + "  last: " +' in asrc
+      and asrc.count("EventTwoRows") == 2, True)   # the definition + the one call site
+check("S73 Hands keeps byte-owning the wordings (the composer is untouched)",
+      '"trade: swapped out (the old order closed itself) - the fresh story takes the wheel"'
+      in open("Modules/Hands.mqh").read(), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

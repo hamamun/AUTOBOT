@@ -273,6 +273,41 @@ void SegTailRow(int n, string &r[], color &c[], string row, string moneyMark,
   }
 
 //--------------------------------------------------------------------
+// P-16 amendment THE EVENT WRAP (the user's word: the autotrading
+// events get TWO rows of space, like the contract rows above them).
+// A wording longer than the row-1 budget wraps at the word boundary
+// nearest its middle; a short one leaves row 2 blank - the space is
+// still allocated (the layout stays stable). Display-only: Hands
+// keeps byte-owning the wordings. Row 2 is indented under the TF
+// column (the P-11 law); both rows are plain dim.
+//--------------------------------------------------------------------
+#define P_EVT1 50                                    // the event row-1 budget:
+                                                     // the wrap never sits past it
+void EventTwoRows(int n, string &r[], color &c[], string row)
+  {
+   int len = StringLen(row);
+   int cut = -1;                          // -1: everything sits on row 1
+   if(len > P_EVT1)
+     {
+      int mid = (len + 1) / 2;            // the word boundary nearest the middle
+      int hi  = (mid < P_EVT1 ? mid : P_EVT1);       // never past the row-1 budget
+      for(int p = hi; p > 0; p--)
+         if(StringGetCharacter(row, p) == ' ') { cut = p; break; }
+      if(cut < 0)                         // pathological: no space in the first
+         for(int p = mid; p < len; p++)   // half - wrap at the first space after it
+            if(StringGetCharacter(row, p) == ' ') { cut = p; break; }
+     }
+   if(cut < 0)
+     {
+      r[n] = row;       c[n] = CLR_DIM;      // row 1: the whole row
+      r[n + 1] = "";    c[n + 1] = CLR_DIM;  // row 2: the space, blank
+      return;
+     }
+   r[n] = StringSubstr(row, 0, cut);                c[n] = CLR_DIM;
+   r[n + 1] = "    " + StringSubstr(row, cut + 1);  c[n + 1] = CLR_DIM;
+  }
+
+//--------------------------------------------------------------------
 // the PLAN detail rows (Ch5.5 amendment 1): tree, votes, gates -
 // the reasoning only, never the contract numbers
 //--------------------------------------------------------------------
@@ -387,10 +422,16 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      }
    for(int i=0; i<3; i++)
      {
-      rows[n] = g_dec[i].tfName + "  trade: " +
-                (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent);
-      cols[n] = CLR_DIM;
-      n++;
+      //--- P-16 amendment (the user's word): every trade event allocates
+      //    TWO rows of space, like the contract rows above it. A long
+      //    wording wraps at the word boundary nearest its middle (never
+      //    past the row-1 budget); a short one leaves row 2 blank - the
+      //    space is allocated regardless (the layout stays stable). The
+      //    wording itself stays Hands' property - display-only here.
+      EventTwoRows(n, rows, cols,
+                   g_dec[i].tfName + "  trade: " +
+                   (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent));
+      n += 2;
      }
   }
 
