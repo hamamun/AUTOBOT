@@ -747,7 +747,45 @@ THE REFACTOR (5 points, net SIMPLER than today):
      painter pass), incl. the vertical check (rows x 17 px stays
      unless the field proves otherwise - the user's screenshots show
      the vertical healthy).
-- status: PROPOSED - awaiting the build word. NOTHING BUILT.
+- status: PROPOSED -> BUILT (the user's word: "now proceed", with their
+  amendments: the panel size = cover the counted worst row, NO
+  auto-sizing code; fix what was found; check the align region for
+  duplicates; NO functional change).
+THE P-15 BUILD RECORD:
+  1. THE WIDTH: Panel_WidthFor() = budget x advance + 30, floor 300 -
+     the budgets 118/101 ARE the counted worst rows; the cwMax
+     content-guard is REMOVED (the user's no-auto-sizing word) - the
+     width never reads the current rows.
+  2. THE SCALE: input InpPanelScale (default 1.0, label "Panel Scale:")
+     -> Panel_SetScale() (clamps 0.5..4.0, re-measure on change) ->
+     g_dpiF = (dpi/96) x scale - ONE factor for widths, dashes and
+     segment advances. THE USER SETS 2.0 ON THE LYING MACHINE ONCE.
+  3. ONE MEASURE SOURCE: TextGetSize only; the P-10 probe DROPPED
+     (field-proven equally untrustworthy). The P-9 font resolve +
+     Consolas fallback stay.
+  4. THE PAINTER DECOMPOSED: Measure / SetScale / Report / DropSegs /
+     WidthFor / BuildDash / DrawRows / Draw - each small; the file
+     header rewritten to the CURRENT law (the stale doc fixed).
+  5. THE DEDUP: Panel_DropSegs() replaces the three copied cleanup
+     loops (the user's duplicate-code suspicion confirmed there).
+  6. THE SELF-REPORT: OnInit logs (both clean start AND TF switch):
+     dpi / user scale / total factor / raw / charw / main w /
+     secondary w - every screenshot now self-proves its numbers.
+  7. NO FUNCTIONAL CHANGE: Decision/Hands/Hunt/Perception/
+     MarketClock/Identity/Journal byte-untouched; the row loop logic
+     (dash/segment/plain + cleanups) carried verbatim into DrawRows;
+     the defaults untouched (Scale 1.0 = today's behavior on honest
+     machines); the inputs' semantics unchanged.
+  8. THE FIELD RECIPE: compile v5.18 -> the journal's first SYSTEM
+     line shows the measure -> on the lying machine set Panel Scale
+     to 2.0 -> the bg lands at ~1092/939 px -> done. If the text
+     still spills with factor 2, the journal line says so with
+     numbers - no more guessing.
+- VERIFICATION: 333/333 decision + hunt ALL PASS (S66/S70 rewritten
+  for the refactor + the new S71 block: the input, the setter, the
+  clamps, the self-report, the decomposition, the dedup, the stale
+  header, the row-loop logic intact, the budgets, the byte-untouched
+  modules, the 5.18 version). Balance + ASCII clean.
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
