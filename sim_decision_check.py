@@ -2111,6 +2111,12 @@ check("S70 THE P-14 LAW: the factor precedes the scale, the scale feeds g_charw 
       and "double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);" in psrc, True)
 check("S70 no early return skips the factor (the old v5.16 leak is dead)",
       "g_charw = (int)((lx + plen - 1) / plen);" not in psrc, True)
+check("S70 the segment advances ride the SAME factor (the colored words never overlap on scaled machines)",
+      "double g_dpiF   = 1.0;" in psrc
+      and "g_dpiF = f;" in psrc
+      and "sx += (int)(sw * g_dpiF);" in psrc, True)
+check("S70 g_dpiF is set BEFORE the no-measure return (the constant path keeps the factor too)",
+      psrc.index("g_dpiF = f;") < psrc.index("if(raw <= 0) return;"), True)
 check("S70 the 5.17 build (the header identifies it on sight)",
       '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
       and '#property version     "5.17"' in open("AUTOBOT.mq5").read(), True)

@@ -85,6 +85,9 @@ bool Panel_Seg(int row, string txt, color c)
 //----------------------------------------------------------------
 int  g_charw    = P_CHARW;
 bool g_charwOK  = false;
+double g_dpiF   = 1.0;                              // P-14: the resolution factor (report ->
+                                                    // rendered). The segment advances ride it
+                                                    // too - the same law everywhere.
 string g_font   = P_FONTNAME;                       // the RESOLVED panel font (P-9: falls back
                                                     // to Consolas where Cascadia is missing)
 
@@ -125,7 +128,6 @@ void Panel_MeasureChar()
       TextSetFont(g_font, P_FONT);
       if(TextGetSize(probe, pw, ph) && pw > 0) raw = (int)pw;
      }
-   if(raw <= 0) return;                    // nothing worked - the constant stands
    //--- P-14 THE RESOLUTION LAW (the user's order: "no matter what is the
    //    resolution of the monitor it will properly show"): the raw report
    //    is NOMINAL-96 units on BOTH known machines, while MT5 renders
@@ -134,8 +136,13 @@ void Panel_MeasureChar()
    //    ran ~1.8-2x past its background); a 96-dpi machine renders 1x
    //    (= the report, clean). So the report is scaled by the DPI factor
    //    and the budgets land in TRUE rendered pixels on ANY monitor.
+   //    The factor is stored (g_dpiF) BEFORE any return - the segment
+   //    advances ride the SAME factor (a forecast/trade row's colored
+   //    words must not overlap on scaled machines).
    long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
    double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);
+   g_dpiF = f;
+   if(raw <= 0) return;                    // nothing worked - the constant stands
    g_charw = (int)((raw * f + plen - 1) / plen);
    if(g_charw < 4) g_charw = 4;
   }
@@ -276,7 +283,8 @@ int Panel_Draw(string pfx, int x0, int y0, bool strip, string &rows[], color &co
             ObjectSetInteger(0, sn, OBJPROP_COLOR, g_segCol[i][k]);
             uint sw = 0, sh = 0;
             TextGetSize(g_segTxt[i][k], sw, sh);   // the one true 3-arg signature (the recheck fix)
-            sx += (int)sw;
+            sx += (int)(sw * g_dpiF);              // P-14: the advance in RENDERED pixels
+                                                   // (the same resolution law as the widths)
            }
          for(int k = g_segCnt[i]; k < 8; k++)
            {

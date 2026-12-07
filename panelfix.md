@@ -693,6 +693,18 @@ TextGetSize fallback path, which never ran.
 - status: BUILT; 320/320 decision + hunt ALL PASS (the S70 checks: the
   unified raw report, the factor-before-scale order, the dead v5.16
   early-return leak, the 5.17 version). Balance + ASCII clean.
+- THE VERIFICATION AMENDMENT (the user's order: "check what you
+  applied is correct... and it will now solve properly"): the math
+  re-derived per monitor (96/125/150/200% - all COVER, the per-char
+  ceil over-rounds safely) - AND the pass caught one more real
+  defect: the SEGMENT ADVANCE still used the raw unscaled API, so on
+  the 200% machine the colored words ([SELL] + the money) would have
+  OVERLAPPED once a forecast/trade row went live, even with the
+  backgrounds fixed. FIXED: g_dpiF is stored at measure time (before
+  every return incl. the no-measure path) and the segment advance
+  rides the same factor - one law everywhere (widths, dashes,
+  segments all speak rendered pixels). 322/322 + hunt ALL PASS (two
+  new S70 checks).
 
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
