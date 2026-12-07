@@ -1850,12 +1850,16 @@ check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
       and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
-check("S64 the P-6 fixed widths 118/101 + no content resize",
+check("S64 the P-6 fixed widths 118/101 + the P-9 no-spill guard (bg never below its rows)",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
       and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
+      and "if(cwMax * g_charw + 30 > w)" in psrc
       and "maxLen" not in psrc, True)
-check("S64 the P-6 measure fix (the real font before TextGetSize)",
-      "TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font" in psrc, True)
+check("S64 the P-9 chart-width cap RETIRED (it cut the bg below the rows = the field spill)",
+      "CHART_WIDTH_IN_PIXELS" not in psrc, True)
+check("S64 the P-6 measure fix + the P-9 fallback (the real font, resolved once, reported)",
+      "if(!TextSetFont(g_font, P_FONT))" in psrc
+      and 'g_font = "Consolas";' in psrc, True)
 check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       'g_dashRow += "- "' in psrc and "DS" in psrc
       and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
@@ -1884,8 +1888,8 @@ check("S64 the P-4 word/money segments wired for forecast AND trade rows",
       and '" P:", " D:", false' in asrc
       and '" P/L:", " (", true' in asrc
       and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
-check("S64 the P-4 secondary sweep (every non-header row dim)",
-      "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
+check("S64 the P-4 secondary sweep (enforced in the painter since P-9)",
+      "if(cols[i] != CLR_HEAD)" in psrc, True)
 check("S64 the P-5 status row (the user's words, live inputs, one row)",
       '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
       and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
@@ -1903,8 +1907,8 @@ check("S65 P-1 gold kept on titles + a DISTINCT attention amber",
       psrc.count("C'224,168,82'") == 2 and "C'212,158,72'" in psrc, True)
 check("S65 P-1 the repaint cadence untouched (4 call sites, the pre-build count)",
       asrc.count("UpdateFace();") == 4, True)
-check("S65 P-1 the painter knows ONE font only (Cascadia everywhere)",
-      psrc.count("OBJPROP_FONT,") == psrc.count("OBJPROP_FONT, P_FONTNAME")
+check("S65 P-1 the painter knows ONE font only (the resolved g_font everywhere)",
+      psrc.count("OBJPROP_FONT,") == psrc.count("OBJPROP_FONT, g_font")
       and psrc.count("OBJPROP_FONT,") >= 3, True)
 check("S65 P-1 everything-NOT-listed STAYS: the border + title strip keep their colors",
       "C'54,62,76'" in psrc and "C'26,32,42'" in psrc, True)
@@ -1923,8 +1927,18 @@ check("S65 P-4 NO stray palette color remains on the main face (all dim but head
       asrc.count("cols[n] = CLR_UP") == 0 and asrc.count("cols[n] = CLR_DN") == 0
       and asrc.count("cols[n] = CLR_NEUT") == 0 and asrc.count("cols[n] = CLR_INFO") == 0
       and asrc.count("cols[n] = CLR_ATT") == 0, True)
-check("S65 P-4 Hunt.mqh is byte-UNTOUCHED - the sweep (not module edits) dims the secondary",
-      "CLR_ATT" in msrc and "if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;" in asrc, True)
+check("S65 P-4 Hunt.mqh is byte-UNTOUCHED - the P-4 dim sweep lives in the PAINTER now",
+      "CLR_ATT" in msrc and "if(cols[i] != CLR_HEAD)" in psrc
+      and psrc.index("if(cols[i] != CLR_HEAD)") > psrc.index("void Panel_Paint2")
+      and "c2[i] != CLR_HEAD" not in asrc, True)
+check("S65 P-9 the segment store is reset per-panel (the main's segments never leak to the secondary)",
+      asrc.count("Panel_ResetSegs();") == 2, True)
+check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the machine = no wrong measure)",
+      "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
+      and psrc.count("OBJPROP_FONT, g_font") == 3, True)
+check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
+      '#define AB_VER  "5.14"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.14"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')

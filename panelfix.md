@@ -517,6 +517,51 @@ you make something more easy friendly view?"
   not depend on this proposal) and is carried as a REQUIRED builder
   note in THE FINAL SPEC: P_MAXROWS 26->27 at build.
 
+### P-9 THE FIELD REPORT (the user's screenshot, 2026-11-24 - the user's order: "find out what need to fix" - FIXED AND RECORDED)
+The user compiled the merged chapter and sent the chart screenshot.
+The merged code PROVABLY contains the dim sweep (AUTOBOT.mq5 :137) and
+the fixed widths (Panel.mqh :107) - but reading the painter with the
+screenshot in mind found 4 REAL defects + 1 field tool, ALL FIXED:
+1. THE SEGMENT-STORE LEAK (real, latent): Panel_ResetSegs() ran ONLY in
+   UpdateFace; the secondary's paint (Panel_Draw) reads the SAME store -
+   whenever a forecast/trade row was live, the MAIN's registered segment
+   texts would have painted OVER the secondary's FIRED/PLAN rows (ghost
+   contract text). FIX: Panel_ResetSegs() at UpdateSecondary's start.
+2. THE P-4 ENFORCEMENT LIVED IN THE CALLER (fragile): the dim sweep sat
+   in UpdateSecondary; ANY future caller path could skip it (the class
+   of "how is it still colored" confusion). MOVED INTO THE PAINTER:
+   Panel_Paint2 itself dims every non-header row. One enforcement point,
+   un-skippable. (Hunt.mqh stays byte-untouched.)
+3. THE CHART-WIDTH CAP COULD STARVE THE BACKGROUND (real, latent): the
+   old WIDTH-LAW cap (w = min(w, chartW - x0 - 8)) could cut the
+   background BELOW its own rows on a chart too narrow for the budgets
+   -> text floating over the candles (the spill class). FIX: the
+   background is never narrower than its own rows (w = max(budget,
+   content) - the budget IS the worst-row width, so it never breathes
+   back down) and the cap is RETIRED; the chart window edge clips now.
+4. THE FONT MEASURE TRUSTED A SILENT FAILURE (real, latent): TextSetFont
+   returns bool - on a Windows WITHOUT "Cascadia Mono" it fails silently,
+   TextGetSize then measures the wrong font, and every budget lands in
+   the wrong pixels (rows hug or spill the background). FIX: the font is
+   RESOLVED ONCE (g_font): if the set fails, fall back to Consolas
+   (present on every Windows); the painter uses g_font everywhere, so
+   the labels render exactly what was measured.
+5. THE FIELD TOOL (the version bump): the panel header read "v5.13"
+   both before and after the chapter - a screenshot could not tell us
+   WHICH binary ran (this diagnosis cost real time). AB_VER + #property
+   bumped to 5.14: the header now identifies the build on sight.
+DIAGNOSIS NOTE (honest): the merged code already dimmed the FIRED rows
+   and fixed the widths - the colored FIRED rows in the screenshot
+   cannot come from it. With 5.14 on the header the user will KNOW
+   which build the panel is; recompile recipe: copy ALL touched files
+   (AUTOBOT.mq5, Modules/*.mqh) into MQL5/Experts, recompile, confirm
+   the header reads v5.14. If the FIRED rows still show color on a
+   v5.14 header - send the screenshot and the hunt continues.
+POST-FIX VERDICT: 291/291 decision checks + hunt ALL PASS (new checks:
+   the painter enforcement mirror, the leak reset, the no-spill guard,
+   the cap retirement, the font fallback, the 5.14 version); balance +
+   ASCII clean.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

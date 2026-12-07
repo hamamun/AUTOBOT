@@ -83,6 +83,8 @@ bool Panel_Seg(int row, string txt, color c)
 //----------------------------------------------------------------
 int  g_charw    = P_CHARW;
 bool g_charwOK  = false;
+string g_font   = P_FONTNAME;                       // the RESOLVED panel font (P-9: falls back
+                                                    // to Consolas where Cascadia is missing)
 
 void Panel_MeasureChar()
   {
@@ -90,8 +92,15 @@ void Panel_MeasureChar()
    g_charwOK = true;
    string probe = "XAUUSDm | metals | OPEN | spread 0000 pts | sv 00:00:00";
    uint pw = 0, ph = 0;
-   TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font (the P-6 fix: the old
-                                       // measure ran in the default font -> ~25% dead space)
+   //--- P-9: TextSetFont REPORTS whether the font took. On a Windows
+   //    without "Cascadia Mono" it fails silently and TextGetSize then
+   //    measures the WRONG font - every budget lands in the wrong pixels
+   //    and the rows hug or spill the background. Resolve ONCE, fall back
+   //    to Consolas (present on every Windows), and the labels render
+   //    exactly what we measured (the painter uses g_font everywhere).
+   if(!TextSetFont(g_font, P_FONT))
+      g_font = "Consolas";              // the field-proof fallback
+   TextSetFont(g_font, P_FONT);
    if(TextGetSize(probe, pw, ph) && pw > 0)
       g_charw = (int)((pw + StringLen(probe) - 1) / StringLen(probe));
   }
@@ -105,13 +114,20 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    if(n > P_MAXROWS) n = P_MAXROWS;
    Panel_MeasureChar();
    int w = (pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30;   // P-6: the fixed budgets
+   //--- P-9: the background is NEVER narrower than its own rows. The budget
+   //    IS the worst-row width, so this only grows if a future wording runs
+   //    longer (it never breathes back down). The old chart-width cap is
+   //    RETIRED: on a chart too narrow for the budget it cut the background
+   //    BELOW the rows and the text floated over the candles (the field
+   //    report's spill). The chart window edge clips now - the user's fixed
+   //    width is honored, nothing floats over the chart.
+   int cwMax = 0;
+   for(int i = 0; i < n; i++)
+      if(rows[i] != "---" && StringLen(rows[i]) > cwMax)
+         cwMax = StringLen(rows[i]);
+   if(cwMax * g_charw + 30 > w)
+      w = cwMax * g_charw + 30;
    if(w < 300) w = 300;
-   // WIDTH LAW v2: the panel may use the whole chart, never more than the
-   // chart (x0 aware, so the secondary column right of the main obeys too).
-   // Fallback 1100 only when the chart width cannot be read yet.
-   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
-   int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
-   if(w > cap) w = cap;
    int h = n * P_ROWH + 14;
    //--- the "- - - -" separator text (P-8, the user's word: dashes instead
    //    of the solid line), sized to this panel's character budget
@@ -187,7 +203,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
          if(ObjectFind(0, dsn) < 0)
            {
             ObjectCreate(0, dsn, OBJ_LABEL, 0, 0, 0);
-            ObjectSetString(0, dsn, OBJPROP_FONT, P_FONTNAME);
+            ObjectSetString(0, dsn, OBJPROP_FONT, g_font);
             ObjectSetInteger(0, dsn, OBJPROP_FONTSIZE, P_FONT);
             ObjectSetInteger(0, dsn, OBJPROP_SELECTABLE, false);
             ObjectSetInteger(0, dsn, OBJPROP_HIDDEN, true);
@@ -212,7 +228,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
             if(ObjectFind(0, sn) < 0)
               {
                ObjectCreate(0, sn, OBJ_LABEL, 0, 0, 0);
-               ObjectSetString(0, sn, OBJPROP_FONT, P_FONTNAME);
+               ObjectSetString(0, sn, OBJPROP_FONT, g_font);
                ObjectSetInteger(0, sn, OBJPROP_FONTSIZE, P_FONT);
                ObjectSetInteger(0, sn, OBJPROP_SELECTABLE, false);
                ObjectSetInteger(0, sn, OBJPROP_HIDDEN, true);
@@ -243,7 +259,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
       if(ObjectFind(0, nm) < 0)
         {
          ObjectCreate(0, nm, OBJ_LABEL, 0, 0, 0);
-         ObjectSetString(0, nm, OBJPROP_FONT, P_FONTNAME);
+         ObjectSetString(0, nm, OBJPROP_FONT, g_font);
          ObjectSetInteger(0, nm, OBJPROP_FONTSIZE,
                           (cols[i] == CLR_HEAD || cols[i] == CLR_TITLE
                            ? P_FONT_TITLE : P_FONT));   // size 11: brand + section headers (P-1)
@@ -268,6 +284,12 @@ void Panel_Paint(string &rows[], color &cols[], int n)
 
 void Panel_Paint2(string &rows[], color &cols[], int n)   // secondary: right of main
   {
+   //--- P-4 ENFORCED AT THE PAINTER (P-9): every secondary row but the
+   //    section headers is dim - no caller path can ever show the hunt's
+   //    palette. The field report's colored FIRED rows die here forever.
+   for(int i = 0; i < n; i++)
+      if(cols[i] != CLR_HEAD)
+         cols[i] = CLR_DIM;
    Panel_Draw(OBJ_S, 8 + g_mainW + 12, false, rows, cols, n);
   }
 

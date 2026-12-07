@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.13"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.14"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -126,16 +126,16 @@ void UpdateSecondary()
       Panel_Wipe2();
       return;
      }
+   Panel_ResetSegs();   // P-9: the segment store is per-frame AND per-panel -
+                        // the main face's registered segments must never leak
+                        // into this panel's paint (ghost contract text over
+                        // the FIRED/PLAN rows whenever a forecast is live)
    string r2[P_MAXROWS]; color c2[P_MAXROWS];
    int n2 = Hunt_SecondaryRows(g_hunt[0], g_hunt[1], g_hunt[2], r2, c2);
    // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
    rows2hdr(r2, c2, n2);
    if(n2 > P_MAXROWS) n2 = P_MAXROWS;
-   //--- P-4 (the user's color law): every NON-header row on the
-   //    secondary panel is dim - the hunt's own palette retires to dim
-   for(int i = 0; i < n2; i++)
-      if(c2[i] != CLR_HEAD) c2[i] = CLR_DIM;
-   Panel_Paint2(r2, c2, n2);
+   Panel_Paint2(r2, c2, n2);   // P-4 is enforced INSIDE the painter now (P-9)
   }
 
 //--------------------------------------------------------------------
