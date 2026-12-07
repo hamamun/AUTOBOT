@@ -99,14 +99,9 @@ void Panel_MeasureChar()
    //    back to Consolas (present on every Windows).
    if(!TextSetFont(g_font, P_FONT))
       g_font = "Consolas";              // the field-proof fallback
-   //--- P-10: measure the RENDERER, not the metrics API. On the field
-   //    machine TextGetSize reported ~half the width the labels truly
-   //    render at (the DPI-scaled chart) - every budget landed at half
-   //    its pixels and the secondary's text spilled past its background
-   //    (the user's report). The truth is the renderer itself: create
-   //    the probe as a REAL label in the panel font and read its
-   //    OBJPROP_XSIZE - the same pipeline that paints the rows. The
-   //    measure and the render can then never disagree.
+   //--- P-10: measure the RENDERER when possible - the probe as a REAL
+   //    label in the panel font, its OBJPROP_XSIZE read back.
+   int raw = 0;                                        // the raw (nominal-96) total
    string pn = OBJ_P + "MEAS";
    if(ObjectFind(0, pn) >= 0) ObjectDelete(0, pn);
    if(ObjectCreate(0, pn, OBJ_LABEL, 0, 0, 0))
@@ -121,23 +116,28 @@ void Panel_MeasureChar()
       ObjectSetInteger(0, pn, OBJPROP_HIDDEN, true);
       long lx = ObjectGetInteger(0, pn, OBJPROP_XSIZE);
       ObjectDelete(0, pn);
-      if(lx > 0)
-        {
-         g_charw = (int)((lx + plen - 1) / plen);   // the renderer's own advance
-         return;
-        }
+      if(lx > 0) raw = (int)lx;
      }
-   //--- fallback: the metrics API, scaled by the screen DPI (the mismatch
-   //    the field machine proved), then the safe constant
-   uint pw = 0, ph = 0;
-   TextSetFont(g_font, P_FONT);
-   if(TextGetSize(probe, pw, ph) && pw > 0)
+   //--- fallback: the metrics API
+   if(raw <= 0)
      {
-      long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
-      double scale = (dpi > 0 ? (double)dpi / 96.0 : 1.0);
-      g_charw = (int)((pw * scale + plen - 1) / plen);
-      if(g_charw < 4) g_charw = 4;
+      uint pw = 0, ph = 0;
+      TextSetFont(g_font, P_FONT);
+      if(TextGetSize(probe, pw, ph) && pw > 0) raw = (int)pw;
      }
+   if(raw <= 0) return;                    // nothing worked - the constant stands
+   //--- P-14 THE RESOLUTION LAW (the user's order: "no matter what is the
+   //    resolution of the monitor it will properly show"): the raw report
+   //    is NOMINAL-96 units on BOTH known machines, while MT5 renders
+   //    object text at the SYSTEM scale. The field proof: a 200%-scale
+   //    machine rendered ~2x the report (the v5.16 screenshots - the text
+   //    ran ~1.8-2x past its background); a 96-dpi machine renders 1x
+   //    (= the report, clean). So the report is scaled by the DPI factor
+   //    and the budgets land in TRUE rendered pixels on ANY monitor.
+   long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+   double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);
+   g_charw = (int)((raw * f + plen - 1) / plen);
+   if(g_charw < 4) g_charw = 4;
   }
 
 //----------------------------------------------------------------
