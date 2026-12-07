@@ -604,6 +604,39 @@ secondary's text ran past its background.
   rule, g_mainH, the y0 origin, the height law, the version). Balance
   + ASCII clean.
 
+### P-11 THE TF COLUMN (the user's order, 2026-11-24 - "make left indent correct", scope confirmed 1&2 as advised - BUILT)
+The user's finding: M5 rows sit one character left of M15/M30 rows
+(the TF names are different lengths: "M5" is 2 chars, "M15"/"M30" are
+3) - the text after the label is jagged in TREND, FORECAST and
+AUTOTRADING. THE RULINGS: (1) the SECONDARY panel too, (2) the rule =
+pad the label column to 3 chars (the longest TF) + 1 space, uniformly;
+the P-2 row's 67 characters are the ROW FORMAT and stay untouched (the
+pad is the DISPLAY JOIN).
+- THE FIX (display-only, at exactly two paint doors): TfAlign()/AlignRows()
+  in AUTOBOT.mq5 - every TF-led row is normalized to the table law
+  (text lands at index 4: "M5  X" / "M15 X" / "M30 X"); the pipe-
+  formatted fact rows (status/identity "X | y") are guarded (never TF
+  rows); already-aligned rows pass through (idempotent); the sub-rows
+  (votes:/gates:) align under the tree text. Applied: AlignRows before
+  Panel_Paint (face) and before Panel_Paint2 (secondary), and TfAlign
+  on the two segment-registered rows (the forecast + trade rows - the
+  colored words paint from the registered texts, so they ride the pad
+  BEFORE registration). Decision/Hands/Hunt stay BYTE-UNTOUCHED.
+- THE BUILD RECORD (honest, the mirrors earned their keep twice):
+  (a) the first collapse was off by one (substr(4) kept one of the two
+      spaces - "M15  -" stayed unchanged); the Python mirror caught it
+      and the collapse became a space-run walk (robust for 1/2/3-space
+      joins); (b) an edit that reported success had NOT landed in the
+      forecast call - the grep habit caught it; (c) the mirror's own
+      final return was swallowed by that edit's replacement - caught on
+      the next run. All three corrected the same turn.
+- MQL5 NOTE: TfAlign is defined after its first call site - MQL5 is
+  two-pass, order is free (the pre-existing code already relies on
+  this everywhere).
+- VERSION: P-11 rides the SAME 5.15 build as P-10 (one compile proves
+  both). 307/307 decision + hunt ALL PASS (the S67 mirror: 23 cases +
+  the table-law property + the wiring + the byte-untouched proofs).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

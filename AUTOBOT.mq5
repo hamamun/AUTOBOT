@@ -93,8 +93,8 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
-         SegMoneyRow(n, rows, cols,                                    // P-2 join: ONE space
-                     g_dec[i].tfName + " " + g_dec[i].f.line,
+         SegMoneyRow(n, rows, cols,                                    // P-2 join: ONE space,
+                     TfAlign(g_dec[i].tfName + " " + g_dec[i].f.line), // then the P-11 TF column pad
                      " P:", " D:", false);                             // (the user's template)
          n++;
         }
@@ -135,6 +135,7 @@ void UpdateSecondary()
    // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
    rows2hdr(r2, c2, n2);
    if(n2 > P_MAXROWS) n2 = P_MAXROWS;
+   AlignRows(r2, n2);   // P-11: the TF column on the secondary too (the user's ruling)
    Panel_Paint2(r2, c2, n2);   // P-4 is enforced INSIDE the painter now (P-9)
   }
 
@@ -183,8 +184,46 @@ void UpdateFace()
       rows[n] = "---"; cols[n] = CLR_DIM; n++;
       ComposeAuto(rows, cols, n);
      }
+   AlignRows(rows, n);   // P-11: the TF column - every label-led row aligned
    Panel_Paint(rows, cols, n);
    UpdateSecondary();
+  }
+
+//--------------------------------------------------------------------
+// P-11 THE TF COLUMN (panelfix.md, the user's order): every TF-led row
+// reads as a TABLE - the label column is 3 chars (the longest TF name)
+// + 1 space, so the text after the label starts at the SAME position
+// in every row of a section (M5 was one character left of M15/M30).
+// DISPLAY JOIN ONLY - the row formats (P-2's 67 chars, the hands rows)
+// are untouched; Decision/Hands/Hunt stay byte-exact. Guards: the
+// pipe-formatted fact rows ("XAUUSDm | metals...") are never TF rows;
+// already-aligned rows pass through unchanged (idempotent); the
+// sub-rows (votes:/gates:) align their text under the tree text.
+//--------------------------------------------------------------------
+string TfAlign(string r)
+  {
+   if(StringFind(r, " | ") >= 0) return(r);         // the pipe-formatted facts
+   if(StringLen(r) < 4) return(r);
+   string h3 = StringSubstr(r, 0, 3);
+   if(h3 == "   ")                                  // the sub-row indent: the text
+      return(StringGetCharacter(r, 3) == ' '        // aligns under the tree text
+             ? r : "    " + StringSubstr(r, 3));    // (index 4, the TF column rule)
+   if(h3 == "M5 ")
+      return(StringGetCharacter(r, 3) == ' ' ? r : "M5  " + StringSubstr(r, 3));
+   if(h3 == "M15" || h3 == "M30")
+     {
+      if(StringGetCharacter(r, 3) != ' ') return(r);           // not a join
+      int k = 4;                                               // collapse ANY run of
+      while(k < StringLen(r) &&                                // spaces after the label
+            StringGetCharacter(r, k) == ' ') k++;              // down to exactly one
+      return(h3 + " " + StringSubstr(r, k));                   // (text lands at index 4)
+     }
+   return(r);
+  }
+
+void AlignRows(string &rows[], int n)
+  {
+   for(int i = 0; i < n; i++) rows[i] = TfAlign(rows[i]);
   }
 
 //--------------------------------------------------------------------
@@ -276,7 +315,7 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      {
       if(g_hands[i].line != "")
         {
-         SegMoneyRow(n, rows, cols, g_hands[i].line,              // P-3: word + signed P/L
+         SegMoneyRow(n, rows, cols, TfAlign(g_hands[i].line),     // P-3: word + signed P/L (+ P-11 pad)
                      " P/L:", " (", true);
          n++;
         }

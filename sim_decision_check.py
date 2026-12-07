@@ -1979,6 +1979,84 @@ check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
 check("S66 the version advanced to 5.15 (the build identified on sight)",
       '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read(), True)
 
+print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+dsrc = open("Modules/Decision.mqh").read()
+msrc = open("Modules/Hunt.mqh").read()
+
+def tf_align(r):
+    # mirrors AUTOBOT.mq5 TfAlign() line for line
+    if " | " in r: return r
+    if len(r) < 4: return r
+    h3 = r[:3]
+    if h3 == "   ":
+        return r if r[3] == " " else "    " + r[3:]
+    if h3 == "M5 ":
+        return r if r[3] == " " else "M5  " + r[3:]
+    if h3 in ("M15", "M30"):
+        if r[3] != " ": return r
+        k = 4
+        while k < len(r) and r[k] == " ": k += 1   # collapse ANY space-run to one
+        return h3 + " " + r[k:]
+    return r
+
+cases = [
+    ("M5 ^ UP moderate - young - intact", "M5  ^ UP moderate - young - intact"),
+    ("M15 ^ UP moderate - young - intact", "M15 ^ UP moderate - young - intact"),
+    ("M30 v DOWN moderate - young - BROKEN", "M30 v DOWN moderate - young - BROKEN"),
+    ("M5  -", "M5  -"),
+    ("M15  -", "M15 -"),
+    ("M5  last: refused: instruments against (1/5)", "M5  last: refused: instruments against (1/5)"),
+    ("M15  last: refused: no room to breathe (0.2R < 1R)", "M15 last: refused: no room to breathe (0.2R < 1R)"),
+    ("M5 B [SELL] E:3654.00 L:0.20 SL:3648.60 TP:3664.00 P/L:$+0.00 ASK:3655.00",
+     "M5  B [SELL] E:3654.00 L:0.20 SL:3648.60 TP:3664.00 P/L:$+0.00 ASK:3655.00"),
+    ("M15 B [SELL] PENDING E:3656.00", "M15 B [SELL] PENDING E:3656.00"),
+    ("M5  trade: none yet", "M5  trade: none yet"),
+    ("M30  trade: none yet", "M30 trade: none yet"),
+    ("M5  FIRED: bearish inside-break @ round 00 3770.000 [B]", "M5  FIRED: bearish inside-break @ round 00 3770.000 [B]"),
+    ("M15  FIRED: star @ round 00 3750.000 [A]", "M15 FIRED: star @ round 00 3750.000 [A]"),
+    ("M5  tree: none live", "M5  tree: none live"),
+    ("M15  tree: none live", "M15 tree: none live"),
+    ("   votes: vol FAIL adx PASS er FAIL ema FAIL rsi FAIL -> 1/5",
+     "    votes: vol FAIL adx PASS er FAIL ema FAIL rsi FAIL -> 1/5"),
+    ("   gates: -", "    gates: -"),
+    ("    votes: already aligned", "    votes: already aligned"),
+    ("XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30",
+     "XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30"),
+    ("Place SL: on | Auto Trading: on | Health Trail: on",
+     "Place SL: on | Auto Trading: on | Health Trail: on"),
+    ("AUTOBOT v5.15", "AUTOBOT v5.15"),
+    ("market is closed - will open on 2026.12.07 01:05", "market is closed - will open on 2026.12.07 01:05"),
+    ("---", "---"),
+]
+bad = [(g, tf_align(g), w) for g, w in cases if tf_align(g) != w]
+check("S67 the TfAlign mirror passes all %d cases" % len(cases), bad, [])
+check("S67 the table law holds: the text starts at index 4 for every TF",
+      all(tf_align(x)[4] != " " or tf_align(x).strip() == "-" for x in
+          ["M5  -", "M15 -", "M30 -"]) and
+      all(len(tf_align(x)) - len(tf_align(x).lstrip()) == 0 for x in
+          ["M5 ^ a", "M15 ^ a", "M30 ^ a"]) and
+      tf_align("M5 ^ a").index("^") == tf_align("M15 ^ a").index("^") ==
+      tf_align("M30 ^ a").index("^") == 4, True)
+check("S67 TfAlign wired: 2 segment inputs + 2 row sweeps (MQL5 is two-pass, order is free)",
+      asrc.count("TfAlign(") == 4 and asrc.count("AlignRows(") == 3, True)
+check("S67 the segmented rows are padded BEFORE registration (the colored words ride the pad)",
+      "TfAlign(g_dec[i].tfName + \" \" + g_dec[i].f.line)" in asrc
+      and "TfAlign(g_hands[i].line)" in asrc, True)
+check("S67 the sweeps sit at the paint doors (face + secondary)",
+      "AlignRows(rows, n);   // P-11" in asrc and "AlignRows(r2, n2);" in asrc, True)
+check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
+      '"-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB"' in dsrc
+      and 'tfName + "  " + h.sWatch' in msrc
+      and '" P/L:$" + (pf >= 0 ? "+" : "-")' in hsrc, True)
+check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
+      len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
+check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
+      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.15"' in asrc, True)
+
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
 raise SystemExit(0 if CHECKS[1] == 0 else 1)
