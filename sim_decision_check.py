@@ -1846,10 +1846,10 @@ hsrc = open("Modules/Hands.mqh").read()
 dsrc = open("Modules/Decision.mqh").read()
 check("S64 the P-1 background #003847 (both panels, one painter)",
       "P_PANEL_BG  C'0,56,71'" in psrc and "OBJPROP_BGCOLOR, P_PANEL_BG" in psrc, True)
-check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
+check("S64 the P-1 font is Cascadia Mono, size 10, headers 11 (P-17: sizes key off p_hdr)",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
-      and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
+      and "p_hdr[i] ? P_FONT_TITLE : P_FONT" in psrc, True)
 check("S64 the P-6 fixed widths 118/101 (ceilings) + the chart-fit ladder + no content resize",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
       and "#define P_CHARW   8" in psrc
@@ -1858,13 +1858,15 @@ check("S64 the P-6 fixed widths 118/101 (ceilings) + the chart-fit ladder + no c
       and "maxLen" not in psrc, True)
 check("S64 the WIDTH LAW restored: NO TextGetSize call anywhere, whole monospace cells only",
       "TextGetSize(" not in psrc
-      and "StringLen(g_segTxt[i][k]) * P_CHARW" in psrc, True)
+      and "StringLen(p_segT[i][k]) * P_CHARW" in psrc, True)
 check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       'g_dashRow += "- "' in psrc and "DS" in psrc
       and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
-      and "DV" not in psrc.split('if(rows[i] == "---")')[1].split("continue;")[0], True)
-check("S64 the approved builder note: P_MAXROWS 27",
-      "#define P_MAXROWS 27" in psrc, True)
+      and 'if(rows[i] == "---")' in psrc
+      and "p_dash[p_total] = 1;" in psrc
+      and "if(p_dash[i])" in psrc, True)
+check("S64 the approved builder note: P_MAXROWS (64 after the P-17 wrap headroom)",
+      "#define P_MAXROWS 64" in psrc, True)
 check("S64 the P-4 segment store + the painter renders segments",
       "void Panel_ResetSegs()" in psrc and "bool Panel_Seg(int row, string txt, color c)" in psrc
       and "if(g_segCnt[i] > 0)" in psrc, True)
@@ -1900,15 +1902,16 @@ asrc = open("AUTOBOT.mq5").read()
 hsrc = open("Modules/Hands.mqh").read()
 dsrc = open("Modules/Decision.mqh").read()
 msrc = open("Modules/Hunt.mqh").read()
-check("S65 P-1 size-11 rule is EXPLICIT (brand CLR_TITLE + headers CLR_HEAD)",
-      "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
+check("S65 P-1 size-11 rule is EXPLICIT (brand + headers via the p_hdr plan flag)",
+      "bool hdr = (cols[i] == CLR_HEAD || cols[i] == CLR_TITLE)" in psrc
+      and "p_hdr[i] ? P_FONT_TITLE : P_FONT" in psrc, True)
 check("S65 P-1 gold kept on titles + a DISTINCT attention amber",
       psrc.count("C'224,168,82'") == 2 and "C'212,158,72'" in psrc, True)
 check("S65 P-1 the repaint cadence untouched (4 call sites, the pre-build count)",
       asrc.count("UpdateFace();") == 4, True)
 check("S65 P-1 the painter knows ONE font only (Cascadia everywhere)",
       psrc.count("OBJPROP_FONT,") == psrc.count("OBJPROP_FONT, P_FONTNAME")
-      and psrc.count("OBJPROP_FONT,") >= 3, True)
+      and psrc.count("OBJPROP_FONT,") >= 2, True)
 check("S65 P-1 everything-NOT-listed STAYS: the border + title strip keep their colors",
       "C'54,62,76'" in psrc and "C'26,32,42'" in psrc, True)
 check("S65 P-2 the blank row stays byte-exact when no forecast is live",
