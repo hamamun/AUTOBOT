@@ -322,7 +322,13 @@ def run_live(eye, f, dec, age):
                 cand = candR
             if f.dirn < 0 and candR < cand:
                 cand = candR
-        if (f.dirn > 0 and cand > f.sl) or (f.dirn < 0 and cand < f.sl):
+        #--- THE OFF-SIDE RAIL (v5.14, the user's law): a candidate off the
+        #    trade's side of price is REFUSED - the resting broker wall is
+        #    the truth. The sim's price reference = the forming bar's close
+        #    (the nearest thing to a book quote); stops level is modelled 0.
+        pxSide  = eye["r"][0]["close"]
+        offSide = (cand >= pxSide) if f.dirn > 0 else (cand <= pxSide)
+        if (not offSide) and ((f.dirn > 0 and cand > f.sl) or (f.dirn < 0 and cand < f.sl)):
             f.sl = cand
             compose_line(f)   # THE LINES: the forecast row shows the CURRENT wall
 
@@ -360,6 +366,7 @@ def run_live(eye, f, dec, age):
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
         f.trigged = True
+        f.waterMark = f.entry      # v5.14: the mark starts at the trigger (was: stale seed)
         f.lastEvent = "TRIGGERED at pending - contract live"
         return "TRIGGERED"
 
@@ -1943,6 +1950,61 @@ check("S65 P-8 the dash row paints in DIM",
 check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
       all(x not in asrc + psrc + hsrc + dsrc
           for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
+
+
+print("=== S66: THE OFF-SIDE RAIL + THE TRIGGER RESEED (v5.14, the user's law) ===")
+# F-1 (v5.14): a candidate wall that would sit off the trade's side of
+# price (or inside the broker's min stop distance) is REFUSED - the resting
+# broker wall is the truth; never-behind is not violated by refusing.
+# BUY: deep same-bar give-back, the ratchet candidate lands ABOVE price
+f = F()
+f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3695.0; f.tp = 3744.0; f.lots = 0.2; f.trigged = True
+f.riskDist = 5.0; f.oneRmoney = 100.0; f.tpMoney = 880.0
+f.death = 3650.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3744.0; f.waterMark = 3712.0
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+eye = mk_eye(vdir=1, atr=2.0,
+             r1=bar(3706.2, 3707.2, 3705.8, 3706.0),   # c1 = +1.2R, hi < waterMark
+             r0=bar(3706.0, 3706.3, 3704.0, 3705.0))   # give-back bar, pxSide = 3705.0
+v = run_live(eye, f, dec, 2)
+check("S66a armed (RUNNING)", v, "RUNNING")
+check("S66a the off-side wall was REFUSED (sl stays the birth stop)", round(f.sl, 2), 3695.00)
+check("S66a the ratchet still ARMED (journal row written)", f.ratchetOn, True)
+# the mirror: without the rail, the old code adopted 3710.00 (the bug) -
+# pinned by the sim port so the fix cannot silently regress
+# SELL: candR dips BELOW the current price on a huge bar (atr 4.0 > 2.93)
+f = F()
+f.live = True; f.dirn = -1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3705.0; f.tp = 3644.0; f.lots = 0.2; f.trigged = True
+f.riskDist = 5.0; f.oneRmoney = 100.0; f.tpMoney = 880.0
+f.death = 3760.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3644.0; f.waterMark = 3660.0
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+eye = mk_eye(atr=7.0,
+             r1=bar(3672.0, 3676.0, 3666.0, 3669.0),   # c1 = +6.2R; r1.low > wm, mark holds
+             r0=bar(3670.5, 3671.0, 3667.5, 3668.0))   # pxSide 3668; candR 3667 < candC 3673.1 -> ratchet wins
+v = run_live(eye, f, dec, 2)
+check("S66b RUNNING (no touch doors)", v, "RUNNING")
+check("S66b the off-side wall was REFUSED (sl stays the birth stop)", round(f.sl, 2), 3705.00)
+# F-2 (v5.14): THE WATER MARK STARTS AT THE TRIGGER (the v5.13 law as
+# written) - the stale declaration seed must be dropped at the re-kiss.
+dec = new_dec(); f = alt_forecast(False)
+f.dirn = 1; f.entry = 3680.0; f.sl = 3670.0; f.tp = 3702.0
+f.riskDist = 10.0; f.oneRmoney = 10.0; f.tpMoney = 22.0
+f.death = 3650.0; f.waterMark = 3705.0    # stale seed from the fire bar
+eye = mk_eye(vdir=1,
+             r1=bar(3675.0, 3675.5, 3673.5, 3674.5),
+             r0=bar(3674.5, 3680.4, 3673.8, 3679.5))   # high >= entry -> the re-kiss fires
+v = run_live(eye, f, dec, 2)
+check("S66c the pending triggered", v, "TRIGGERED")
+check("S66c the water mark reset to the ENTRY at the trigger", round(f.waterMark, 2), 3680.00)
+# source pins (the suite reconciles code vs record)
+dsrc = open("Modules/Decision.mqh").read()
+check("S66 the off-side rail exists in Decision.mqh", "THE OFF-SIDE RAIL (v5.14" in dsrc, True)
+check("S66 the water mark starts at the trigger in Decision.mqh", "f.waterMark = f.entry;" in dsrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

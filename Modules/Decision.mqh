@@ -565,7 +565,21 @@ public:
             if(f.dirn > 0 && candR > cand) cand = candR;
             if(f.dirn < 0 && candR < cand) cand = candR;
            }
-         if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
+         //--- THE OFF-SIDE RAIL (v5.14, the user's law): a candidate wall
+         //    that would sit off the trade's side of price (or closer than
+         //    the broker's minimum stop distance) is REFUSED - never
+         //    adopted, never shown on the forecast row, never handed to the
+         //    wire. The resting broker wall is the truth; the touch door
+         //    exits at the wall that actually exists. Never-behind is not
+         //    violated by refusing: the old wall stands.
+         double pxSide = (f.dirn > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                     : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
+         long   minD   = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+         if(minD < 0) minD = 0;
+         double rail   = (double)minD * _Point;
+         bool offSide  = (f.dirn > 0 ? (cand >= pxSide - rail)
+                                     : (cand <= pxSide + rail));
+         if(!offSide && ((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl)))
            {
             f.sl = cand;
             ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
@@ -618,6 +632,10 @@ public:
          ((f.dirn < 0 && eye.r[0].low <= f.entry) || (f.dirn > 0 && eye.r[0].high >= f.entry)))
         {
          f.trigged = true;
+         //--- the water mark starts at the TRIGGER, not at the fire bar
+         //    (v5.14, the v5.13 law as written): a resting pending's paper
+         //    extremes are not the trade's life; R is measured from entry.
+         f.waterMark = f.entry;
          f.lastEvent = "TRIGGERED at pending - contract live";
          return;
         }

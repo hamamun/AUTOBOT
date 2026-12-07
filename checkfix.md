@@ -565,3 +565,67 @@ F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
 *This file is the gate: a fix here is BUILDABLE only on the user's word.*
 
 
+
+
+---
+
+## FIX-P21 (user-ordered, built 2026-12-07): THE OFF-SIDE RAIL + THE TRIGGER RESEED (v5.14)
+
+**The user's law (his words, 2026-12-07):** "at the order placement sl will be
+set by autobot as per forecast declared sl price. fine. then price goes to
+profit ... and after certain point sl move to closer to profit it might be
+over open price cause price already move ahead and such way each closing
+bar it should forward not backward to guard the profit."
+
+**Found in the functional check (both F-1/F-2 from the trail-follow audit):**
+
+F-1 (the rail was missing). The ratchet/chandelier adoption was
+`cand > f.sl` (buy) / `cand < f.sl` (sell) - nothing stopped the
+candidate from landing OFF the trade's side of price after a >=1-ATR
+give-back from the water mark (buy: wall ABOVE price; sell: wall BELOW
+price) or closer than the broker's minimum stop distance. The wire then
+gets SL>ask / SL<bid -> broker rejects -> f.sl kept the impossible
+level -> the next tick's touch door fired -> the forecast recorded
+"STOPPED at the wall" while the broker position was still open -> the
+retirement sweep closed at market. Wall-stop claim vs real fill
+diverged - the displayed-R-lies class.
+
+F-2 (the stale seed). The water mark seeded at DECLARATION
+(eye.r[1]'s extreme) and never re-seeded at the ALT trigger - the
+spec's own law ("the mark starts walking at the trigger") was not
+implemented. Paper extremes of a resting pending were carried into the
+trade's life.
+
+**The build (Modules/Decision.mqh, both order doors untouched):**
+1. THE OFF-SIDE RAIL (in THE TRAIL WALK, right before adoption):
+   pxSide = BID (buy) / ASK (sell); rail = SYMBOL_TRADE_STOPS_LEVEL * _Point
+   (clamped >= 0). A candidate with cand >= pxSide - rail (buy) /
+   cand <= pxSide + rail (sell) is REFUSED - not adopted, not composed,
+   never reaches the wire. Never-behind is not violated by refusing:
+   the old (legal, resting) wall stands; the touch door exits at the
+   wall that exists.
+2. THE TRIGGER RESEED (ALT trigger block): f.waterMark = f.entry
+   (was: the stale fire-bar extreme). ratchetOn is untouched
+   (one arm row per trade, unchanged law).
+
+**SIM mirror (sim_decision_check.py):** the ported run_live carries the
+same rail (pxSide = the forming bar's close; stops level modelled 0) and
+the same trigger reseed. NEW S66 coverage:
+  S66a buy, deep same-bar give-back -> off-side ratchet candidate
+        REFUSED, f.sl keeps the birth stop, the ratchet still arms;
+  S66b sell mirror (atr 7.0: candR = wm+ATR beats the chandelier cand,
+        still refused), f.sl keeps the birth stop, result RUNNING;
+  S66c ALT re-kiss -> f.waterMark == f.entry after TRIGGERED (was the
+        stale 3705.0);
+  S66 pins: "THE OFF-SIDE RAIL (v5.14" and "f.waterMark = f.entry;"
+        present in Decision.mqh.
+
+**GATES:** sim 296/296 (287 prior + S66); hunt ALL PASS; grammar 0
+errors; ASCII/LF.
+
+**NOT IN THIS CHANGE:** the health slider's TP has the SAME off-side
+shape (want can ease below ask for a buy / above bid for a sell on a
+>0.3-ATR new-high bar while the score is ~0) - found during the build,
+NOT fixed; reported to the user for a ruling. Journal wording
+untouched; no door order changed; trail-OFF path byte-identical
+(the rail only refuses adoptions).
