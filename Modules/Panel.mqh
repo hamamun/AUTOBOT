@@ -55,7 +55,7 @@
                                                       // Cascadia Mono 10 advances ~7.3px at 100 DPI
 #define P_ROWH    (P_FONT + 7)                        // 17 px per row
 #define P_ROWH_MIN 11                                 // the adaptive pitch floor (P-17 coverage law)
-#define P_MAXROWS 64                                  // painted-line cap (27 logical rows + wrap headroom)
+#define P_MAXROWS 96                                  // painted-line cap (27 logical rows x 3 wrap lines + headroom)
 #define P_BG_Y    8                                   // panel top
 #define P_PAD_X   10                                  // text inset from the panel edge (x0 + P_PAD_X)
 #define P_PAD_T   4                                   // text y offset from the panel top (y0 + P_PAD_T)
@@ -344,11 +344,13 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
       ObjectSetInteger(0, tb, OBJPROP_YSIZE, P_PAD_T + rowH + P_PAD_T);
      }
 
-   //--- P-17: section-header bands (one per painted header line)
+   //--- P-17: section-header bands (one per painted header line;
+   //    line 0 on the main panel is the brand - it wears the TBG strip)
    int bands = 0;
    for(int li = 0; li < p_total; li++)
      {
       if(!p_hdr[li]) continue;
+      if(strip && li == 0) continue;
       string bnd = pfx + "BND" + IntegerToString(bands);
       if(ObjectFind(0, bnd) < 0)
         {

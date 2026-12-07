@@ -639,7 +639,7 @@ What changed (Modules/Panel.mqh only):
      splits at the cell boundary - the only lawful split). If wrapped
      lines would push the panel past the chart height, the ROW PITCH
      shrinks proportionally (floor P_ROWH_MIN=11px) - lines are never
-     dropped. P_MAXROWS 27 -> 64 painted lines (wrap headroom).
+     dropped. P_MAXROWS 27 -> 96 painted lines (wrap headroom; worst case = every logical row wraps to 3 lines - unreachable with today's data, kept for absolute safety).
   5. dash separators, side-by-side layout, 17px base row pitch,
      P_CHARW char-cell law, FIT LADDER, brand strip, P_PAD_* geometry,
      12px panel gap - all UNCHANGED.
@@ -648,6 +648,20 @@ size-11 rule + P_MAXROWS 64), hunt suite ALL PASS, tree-sitter grammar
 parse clean (normalized), balance walk clean, mock renders at
 1115/1366/2200 + a 700x400 tiny chart assert every line fits its panel
 (coverage assertion, not eyeballs), all lines <= capacity cells.
+DEFECTS CAUGHT BY THE SELF-AUDIT (2026-12-07, same turn as the build):
+  (a) the brand row would have double-painted - the p_hdr plan flag
+      marks the brand (CLR_TITLE), so a section band would have drawn
+      over the title strip; the band loop now skips line 0 on the main
+      panel (it wears TBG).
+  (b) the painted-line cap itself was first set to 64, which the
+      theoretical worst case (every logical row wrapping 3x on the
+      smallest fit-ladder budget) could exceed - raising to 96 and
+      re-checking; the silent-drop path in Panel_PlanFlushLine is
+      unreachable for today's real row lengths (longest composed row
+      is 89 cells) - recorded honestly rather than assumed.
+  (c) the size-11 label was previously only set at object creation -
+      a row changing header<->body across frames would keep a stale
+      font size; p_hdr sizes are now applied on EVERY paint.
 HONEST NOTES on record:
   - on small charts the pitch shrinks (15px at ~1115x491 when ~3 rows
     wrap; 11px floor on a ~700px-wide chart) - density is the price of

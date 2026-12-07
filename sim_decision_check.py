@@ -1865,8 +1865,8 @@ check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       and 'if(rows[i] == "---")' in psrc
       and "p_dash[p_total] = 1;" in psrc
       and "if(p_dash[i])" in psrc, True)
-check("S64 the approved builder note: P_MAXROWS (64 after the P-17 wrap headroom)",
-      "#define P_MAXROWS 64" in psrc, True)
+check("S64 the approved builder note: P_MAXROWS (96 after the P-17 wrap headroom)",
+      "#define P_MAXROWS 96" in psrc, True)
 check("S64 the P-4 segment store + the painter renders segments",
       "void Panel_ResetSegs()" in psrc and "bool Panel_Seg(int row, string txt, color c)" in psrc
       and "if(g_segCnt[i] > 0)" in psrc, True)
