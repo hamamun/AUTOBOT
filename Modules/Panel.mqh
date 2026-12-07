@@ -11,11 +11,25 @@
 //|   decision). Shown only when the orchestrator asks (the input    |
 //|   "secondary panel", default false).                             |
 //|                                                                  |
-//| WIDTH LAW (v2 lesson, carried): char-count sizing with a safe    |
-//| constant - NO TextGetSize (silent zero on some PCs), no DPI      |
-//| guesses. DIVIDER: a row of exactly "---" renders as a 1px line.  |
-//| Palette: the user-approved Midnight Slate (v2 contract).         |
+//| WIDTH LAW (the user's law, restored - see the 2026-12-07 fix):   |
+//| CHARACTER-CELL sizing with a CONSTANT per-char pixel width -     |
+//| NO TextGetSize anywhere (v4.03 measured every width as HALF the  |
+//| real one on the user's machine: panels painted half-width so     |
+//| rows spilled past the background, and the word-colored segments  |
+//| marched x by half a cell so they overlapped - the "text out of   |
+//| panel" and "garbled" reports). The panel is monospace Cascadia:  |
+//| every x-advance is chars x P_CHARW, exactly the grid the text    |
+//| sits on. DIVIDER: a row of exactly "---" renders as a 1px-line   |
+//| row of dim dashes. Palette: the user-approved Midnight Slate.    |
 //| NEEDS: AutoVer.mqh (AB_VER) - included by the orchestrator first.|
+//|                                                                  |
+//| THE FIT LADDER (panel size only): P-6 budgets 118/101 chars are  |
+//| the CEILING, not a floor. When the chart cannot host both panels |
+//| side by side at the ceiling (budgets + pads + gap > chart width) |
+//| both budgets scale down in proportion, so the panels ALWAYS fit  |
+//| the chart side by side and never paint off-screen. Budgets       |
+//| depend ONLY on the chart width - never on content - so the face  |
+//| does not breathe frame to frame (the P-6 law holds).             |
 //+------------------------------------------------------------------+
 #ifndef PANEL_MQH
 #define PANEL_MQH
@@ -27,12 +41,18 @@
 #define P_FONT_TITLE 11                               // size 11: the brand + section headers only (P-1)
 #define P_FONTNAME  "Cascadia Mono"                   // the panel font (P-1, the user's pick)
 #define P_PANEL_BG  C'0,56,71'                        // #003847 - the panel background (P-1, both panels)
-#define P_MAINW_CHARS 118                             // MAIN fixed width budget in chars (P-6, the user's word)
-#define P_SECW_CHARS  101                             // SECONDARY fixed width budget in chars (P-6)
-#define P_ROWH    (P_FONT + 7)
-#define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
+#define P_MAINW_CHARS 118                             // MAIN width budget CEILING in chars (P-6)
+#define P_SECW_CHARS  101                             // SECONDARY width budget CEILING in chars (P-6)
+#define P_CHARW   8                                   // THE one knob: px per monospace char cell.
+                                                      // Cascadia Mono 10 advances ~7.3px at 100 DPI
+#define P_ROWH    (P_FONT + 7)                        // 17 px per row
 #define P_MAXROWS 27                                  // 26+1 (the approved builder note): the P-5 status
                                                       // row + the session-note row must both fit
+#define P_BG_Y    8                                   // panel top
+#define P_PAD_X   10                                  // text inset from the panel edge (x0 + P_PAD_X)
+#define P_PAD_T   4                                   // text y offset from the panel top (y0 + P_PAD_T)
+#define P_BGPAD_B 14                                  // background height padding under the last row
+#define P_GAP     12                                  // side-by-side gap between the panels
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber
@@ -48,12 +68,13 @@
 
 int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
 
-//--- P-6: the widths are CONSTANTS - the panel no longer breathes with
-//    content (the user's finding: autosize left dead space - the old
-//    measure ran in the wrong font AND the width resized every frame).
+//--- P-6 (restored): the widths are CONSTANTS - the panel does not
+//    breathe with content. The per-char cell is P_CHARW, always; the
+//    only thing the budgets react to is the CHART width (THE FIT
+//    LADDER above), which is constant for a session.
 //--- P-4: one MT5 label wears ONE color - the word-colored rows are
-//    painted as SEGMENTS: side-by-side labels, x advanced by the exact
-//    TextGetSize pixel width of each segment (monospace-safe).
+//    painted as SEGMENTS: side-by-side labels, x advanced by whole
+//    monospace cells (StringLen x P_CHARW) - exact on a mono font.
 string g_segTxt[P_MAXROWS][8];
 color  g_segCol[P_MAXROWS][8];
 int    g_segCnt[P_MAXROWS];
@@ -75,47 +96,49 @@ bool Panel_Seg(int row, string txt, color c)
   }
 
 //----------------------------------------------------------------
-// WIDTH LAW v4.03: the per-char width is MEASURED ONCE with
-// TextGetSize (v2-proven API) so Windows DPI scaling is respected -
-// the fixed 8px guess cut real text on scaled screens (user's live
-// screenshot). If the measure silently fails (the known v2 trap:
-// returns 0), we fall back to the safe constant P_CHARW=10.
+// THE FIT LADDER (panel size only): the P-6 budgets are the ceiling;
+// when both panels at the ceiling do not fit the chart, both scale
+// down in proportion so the pair always fits side by side. Pure
+// function of the chart width - never of content - so no breathing.
 //----------------------------------------------------------------
-int  g_charw    = P_CHARW;
-bool g_charwOK  = false;
-
-void Panel_MeasureChar()
+void Panel_Budgets(int &mainB, int &secB)
   {
-   if(g_charwOK) return;
-   g_charwOK = true;
-   string probe = "XAUUSDm | metals | OPEN | spread 0000 pts | sv 00:00:00";
-   uint pw = 0, ph = 0;
-   TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font (the P-6 fix: the old
-                                       // measure ran in the default font -> ~25% dead space)
-   if(TextGetSize(probe, pw, ph) && pw > 0)
-      g_charw = (int)((pw + StringLen(probe) - 1) / StringLen(probe));
+   int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int avail  = (chartW > 400 ? chartW : 2200) - 16;   // unreadable yet: assume a wide screen
+   int fit    = (avail - 2 * (P_PAD_X + 20) - P_GAP) / P_CHARW;   // cells both panels can host
+   if(fit >= P_MAINW_CHARS + P_SECW_CHARS)             // wide chart: the P-6 ceilings stand
+     { mainB = P_MAINW_CHARS; secB = P_SECW_CHARS; return; }
+   if(fit < 1) fit = 1;
+   mainB = fit * P_MAINW_CHARS / (P_MAINW_CHARS + P_SECW_CHARS);
+   secB  = fit - mainB;
+   if(mainB < 48) { mainB = 48; secB = fit - mainB; }
+   if(secB  < 32)   secB  = 32;                        // tiny-chart floor (honest cap below)
   }
 
 //----------------------------------------------------------------
-// the one painter (internal): a column of rows at x0
-// returns the panel width so the caller can place the next panel
+// the one painter (internal): a column of rows at x0, at the panel
+// top (P_BG_Y). Returns the panel width so the caller can place
+// the next panel
 //----------------------------------------------------------------
 int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], int n)
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
-   Panel_MeasureChar();
-   int w = (pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30;   // P-6: the fixed budgets
+   int fitMain, fitSec;
+   Panel_Budgets(fitMain, fitSec);
+   int w = (pfx == OBJ_P ? fitMain : fitSec) * P_CHARW + 30;   // THE fixed cell budgets
    if(w < 300) w = 300;
-   // WIDTH LAW v2: the panel may use the whole chart, never more than the
-   // chart (x0 aware, so the secondary column right of the main obeys too).
-   // Fallback 1100 only when the chart width cannot be read yet.
+   // off-screen safety: never wider than the chart allows at this x (a
+   // tiny chart gets the 300px floor rather than a panel off the screen)
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
    if(w > cap) w = cap;
-   int h = n * P_ROWH + 14;
+   if(w < 300 && cap >= 300) w = 300;
+   int h      = n * P_ROWH + P_BGPAD_B;
+   int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   if(chartH > 200 && h > chartH - 16) h = chartH - 16;    // never taller than the chart
    //--- the "- - - -" separator text (P-8, the user's word: dashes instead
    //    of the solid line), sized to this panel's character budget
-   int pairs = (w - 30) / (2 * g_charw);
+   int pairs = (w - 2 * P_PAD_X) / (2 * P_CHARW);
    if(pairs < 8) pairs = 8;
    g_dashRow = "";
    for(int d = 0; d < pairs; d++) g_dashRow += "- ";
@@ -133,7 +156,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
      }
    ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, x0);
-   ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, 8);
+   ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, P_BG_Y);
    ObjectSetInteger(0, bg, OBJPROP_XSIZE, w);
    ObjectSetInteger(0, bg, OBJPROP_YSIZE, h);
 
@@ -153,9 +176,9 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
         }
       ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
-      ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, 8);
+      ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, P_BG_Y);
       ObjectSetInteger(0, tb, OBJPROP_XSIZE, w);
-      ObjectSetInteger(0, tb, OBJPROP_YSIZE, 4 + P_ROWH + 4);
+      ObjectSetInteger(0, tb, OBJPROP_YSIZE, P_PAD_T + P_ROWH + P_PAD_T);
      }
 
    for(int i=0; i<P_MAXROWS; i++)
@@ -194,18 +217,20 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
             ObjectSetInteger(0, dsn, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
            }
          ObjectSetInteger(0, dsn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-         ObjectSetInteger(0, dsn, OBJPROP_XDISTANCE, x0 + 10);
-         ObjectSetInteger(0, dsn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+         ObjectSetInteger(0, dsn, OBJPROP_XDISTANCE, x0 + P_PAD_X);
+         ObjectSetInteger(0, dsn, OBJPROP_YDISTANCE, P_BG_Y + P_PAD_T + i * P_ROWH);
          ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);
          ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);
          continue;
         }
       if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
       if(ObjectFind(0, dsn) >= 0) ObjectDelete(0, dsn);
-      //--- P-4: a segmented row paints as side-by-side colored labels
+      //--- P-4: a segmented row paints as side-by-side colored labels.
+      //    x advances by WHOLE monospace cells (chars x P_CHARW) - exact,
+      //    no TextGetSize, no overlap, no gap
       if(g_segCnt[i] > 0)
         {
-         int sx = x0 + 10;
+         int sx = x0 + P_PAD_X;
          for(int k = 0; k < g_segCnt[i]; k++)
            {
             string sn = nm + "S" + IntegerToString(k);
@@ -220,12 +245,10 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
               }
             ObjectSetInteger(0, sn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
             ObjectSetInteger(0, sn, OBJPROP_XDISTANCE, sx);
-            ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+            ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, P_BG_Y + P_PAD_T + i * P_ROWH);
             ObjectSetString(0, sn, OBJPROP_TEXT, g_segTxt[i][k]);
             ObjectSetInteger(0, sn, OBJPROP_COLOR, g_segCol[i][k]);
-            uint sw = 0, sh = 0;
-            TextGetSize(g_segTxt[i][k], sw, sh);   // the one true 3-arg signature (the recheck fix)
-            sx += (int)sw;
+            sx += StringLen(g_segTxt[i][k]) * P_CHARW;    // whole cells, monospace-exact
            }
          for(int k = g_segCnt[i]; k < 8; k++)
            {
@@ -252,8 +275,8 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
          ObjectSetInteger(0, nm, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
         }
       ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
-      ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x0 + 10);
-      ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+      ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x0 + P_PAD_X);
+      ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, P_BG_Y + P_PAD_T + i * P_ROWH);
       ObjectSetString(0, nm, OBJPROP_TEXT, rows[i]);
       ObjectSetInteger(0, nm, OBJPROP_COLOR, cols[i]);
      }
@@ -268,7 +291,7 @@ void Panel_Paint(string &rows[], color &cols[], int n)
 
 void Panel_Paint2(string &rows[], color &cols[], int n)   // secondary: right of main
   {
-   Panel_Draw(OBJ_S, 8 + g_mainW + 12, false, rows, cols, n);
+   Panel_Draw(OBJ_S, 8 + g_mainW + P_GAP, false, rows, cols, n);
   }
 
 void Panel_Wipe2()                                        // remove secondary only

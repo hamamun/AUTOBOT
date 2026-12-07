@@ -557,3 +557,54 @@ backgrounds + its font. ADVICE GIVEN:
 ---
 
 *This file is the gate: a cosmetic fix here is BUILDABLE only on the user's word.*
+
+### PANEL SIZE FIX (2026-12-07, the user's word: "only work on panel size (width and height)... can you refactor panels looks and size only" - BUILT, awaiting F7)
+The user's two live screenshots (no forecast / forecast+trading) showed:
+(a) empty face - text spilling PAST the panel background onto the chart
+    (the secondary panel's votes: rows ran ~60px over the panel edge);
+(b) live face - the word-colored rows rendered GARBLED/overlapping
+    (the [BUY] and the dim segments collided mid-row).
+THE DIAGNOSIS (measured from the user's own 96-DPI PNGs this time):
+    row pitch = 17 px (image is 1:1 with the chart), cap height ~10 px,
+    real advance ~7.3 px per char (size 10) / ~8.1 (size 11 headers),
+    while TextGetSize reported ~4 px per char = HALF the real width.
+    v4.03's "measure the real font" fix therefore painted the panels at
+    HALF width and marched the segment x by HALF a cell - both symptoms
+    are ONE bug. P-6's fixed 118/101 budgets were never the problem;
+    the pixel-per-char math was.
+THE FIX (size + paint only; NO wording, color, data, palette, or cadence
+    touched; Hunt.mqh untouched; no screenshot number in any MQL file):
+    1. WIDTH LAW restored - the constant-cell law. NO TextGetSize call
+       anywhere. P_CHARW = 8 px (the one knob; covers 100-125% DPI; if a
+       high-DPI screen ever shows clipping/overlap, raise THIS ONE
+       define). Divider dash count, panel width, segment x - all are
+       chars x P_CHARW on the same monospace grid; segment rows can
+       never overlap (the garble is structurally gone).
+    2. THE FIT LADDER - P-6's 118/101 chars are now the CEILING, not a
+       floor. When both panels at the ceiling do not fit the chart, both
+       budgets scale down in proportion (never below a tiny-screen
+       floor) so the pair ALWAYS fits side by side - the old chart-
+       width cap used to collapse the SECONDARY panel OFF-screen on
+       small charts instead. Budgets depend ONLY on the chart width
+       (constant for a session), so the face still never BREATHES.
+       Wide charts (>= ~1700 px) get exactly the P-6 118/101.
+    3. HEIGHT - unchanged at P_ROWH = 17 px on purpose: the full open
+       face is 27 rows = 473 px, already filling the user's ~490 px
+       chart; taller rows would push the bottom rows off-screen. The
+       painter now also caps the panel height to the chart height as a
+       safety only. Vertical geometry moved to named constants
+       (P_BG_Y / P_PAD_X / P_PAD_T / P_BGPAD_B / P_GAP) - same pixels.
+    4. Both panels remain side-by-side; the secondary still sits at
+       8 + g_mainW + P_GAP (P_GAP = 12, the old value).
+    KNOWN RESIDUAL (honest): on the user's ~1115 px laptop chart the
+    rare 93-char "trade: stops synced to the forecast (SL .. TP ..)"
+    event row reaches ~22 px past the main panel edge (the screen
+    physically cannot host both this row and the full secondary at this
+    font size - fixing it would mean smaller text (P-1 law) or shorter
+    words (composition scope), both out of this gate). On >= ~1170 px
+    charts everything fits; verified by the /tmp render mock at
+    1115 / 1366 / 2200 px.
+    THE RECORD: sim_decision_check.py S64/S65 assertions updated to the
+    new width law (286->287 green again) + the hunt suite ALL PASS.
+    Instance math from the user's own screenshots: main panel was
+    ~502 px vs 574 px now (empty face), secondary ~431 px vs 510 px.

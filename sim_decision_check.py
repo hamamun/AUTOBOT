@@ -1850,12 +1850,15 @@ check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
       and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
-check("S64 the P-6 fixed widths 118/101 + no content resize",
+check("S64 the P-6 fixed widths 118/101 (ceilings) + the chart-fit ladder + no content resize",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
-      and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
+      and "#define P_CHARW   8" in psrc
+      and "void Panel_Budgets(int &mainB, int &secB)" in psrc
+      and "(pfx == OBJ_P ? fitMain : fitSec) * P_CHARW + 30" in psrc
       and "maxLen" not in psrc, True)
-check("S64 the P-6 measure fix (the real font before TextGetSize)",
-      "TextSetFont(P_FONTNAME, P_FONT);   // measure in the ACTUAL panel font" in psrc, True)
+check("S64 the WIDTH LAW restored: NO TextGetSize call anywhere, whole monospace cells only",
+      "TextGetSize(" not in psrc
+      and "StringLen(g_segTxt[i][k]) * P_CHARW" in psrc, True)
 check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       'g_dashRow += "- "' in psrc and "DS" in psrc
       and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
@@ -1929,8 +1932,8 @@ auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSID
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
       < auto.index("SegMoneyRow(n, rows, cols,"), True)
-check("S65 P-6 the secondary sits at the UNCHANGED offset (8 + main + 12)",
-      "8 + g_mainW + 12" in psrc, True)
+check("S65 P-6 the secondary sits right of the main (8 + main + P_GAP=12)",
+      "8 + g_mainW + P_GAP" in psrc, True)
 check("S65 P-8 the dash row paints in DIM",
       'ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);' in psrc
       and "ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);" in psrc, True)
