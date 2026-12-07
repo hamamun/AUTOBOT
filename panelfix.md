@@ -698,3 +698,22 @@ air-rows/coverage chrome) - a REBUILD of this terminal is required before
 these tunes are visible; the clipped BYPASSED-lot gates row wraps by the
 P-17 coverage law on the current build (it is composer content, never
 trimmed by us).
+
+### P-20 LABEL TUNES (2026-12-07)
+User asked for LABEL-ONLY changes, nothing functional:
+  1) the AUTOTRADING input-status row shows "TrailStop: on|off" instead of
+     "Place SL: on|off" (same live bool - InpTrailFollow; label only)
+  2) input-dialog labels (trailing comments ONLY; variable names untouched,
+     defaults untouched, logic untouched):
+       InpSecondaryPanel -> Show Secondary Panel
+       InpBypassRisk     -> Bypass Risk Enable:
+       InpAutoTrade      -> Auto Trading Enable:
+       InpTrailFollow    -> TrailStop Enable:
+       InpHealthMonitor  -> TP slide with forecast health:
+       InpMagicBase      -> Base Magic No.
+SIM: the two P-5 "user's words" pins updated to the new label (287/287 PASS);
+hunt ALL PASS; grammar 0 errors; pure ASCII/LF.
+NOT IN THIS CHANGE: variables keep their names (Inp*); the face wording of
+everything else; no functional change of any kind.
+RESIDUAL (user must F7-rebuild): input labels and the status row show only
+after a recompile + restart of the EA; open charts keep old inputs until reloaded.
