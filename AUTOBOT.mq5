@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.18"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.19"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -94,10 +94,25 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
-         SegMoneyRow(n, rows, cols,                                    // P-2 join: ONE space,
-                     TfAlign(g_dec[i].tfName + " " + g_dec[i].f.line), // then the P-11 TF column pad
-                     " P:", " D:", false);                             // (the user's template)
-         n++;
+         //--- P-16 (the user's word): the contract row is TWO rows - the
+         //    first ends at SL, the second carries TP to the rest (the
+         //    standard panel covers both). The split is mechanical on our
+         //    own fixed format; the colored word rides row 1, the colored
+         //    money row 2 (the same P-4 law, two paints). Decision is
+         //    byte-untouched - the display splits its fixed line.
+         string disp = TfAlign(g_dec[i].tfName + " " + g_dec[i].f.line);
+         int tp = StringFind(disp, " TP:");
+         if(tp > 0)
+           {
+            SegMoneyRow(n, rows, cols, StringSubstr(disp, 0, tp), " P:", " D:", false);
+            SegTailRow(n + 1, rows, cols, "    " + StringSubstr(disp, tp + 1), " P:", " D:", false);
+            n += 2;
+           }
+         else
+           {
+            SegMoneyRow(n, rows, cols, disp, " P:", " D:", false);   // degenerate: one row
+            n++;
+           }
         }
       else
         {
@@ -228,6 +243,36 @@ void AlignRows(string &rows[], int n)
   }
 
 //--------------------------------------------------------------------
+// P-16 THE TAIL-ROW SEGMENTER: row 2 of the split contract rows (the
+// user's word: row 1 ends at SL, row 2 carries TP to the rest). The
+// money is colored by the same P-4 law, the rest stays dim. No
+// [word] on this row - the direction rode row 1.
+//--------------------------------------------------------------------
+void SegTailRow(int n, string &r[], color &c[], string row, string moneyMark,
+                string endMark, bool signByResult)
+  {
+   r[n] = row;                              // the full text (width/fallback)
+   c[n] = CLR_DIM;                          // P-4: the row base is dim
+   int m = StringFind(row, moneyMark);
+   if(m < 0) return;                        // no money on this row -> plain dim
+   color mc = CLR_UP;
+   if(signByResult)
+     {
+      int dollar = StringFind(row, "$", m);
+      mc = (dollar >= 0 && dollar + 1 < StringLen(row) &&
+            StringGetCharacter(row, dollar + 1) == '-' ? CLR_DN : CLR_UP);
+     }
+   int z = StringLen(row);                  // the money runs to the end by default
+   int em = StringFind(row, endMark, m + 1);
+   if(em > m) z = em;                       // the end mark starts the dim tail
+   int paren = StringFind(row, " (", m + 1);
+   if(paren > m && paren < z) z = paren;    // the TP-distance pair stays dim (trade rows)
+   Panel_Seg(n, StringSubstr(row, 0, m), CLR_DIM);
+   Panel_Seg(n, StringSubstr(row, m, z - m), mc);
+   if(z < StringLen(row)) Panel_Seg(n, StringSubstr(row, z), CLR_DIM);
+  }
+
+//--------------------------------------------------------------------
 // the PLAN detail rows (Ch5.5 amendment 1): tree, votes, gates -
 // the reasoning only, never the contract numbers
 //--------------------------------------------------------------------
@@ -316,9 +361,22 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      {
       if(g_hands[i].line != "")
         {
-         SegMoneyRow(n, rows, cols, TfAlign(g_hands[i].line),     // P-3: word + signed P/L (+ P-11 pad)
-                     " P/L:", " (", true);
-         n++;
+         //--- P-16: the trade row is TWO rows like the forecast (the
+         //    user's word: "autotrading same as forecast") - SL ends
+         //    row 1; TP to the rest on row 2. Hands stays byte-untouched.
+         string disp = TfAlign(g_hands[i].line);
+         int tp = StringFind(disp, " TP:");
+         if(tp > 0)
+           {
+            SegMoneyRow(n, rows, cols, StringSubstr(disp, 0, tp), " P/L:", " (", true);
+            SegTailRow(n + 1, rows, cols, "    " + StringSubstr(disp, tp + 1), " P/L:", " (", true);
+            n += 2;
+           }
+         else
+           {
+            SegMoneyRow(n, rows, cols, disp, " P/L:", " (", true);   // degenerate: one row
+            n++;
+           }
         }
       else
         {

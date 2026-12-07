@@ -38,8 +38,9 @@
 #define P_SECW_CHARS  101                             // SECONDARY width budget in chars (P-6)
 #define P_ROWH    (P_FONT + 7)
 #define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
-#define P_MAXROWS 27                                  // 26+1 (the approved builder note): the P-5 status
-                                                      // row + the session-note row must both fit
+#define P_MAXROWS 32                                  // 27+5 (P-16): the contract rows are TWO rows
+                                                      // each now - 3 live forecasts + 3 open trades
+                                                      // add up to 6 extra rows at the worst case
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber

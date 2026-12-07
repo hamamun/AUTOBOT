@@ -1864,8 +1864,8 @@ check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
       'g_dashRow += "- "' in psrc and "DS" in psrc
       and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
       and "DV" not in psrc.split('if(rows[i] == "---")')[1].split("continue;")[0], True)
-check("S64 the approved builder note: P_MAXROWS 27",
-      "#define P_MAXROWS 27" in psrc, True)
+check("S64 the row cap: 32 (the approved 27 + the P-16 two-row contract rows)",
+      "#define P_MAXROWS 32" in psrc, True)
 check("S64 the P-4 segment store + the painter renders segments",
       "void Panel_ResetSegs()" in psrc and "bool Panel_Seg(int row, string txt, color c)" in psrc
       and "if(g_segCnt[i] > 0)" in psrc, True)
@@ -1883,8 +1883,8 @@ check("S64 the P-4 dim law: trend/TIDE/FLOW/status/tree/warnings all dim",
       and "cols[n] = CLR_DIM; n++;    // P-4: the status row joins the all-dim law" in asrc
       and asrc.count("cols[n] = CLR_DIM; n++;    // P-4: warnings go dim") == 2
       and "cols[n] = CLR_DIM; n++;   // P-4: the tree rows join the all-dim law" in asrc, True)
-check("S64 the P-4 word/money segments wired for forecast AND trade rows",
-      'SegMoneyRow(n, rows, cols,' in asrc and asrc.count('SegMoneyRow(n, rows, cols,') == 2
+check("S64 the P-4 word/money segments wired for forecast AND trade rows (P-16: 4 SegMoneyRow sites incl. the degenerate fallbacks)",
+      'SegMoneyRow(n, rows, cols,' in asrc and asrc.count('SegMoneyRow(n, rows, cols,') == 4
       and '" P:", " D:", false' in asrc
       and '" P/L:", " (", true' in asrc
       and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
@@ -1938,8 +1938,8 @@ check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the ma
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
       and psrc.count("OBJPROP_FONT, g_font") == 3, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.18"' in asrc, True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
@@ -1980,7 +1980,7 @@ check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
       "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
       and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
 check("S66 the version advanced to 5.15 (the build identified on sight)",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read(), True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read(), True)
 
 print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2057,8 +2057,8 @@ check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
 check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
       len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
 check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.18"' in asrc, True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in asrc, True)
 
 print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
 asrc = open("AUTOBOT.mq5").read()
@@ -2098,8 +2098,8 @@ check("S69 the defaults are untouched (false/false/false/false/true/865001)",
 check("S69 the panel row still speaks TrailStop (P-12 intact)",
       '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
 check("S69 the build is 5.16 (the dialog + the header identify it on sight)",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.18"' in asrc, True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in asrc, True)
 
 print("=== S70: P-14 - the resolution law (report x DPI factor = true pixels on ANY monitor) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2122,8 +2122,8 @@ check("S70 g_dpiF is set on EVERY path (no return before it at all - the constan
       psrc.index("g_dpiF = f * g_panelScale;") > psrc.index("TerminalInfoInteger(TERMINAL_SCREEN_DPI)")
       and "if(raw <= 0) return;" not in psrc, True)
 check("S70 the 5.17 build (the header identifies it on sight)",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.18"' in open("AUTOBOT.mq5").read(), True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in open("AUTOBOT.mq5").read(), True)
 
 print("=== S71: P-15 - the panel refactor (the user's word: count the worst row, set the size, no auto-sizing; fix what was found; no functional change) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2162,8 +2162,55 @@ check("S71 the functional modules stay byte-untouched (Decision/Hands/Hunt/Perce
       and '" P/L:$" + (pf >= 0 ? "+" : "-")' in hsrc
       and "sWatch = \"paused - market closed\"" in msrc, True)
 check("S71 the build is 5.18",
-      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.18"' in asrc, True)
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in asrc, True)
+
+print("=== S72: P-16 - the two-row contract split (the user's word: row 1 to SL, row 2 TP to rest) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+
+def split_at_tp(disp):
+    # mirrors the MQL split: cut at " TP:", row 2 = 4-space indent + the tail
+    tp = disp.find(" TP:")
+    if tp <= 0: return disp, None
+    return disp[:tp], "    " + disp[tp+1:]
+
+fc = tf_align("M5 -B [BUY] E:3654.00 L:0.21 SL:3658.60 TP:3644.00 P:$210.00 D:~10B")
+tr = tf_align("M5 B [BUY] E:47812.07 L:0.01 SL:47796.57 TP:47864.17 P/L:$-2.97 (-$18.74) ASK:47876.92")
+pd = tf_align("M5 B [SELL] PENDING E:3656.00 L:0.02 SL:3658.00 TP:3642.00 BID:3654.00")
+r1, r2 = split_at_tp(fc)
+check("S72 the forecast split (aligned first, like the MQL): row 1 ends at SL",
+      r1, "M5  -B [BUY] E:3654.00 L:0.21 SL:3658.60")
+check("S72 the forecast split: row 2 = TP to rest, indented under the TF column",
+      r2, "    TP:3644.00 P:$210.00 D:~10B")
+t1, t2 = split_at_tp(tr)
+check("S72 the trade OPEN split: row 1 ends at SL", t1, "M5  B [BUY] E:47812.07 L:0.01 SL:47796.57")
+check("S72 the trade OPEN split: row 2 = TP + P/L + the parenthetical + ASK",
+      t2, "    TP:47864.17 P/L:$-2.97 (-$18.74) ASK:47876.92")
+p1, p2 = split_at_tp(pd)
+check("S72 the PENDING split: row 1 ends at SL", p1, "M5  B [SELL] PENDING E:3656.00 L:0.02 SL:3658.00")
+check("S72 the PENDING split: row 2 = TP + BID", p2, "    TP:3642.00 BID:3654.00")
+check("S72 every split row fits the ~54-visible-char budget on the lying machine (scale 1)",
+      all(len(x) <= 54 for x in [r1, r2, t1, t2, p1, p2]),
+      True)
+check("S72 both split rows keep the TF-column law (the content after the 4-char label column)",
+      all(x[4] != " " for x in [r1, r2, t1, t2, p1, p2]), True)
+check("S72 the cap rose to 32 (the two-row worst case: 31 rows needs the headroom)",
+      "#define P_MAXROWS 32" in psrc, True)
+check("S72 the SegTailRow segmenter exists with the sign law + the dim parenthetical/tail",
+      "void SegTailRow(int n, string &r[], color &c[], string row, string moneyMark," in asrc
+      and 'StringGetCharacter(row, dollar + 1) == \'-\' ? CLR_DN : CLR_UP' in asrc
+      and 'int paren = StringFind(row, " (", m + 1);' in asrc, True)
+check("S72 BOTH sections split (forecast + autotrading), the degenerate fallback kept",
+      asrc.count('int tp = StringFind(disp, " TP:");') == 2
+      and asrc.count("SegTailRow(n + 1, rows, cols,") == 2
+      and asrc.count("// degenerate: one row") == 2, True)
+check("S72 the composers stay BYTE-UNTOUCHED (the split is display-only on the fixed lines)",
+      '"-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB"' in open("Modules/Decision.mqh").read()
+      and '" P/L:$" + (pf >= 0 ? "+" : "-")' in open("Modules/Hands.mqh").read(), True)
+check("S72 the build is 5.19",
+      '#define AB_VER  "5.19"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.19"' in asrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

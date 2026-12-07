@@ -787,6 +787,38 @@ THE P-15 BUILD RECORD:
   header, the row-loop logic intact, the budgets, the byte-untouched
   modules, the 5.18 version). Balance + ASCII clean.
 
+### P-16 THE TWO-ROW CONTRACT SPLIT (the user's word, 2026-11-24 - BUILT)
+The user's v5.18 field report: at Panel Scale 2.0 the panel grows huge
+(the width law works - but the window clips the long rows), and 1.9
+garbles. THE USER'S RULING: keep the panel at the standard size (ratio
+1, Scale 1.0) and make the long contract rows TWO rows each:
+  - FORECAST (M5/M15/M30): row 1 = TF to SL; row 2 = TP to the rest
+  - AUTOTRADING (M5/M15/M30): same as forecast (open AND pending)
+- THE BUILD (display-only, at the two compose doors): the display
+  string is TfAlign-ed first (the P-11 law), then split at the fixed
+  " TP:" marker of OUR OWN format; row 2 = a 4-space indent (the
+  TF-column law) + the TP tail. Row 1 keeps the colored [word]
+  segment (SegMoneyRow - no money on row 1); row 2's money is colored
+  by the NEW SegTailRow (green P: / sign-based P/L:, the dim tail,
+  the dim TP-distance pair). Decision/Hands stay BYTE-UNTOUCHED - the
+  split reads their fixed lines. The degenerate fallback (no TP
+  found) keeps the old one-row path.
+- THE CAP: the worst face (3 live forecasts + 3 open trades + all
+  events) = 31 rows -> P_MAXROWS 27 -> 32 (disclosed; the user's
+  split implies the room). The vertical worst = 31 x 17 + 14 = 541 px.
+- HONEST SCOPE NOTE: the OTHER long rows (the last:/trade: event
+  wordings up to 118 chars, FLOW 67, the secondary's gates/votes up
+  to 101) are NOT in the user's listed split - they can still run
+  past the standard bg on the lying machine. Offered as the optional
+  follow-up (the same 2-row treatment), the user's word pending.
+- THE WIDTH: unchanged budgets (118/101) - the user keeps the panel
+  size standard. THE SCALE INPUT STAYS (their choice per machine).
+- status: BUILT; 346/346 decision + hunt ALL PASS (the S72 mirror:
+  the aligned-then-split rows byte-exact, all six split rows fit the
+  ~54-visible-char budget at scale 1 on the lying machine, the
+  TF-column law holds, the cap, the SegTailRow law, the byte-untouched
+  composers, the 5.19 version). Balance + ASCII clean.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the
