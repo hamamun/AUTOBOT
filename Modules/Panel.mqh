@@ -47,6 +47,8 @@
 #define CLR_INFO  C'110,168,220'                     // steel - info (flow/cooldown)
 
 int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
+int g_mainH = 0;                                    // last painted MAIN height (P-10: the placement
+                                                    // decision needs it when the secondary stacks)
 
 //--- P-6: the widths are CONSTANTS - the panel no longer breathes with
 //    content (the user's finding: autosize left dead space - the old
@@ -91,25 +93,58 @@ void Panel_MeasureChar()
    if(g_charwOK) return;
    g_charwOK = true;
    string probe = "XAUUSDm | metals | OPEN | spread 0000 pts | sv 00:00:00";
-   uint pw = 0, ph = 0;
+   int plen = StringLen(probe);
    //--- P-9: TextSetFont REPORTS whether the font took. On a Windows
-   //    without "Cascadia Mono" it fails silently and TextGetSize then
-   //    measures the WRONG font - every budget lands in the wrong pixels
-   //    and the rows hug or spill the background. Resolve ONCE, fall back
-   //    to Consolas (present on every Windows), and the labels render
-   //    exactly what we measured (the painter uses g_font everywhere).
+   //    without "Cascadia Mono" it fails silently - resolve ONCE, fall
+   //    back to Consolas (present on every Windows).
    if(!TextSetFont(g_font, P_FONT))
       g_font = "Consolas";              // the field-proof fallback
+   //--- P-10: measure the RENDERER, not the metrics API. On the field
+   //    machine TextGetSize reported ~half the width the labels truly
+   //    render at (the DPI-scaled chart) - every budget landed at half
+   //    its pixels and the secondary's text spilled past its background
+   //    (the user's report). The truth is the renderer itself: create
+   //    the probe as a REAL label in the panel font and read its
+   //    OBJPROP_XSIZE - the same pipeline that paints the rows. The
+   //    measure and the render can then never disagree.
+   string pn = OBJ_P + "MEAS";
+   if(ObjectFind(0, pn) >= 0) ObjectDelete(0, pn);
+   if(ObjectCreate(0, pn, OBJ_LABEL, 0, 0, 0))
+     {
+      ObjectSetInteger(0, pn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, pn, OBJPROP_XDISTANCE, -2000);   // off-screen
+      ObjectSetInteger(0, pn, OBJPROP_YDISTANCE, -2000);
+      ObjectSetString(0, pn, OBJPROP_FONT, g_font);
+      ObjectSetInteger(0, pn, OBJPROP_FONTSIZE, P_FONT);
+      ObjectSetString(0, pn, OBJPROP_TEXT, probe);
+      ObjectSetInteger(0, pn, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, pn, OBJPROP_HIDDEN, true);
+      long lx = ObjectGetInteger(0, pn, OBJPROP_XSIZE);
+      ObjectDelete(0, pn);
+      if(lx > 0)
+        {
+         g_charw = (int)((lx + plen - 1) / plen);   // the renderer's own advance
+         return;
+        }
+     }
+   //--- fallback: the metrics API, scaled by the screen DPI (the mismatch
+   //    the field machine proved), then the safe constant
+   uint pw = 0, ph = 0;
    TextSetFont(g_font, P_FONT);
    if(TextGetSize(probe, pw, ph) && pw > 0)
-      g_charw = (int)((pw + StringLen(probe) - 1) / StringLen(probe));
+     {
+      long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+      double scale = (dpi > 0 ? (double)dpi / 96.0 : 1.0);
+      g_charw = (int)((pw * scale + plen - 1) / plen);
+      if(g_charw < 4) g_charw = 4;
+     }
   }
 
 //----------------------------------------------------------------
 // the one painter (internal): a column of rows at x0
 // returns the panel width so the caller can place the next panel
 //----------------------------------------------------------------
-int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], int n)
+int Panel_Draw(string pfx, int x0, int y0, bool strip, string &rows[], color &cols[], int n)
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
    Panel_MeasureChar();
@@ -149,7 +184,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
      }
    ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, x0);
-   ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, 8);
+   ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, y0);
    ObjectSetInteger(0, bg, OBJPROP_XSIZE, w);
    ObjectSetInteger(0, bg, OBJPROP_YSIZE, h);
 
@@ -169,7 +204,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
         }
       ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
-      ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, 8);
+      ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, y0);
       ObjectSetInteger(0, tb, OBJPROP_XSIZE, w);
       ObjectSetInteger(0, tb, OBJPROP_YSIZE, 4 + P_ROWH + 4);
      }
@@ -211,7 +246,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
            }
          ObjectSetInteger(0, dsn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
          ObjectSetInteger(0, dsn, OBJPROP_XDISTANCE, x0 + 10);
-         ObjectSetInteger(0, dsn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+         ObjectSetInteger(0, dsn, OBJPROP_YDISTANCE, y0 + 4 + i * P_ROWH);
          ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);
          ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);
          continue;
@@ -236,7 +271,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
               }
             ObjectSetInteger(0, sn, OBJPROP_CORNER, CORNER_LEFT_UPPER);
             ObjectSetInteger(0, sn, OBJPROP_XDISTANCE, sx);
-            ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+            ObjectSetInteger(0, sn, OBJPROP_YDISTANCE, y0 + 4 + i * P_ROWH);
             ObjectSetString(0, sn, OBJPROP_TEXT, g_segTxt[i][k]);
             ObjectSetInteger(0, sn, OBJPROP_COLOR, g_segCol[i][k]);
             uint sw = 0, sh = 0;
@@ -269,7 +304,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
         }
       ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x0 + 10);
-      ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
+      ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, y0 + 4 + i * P_ROWH);
       ObjectSetString(0, nm, OBJPROP_TEXT, rows[i]);
       ObjectSetInteger(0, nm, OBJPROP_COLOR, cols[i]);
      }
@@ -279,7 +314,8 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
 
 void Panel_Paint(string &rows[], color &cols[], int n)
   {
-   g_mainW = Panel_Draw(OBJ_P, 8, true, rows, cols, n);
+   g_mainW = Panel_Draw(OBJ_P, 8, 8, true, rows, cols, n);
+   g_mainH = (n > P_MAXROWS ? P_MAXROWS : n) * P_ROWH + 14;   // P-10: the placement decision needs the main's height
   }
 
 void Panel_Paint2(string &rows[], color &cols[], int n)   // secondary: right of main
@@ -290,7 +326,20 @@ void Panel_Paint2(string &rows[], color &cols[], int n)   // secondary: right of
    for(int i = 0; i < n; i++)
       if(cols[i] != CLR_HEAD)
          cols[i] = CLR_DIM;
-   Panel_Draw(OBJ_S, 8 + g_mainW + 12, false, rows, cols, n);
+   //--- P-10 THE FIT RULE: side by side when the chart is wide enough
+   //    for both budgets; otherwise the secondary paints BELOW the main
+   //    (left-aligned) - it must never fall past the window edge and
+   //    vanish. The fixed budgets are honored either way; only the
+   //    position adapts to the chart.
+   Panel_MeasureChar();
+   int wSec = P_SECW_CHARS * g_charw + 30;
+   if(wSec < 300) wSec = 300;
+   int sideX = 8 + g_mainW + 12;
+   int x0 = sideX, y0 = 8;
+   long chartW = ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   if(chartW > 400 && sideX + wSec > chartW - 4)
+      { x0 = 8; y0 = 8 + g_mainH + 8; }      // no room beside -> below the main
+   Panel_Draw(OBJ_S, x0, y0, false, rows, cols, n);
   }
 
 void Panel_Wipe2()                                        // remove secondary only

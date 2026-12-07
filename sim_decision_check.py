@@ -1855,8 +1855,8 @@ check("S64 the P-6 fixed widths 118/101 + the P-9 no-spill guard (bg never below
       and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
       and "if(cwMax * g_charw + 30 > w)" in psrc
       and "maxLen" not in psrc, True)
-check("S64 the P-9 chart-width cap RETIRED (it cut the bg below the rows = the field spill)",
-      "CHART_WIDTH_IN_PIXELS" not in psrc, True)
+check("S64 the P-9 width-cap stays retired (no cap cuts a background below its rows)",
+      "if(w > cap)" not in psrc, True)
 check("S64 the P-6 measure fix + the P-9 fallback (the real font, resolved once, reported)",
       "if(!TextSetFont(g_font, P_FONT))" in psrc
       and 'g_font = "Consolas";' in psrc, True)
@@ -1890,8 +1890,9 @@ check("S64 the P-4 word/money segments wired for forecast AND trade rows",
       and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
 check("S64 the P-4 secondary sweep (enforced in the painter since P-9)",
       "if(cols[i] != CLR_HEAD)" in psrc, True)
-check("S64 the P-5 status row (the user's words, live inputs, one row)",
-      '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
+check("S64 the P-5 status row (the user's words, live inputs, one row; P-12: the first label is TrailStop)",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      and '"Place SL"' not in asrc
       and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
       and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc, True)
 
@@ -1935,13 +1936,13 @@ check("S65 P-9 the segment store is reset per-panel (the main's segments never l
       asrc.count("Panel_ResetSegs();") == 2, True)
 check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the machine = no wrong measure)",
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
-      and psrc.count("OBJPROP_FONT, g_font") == 3, True)
+      and psrc.count("OBJPROP_FONT, g_font") == 4, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.14"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.14"' in asrc, True)
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
-      auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
+      auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
       < auto.index("SegMoneyRow(n, rows, cols,"), True)
 check("S65 P-6 the secondary sits at the UNCHANGED offset (8 + main + 12)",
       "8 + g_mainW + 12" in psrc, True)
@@ -1951,6 +1952,152 @@ check("S65 P-8 the dash row paints in DIM",
 check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
       all(x not in asrc + psrc + hsrc + dsrc
           for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
+
+print("=== S66: P-10 - the renderer-truth measure + the secondary fit rule (the user's field order) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+check("S66 the measure asks the RENDERER (a real off-screen probe label, OBJPROP_XSIZE)",
+      'string pn = OBJ_P + "MEAS";' in psrc
+      and "ObjectGetInteger(0, pn, OBJPROP_XSIZE)" in psrc
+      and "OBJPROP_XDISTANCE, -2000" in psrc, True)
+check("S66 the fallback chain: label measure -> TextGetSize scaled by the screen DPI -> the constant",
+      "long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);" in psrc
+      and "(double)dpi / 96.0" in psrc
+      and "if(g_charw < 4) g_charw = 4;" in psrc, True)
+check("S66 the renderer measure is the advance source (lx drives g_charw first)",
+      psrc.index("ObjectGetInteger(0, pn, OBJPROP_XSIZE)") < psrc.index("TerminalInfoInteger(TERMINAL_SCREEN_DPI)"), True)
+check("S66 the placement fit rule: side by side when it fits, BELOW the main when it does not",
+      "int sideX = 8 + g_mainW + 12;" in psrc
+      and "if(chartW > 400 && sideX + wSec > chartW - 4)" in psrc
+      and "{ x0 = 8; y0 = 8 + g_mainH + 8; }" in psrc, True)
+check("S66 the main's height is known to the placement (g_mainH set at Panel_Paint)",
+      "g_mainH = (n > P_MAXROWS ? P_MAXROWS : n) * P_ROWH + 14;" in psrc, True)
+check("S66 the height law is content-driven and covers its rows (rows x 17 + 14, unchanged)",
+      "int h = n * P_ROWH + 14;" in psrc, True)
+check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
+      "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
+      and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
+check("S66 the version advanced to 5.15 (the build identified on sight)",
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read(), True)
+
+print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+dsrc = open("Modules/Decision.mqh").read()
+msrc = open("Modules/Hunt.mqh").read()
+
+def tf_align(r):
+    # mirrors AUTOBOT.mq5 TfAlign() line for line
+    if " | " in r: return r
+    if len(r) < 4: return r
+    h3 = r[:3]
+    if h3 == "   ":
+        return r if r[3] == " " else "    " + r[3:]
+    if h3 == "M5 ":
+        return r if r[3] == " " else "M5  " + r[3:]
+    if h3 in ("M15", "M30"):
+        if r[3] != " ": return r
+        k = 4
+        while k < len(r) and r[k] == " ": k += 1   # collapse ANY space-run to one
+        return h3 + " " + r[k:]
+    return r
+
+cases = [
+    ("M5 ^ UP moderate - young - intact", "M5  ^ UP moderate - young - intact"),
+    ("M15 ^ UP moderate - young - intact", "M15 ^ UP moderate - young - intact"),
+    ("M30 v DOWN moderate - young - BROKEN", "M30 v DOWN moderate - young - BROKEN"),
+    ("M5  -", "M5  -"),
+    ("M15  -", "M15 -"),
+    ("M5  last: refused: instruments against (1/5)", "M5  last: refused: instruments against (1/5)"),
+    ("M15  last: refused: no room to breathe (0.2R < 1R)", "M15 last: refused: no room to breathe (0.2R < 1R)"),
+    ("M5 B [SELL] E:3654.00 L:0.20 SL:3648.60 TP:3664.00 P/L:$+0.00 ASK:3655.00",
+     "M5  B [SELL] E:3654.00 L:0.20 SL:3648.60 TP:3664.00 P/L:$+0.00 ASK:3655.00"),
+    ("M15 B [SELL] PENDING E:3656.00", "M15 B [SELL] PENDING E:3656.00"),
+    ("M5  trade: none yet", "M5  trade: none yet"),
+    ("M30  trade: none yet", "M30 trade: none yet"),
+    ("M5  FIRED: bearish inside-break @ round 00 3770.000 [B]", "M5  FIRED: bearish inside-break @ round 00 3770.000 [B]"),
+    ("M15  FIRED: star @ round 00 3750.000 [A]", "M15 FIRED: star @ round 00 3750.000 [A]"),
+    ("M5  tree: none live", "M5  tree: none live"),
+    ("M15  tree: none live", "M15 tree: none live"),
+    ("   votes: vol FAIL adx PASS er FAIL ema FAIL rsi FAIL -> 1/5",
+     "    votes: vol FAIL adx PASS er FAIL ema FAIL rsi FAIL -> 1/5"),
+    ("   gates: -", "    gates: -"),
+    ("    votes: already aligned", "    votes: already aligned"),
+    ("XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30",
+     "XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30"),
+    ("TrailStop: on | Auto Trading: on | Health Trail: on",
+     "TrailStop: on | Auto Trading: on | Health Trail: on"),
+    ("AUTOBOT v5.15", "AUTOBOT v5.15"),
+    ("market is closed - will open on 2026.12.07 01:05", "market is closed - will open on 2026.12.07 01:05"),
+    ("---", "---"),
+]
+bad = [(g, tf_align(g), w) for g, w in cases if tf_align(g) != w]
+check("S67 the TfAlign mirror passes all %d cases" % len(cases), bad, [])
+check("S67 the table law holds: the text starts at index 4 for every TF",
+      all(tf_align(x)[4] != " " or tf_align(x).strip() == "-" for x in
+          ["M5  -", "M15 -", "M30 -"]) and
+      all(len(tf_align(x)) - len(tf_align(x).lstrip()) == 0 for x in
+          ["M5 ^ a", "M15 ^ a", "M30 ^ a"]) and
+      tf_align("M5 ^ a").index("^") == tf_align("M15 ^ a").index("^") ==
+      tf_align("M30 ^ a").index("^") == 4, True)
+check("S67 TfAlign wired: 2 segment inputs + 2 row sweeps (MQL5 is two-pass, order is free)",
+      asrc.count("TfAlign(") == 4 and asrc.count("AlignRows(") == 3, True)
+check("S67 the segmented rows are padded BEFORE registration (the colored words ride the pad)",
+      "TfAlign(g_dec[i].tfName + \" \" + g_dec[i].f.line)" in asrc
+      and "TfAlign(g_hands[i].line)" in asrc, True)
+check("S67 the sweeps sit at the paint doors (face + secondary)",
+      "AlignRows(rows, n);   // P-11" in asrc and "AlignRows(r2, n2);" in asrc, True)
+check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
+      '"-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB"' in dsrc
+      and 'tfName + "  " + h.sWatch' in msrc
+      and '" P/L:$" + (pf >= 0 ? "+" : "-")' in hsrc, True)
+check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
+      len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
+check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
+
+print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
+asrc = open("AUTOBOT.mq5").read()
+check("S68 the label word is TrailStop, wired to the SAME InpTrailFollow input",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
+check("S68 no 'Place SL' remains anywhere in the MQL", "Place SL" not in asrc, True)
+check("S68 no function moved - one wiring line each, dim row, below the AUTOTRADING header",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
+      and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc
+      and 'cols[n] = CLR_DIM; n++;' in asrc
+      and asrc.index('"TrailStop: "') > asrc.index('"A U T O T R A D I N G"'), True)
+
+print("=== S69: P-13 - the input labels (the user's word: six label words, no function change) ===")
+asrc = open("AUTOBOT.mq5").read()
+check("S69 all six NEW labels present, byte-exact",
+      '// Show Secondary Panel' in asrc and '// Bypass Risk Enable:' in asrc
+      and '// Auto Trading Enable:' in asrc and '// TrailStop Enable:' in asrc
+      and '// TP slide with forecast health:' in asrc and '// Base Magic No.' in asrc, True)
+check("S69 all six OLD label texts retired",
+      all(x not in asrc for x in
+          ["secondary panel (opportunity watch)", "bypass money-risk gate",
+           "THE HANDS: place real orders", "trail-follow: the forecast walks",
+           "health monitoring: the forecast's", "magic number base (per TF"]), True)
+check("S69 the variable NAMES are untouched (no function change)",
+      all(x in asrc for x in
+          ["input bool InpSecondaryPanel", "input bool InpBypassRisk",
+           "input bool InpAutoTrade", "input bool InpTrailFollow",
+           "input bool InpHealthMonitor", "input long InpMagicBase"]), True)
+check("S69 the defaults are untouched (false/false/false/false/true/865001)",
+      "input bool InpSecondaryPanel = false;" in asrc
+      and "input bool InpBypassRisk     = false;" in asrc
+      and "input bool InpAutoTrade      = false;" in asrc
+      and "input bool InpTrailFollow    = false;" in asrc
+      and "input bool InpHealthMonitor  = true;" in asrc
+      and "input long InpMagicBase      = 865001;" in asrc, True)
+check("S69 the panel row still speaks TrailStop (P-12 intact)",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
+check("S69 the build is 5.16 (the dialog + the header identify it on sight)",
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

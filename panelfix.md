@@ -562,6 +562,110 @@ POST-FIX VERDICT: 291/291 decision checks + hunt ALL PASS (new checks:
    the cap retirement, the font fallback, the 5.14 version); balance +
    ASCII clean.
 
+### P-10 THE SECONDARY SPILL (the user's v5.14 screenshot, 2026-11-24 - the user's order: "measure the longest width row and set the secondary panel width and height if necessary" - BUILT)
+The v5.14 header proved the right binary; the picture proved the color
+law works (all dim but headers) AND exposed the last defect: the
+secondary's text ran past its background.
+- THE MEASUREMENT (from the code + the picture): the secondary bg was
+  ~434 px = 101 chars x ~4 px/char - that is what TextGetSize REPORTED.
+  The rendered rows (~60-char votes rows) visibly drew at ~7.5-8.8
+  px/char. THE METRICS API REPORTED ROUGHLY HALF THE TRUE RENDER WIDTH
+  on the field machine - the DPI-scaled-chart mismatch (MT5 renders
+  chart objects at physical pixels; the API answers unscaled). Every
+  budget landed at half its pixels; the main only looked fine because
+  its everyday rows are short, and the dash rows actually overflowed
+  UNDER the secondary's background. The longest secondary row TODAY is
+  the ~62-char votes row (indent incl.); the spec-worst is the
+  101-char gates wording - the 101 BUDGET was never wrong; the MEASURE
+  was.
+- THE FIX (root cause): Panel_MeasureChar now measures the RENDERER
+  itself - the probe becomes a real off-screen OBJ_LABEL in the panel
+  font and the advance is read from its OBJPROP_XSIZE (the same
+  pipeline that paints the rows -> the measure and the render can
+  never disagree, on any machine, any DPI, any font substitution).
+  Fallback chain: label measure -> TextGetSize scaled by
+  TERMINAL_SCREEN_DPI -> the safe constant.
+- THE FIT RULE (honest consequence, disclosed to the user): with the
+  TRUE advance the faithful budgets need roughly a 1700-2050 px wide
+  chart side by side. On a narrower chart the secondary would sit past
+  the window edge and VANISH - so the placement now has a fit rule:
+  side by side when the chart is wide enough, otherwise the secondary
+  paints BELOW the main (left-aligned). The budgets are honored either
+  way; only the position adapts. (Panel_Draw gained a y0 origin;
+  g_mainH feeds the decision.)
+- THE HEIGHT (the user asked "if necessary"): NO change needed - the
+  height is content-driven by construction (h = rows x 17 px + 14,
+  max 27 x 17 + 14 = 473 px) and always covers its own rows; verified
+  from the painter, not assumed.
+- THE FIELD TOOL: the version advanced 5.14 -> 5.15 (the header
+  identifies the build on sight).
+- status: BUILT on the user's word. 299/299 decision + hunt ALL PASS
+  (new S66 checks: the renderer measure, the fallback chain, the fit
+  rule, g_mainH, the y0 origin, the height law, the version). Balance
+  + ASCII clean.
+
+### P-11 THE TF COLUMN (the user's order, 2026-11-24 - "make left indent correct", scope confirmed 1&2 as advised - BUILT)
+The user's finding: M5 rows sit one character left of M15/M30 rows
+(the TF names are different lengths: "M5" is 2 chars, "M15"/"M30" are
+3) - the text after the label is jagged in TREND, FORECAST and
+AUTOTRADING. THE RULINGS: (1) the SECONDARY panel too, (2) the rule =
+pad the label column to 3 chars (the longest TF) + 1 space, uniformly;
+the P-2 row's 67 characters are the ROW FORMAT and stay untouched (the
+pad is the DISPLAY JOIN).
+- THE FIX (display-only, at exactly two paint doors): TfAlign()/AlignRows()
+  in AUTOBOT.mq5 - every TF-led row is normalized to the table law
+  (text lands at index 4: "M5  X" / "M15 X" / "M30 X"); the pipe-
+  formatted fact rows (status/identity "X | y") are guarded (never TF
+  rows); already-aligned rows pass through (idempotent); the sub-rows
+  (votes:/gates:) align under the tree text. Applied: AlignRows before
+  Panel_Paint (face) and before Panel_Paint2 (secondary), and TfAlign
+  on the two segment-registered rows (the forecast + trade rows - the
+  colored words paint from the registered texts, so they ride the pad
+  BEFORE registration). Decision/Hands/Hunt stay BYTE-UNTOUCHED.
+- THE BUILD RECORD (honest, the mirrors earned their keep twice):
+  (a) the first collapse was off by one (substr(4) kept one of the two
+      spaces - "M15  -" stayed unchanged); the Python mirror caught it
+      and the collapse became a space-run walk (robust for 1/2/3-space
+      joins); (b) an edit that reported success had NOT landed in the
+      forecast call - the grep habit caught it; (c) the mirror's own
+      final return was swallowed by that edit's replacement - caught on
+      the next run. All three corrected the same turn.
+- MQL5 NOTE: TfAlign is defined after its first call site - MQL5 is
+  two-pass, order is free (the pre-existing code already relies on
+  this everywhere).
+- VERSION: P-11 rides the SAME 5.15 build as P-10 (one compile proves
+  both). 307/307 decision + hunt ALL PASS (the S67 mirror: 23 cases +
+  the table-law property + the wiring + the byte-untouched proofs).
+
+### P-12 THE STATUS LABEL (the user's word, 2026-11-24 - "just this, no functions or nothing will change" - BUILT)
+The AUTOTRADING status row's first label "Place SL:" becomes
+"TrailStop:" - THE WORD ONLY. The mapping is untouched: it still reads
+the SAME InpTrailFollow input (trail-follow), on/off logic unchanged,
+position/order/length unchanged. No function moves.
+- status: BUILT on the user's word; verified by the S68 check + the
+  unchanged S65 P-5 wiring checks (the live-input wiring assertions
+  updated to the new label word).
+
+### P-13 THE INPUT LABELS (the user's word, 2026-11-24 - "i just need to change the label of the input. no function change" - BUILT)
+The six Inputs-dialog labels, replaced byte-exact as dictated (the
+dialog shows the comment after each input line):
+  Show Secondary Panel / Bypass Risk Enable: / Auto Trading Enable: /
+  TrailStop Enable: / TP slide with forecast health: / Base Magic No.
+- THE WORD ONLY: variable names untouched (InpSecondaryPanel etc.),
+  defaults untouched (false/false/false/false/true/865001), no logic
+  line moves. HONEST NOTE on the ledger: the old labels carried
+  DANGER suffixes on the two real-money switches - the user's word
+  retires them; the protections remain real (defaults false, the
+  panel banner "HANDS ON" when trading, the journaled config).
+- BUILD RECORD: the first label edit reported success but never
+  landed (the third such ghost) - the S69 checks caught it and the
+  edit was reapplied with the exact on-disk text.
+- THE FIELD TOOL: the version advanced 5.15 -> 5.16 (the dialog title
+  + the header identify the build on sight).
+- status: BUILT; 316/316 decision + hunt ALL PASS (the S69 checks:
+  six new labels byte-exact, six old texts retired, names untouched,
+  defaults untouched, P-12's panel row intact, the 5.16 version).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the
