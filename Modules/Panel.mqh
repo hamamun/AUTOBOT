@@ -149,7 +149,9 @@ string Panel_Concat8(int row)                        // the plain text of a logi
 
 string Panel_Trim(string s)                          // leading/trailing spaces off
   {
-   return(StringTrimRight(StringTrimLeft(s)));
+   StringTrimLeft(s);                                // in-place (MQL5 returns int, the count)
+   StringTrimRight(s);                               // in-place
+   return(s);
   }
 
 // split "M5 rest" / "M15 rest" / "M30 rest" (tag + rest). The tag is the

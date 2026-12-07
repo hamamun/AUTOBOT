@@ -795,3 +795,20 @@ stays as-is (c5a1598). What was re-proven:
 NOT VERIFIED (unchanged): the MetaQuotes live face (user F7); gates rows paint
 DIM (the law: only "gates: -" is FAINT - the mock's gray gates were prettier
 than the spec, spec wins); <400px charts clip regardless (pre-existing law).
+
+### P-18.1 F7 FIX (2026-12-07 - the user's compiler caught what our checks could not)
+MT5 build error: "lvalue expected ... built-in: int ::StringTrimRight() ... implicit
+conversion from 'unknown' to 'string'" at Panel.mqh:152.
+ROOT CAUSE (mine): Panel_Trim returned the result of StringTrimRight(StringTrimLeft(s)).
+MQL5's StringTrimLeft/Right are IN-PLACE modifiers returning int (chars stripped), not
+string-returning functions. The int temporary was passed where a modifiable string
+reference was expected -> "lvalue expected".
+FIX (one call site): call the two modifiers on the local, return it.
+SCOPE AUDIT: no other StringTrim* calls anywhere; every Panel_Trim consumer expects the
+trimmed string; the remainder of the compilation unit reported ZERO other errors on F7.
+ALSO AUDITED MANUALLY against the MQL5 docs: StringLen/StringSubstr/StringFind/
+StringGetCharacter (signatures + comparisons vs char literals), ObjectCreate/
+ObjectSetInteger/ObjectSetString (all props), ChartGetInteger(CHART_WIDTH/HEIGHT_IN_PIXELS)
+with (int) casts, ObjectsDeleteAll(0, PREFIX) prefix usage (intended). The sims still
+296/296 + hunt ALL PASS; tree-sitter 0 errors (note again: this class of defect is only
+visible to the MetaQuotes compiler - F7-first is a hard gate).
