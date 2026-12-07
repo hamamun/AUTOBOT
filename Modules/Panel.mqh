@@ -69,14 +69,6 @@ string g_dashRow = "";                              // the "- - - -" separator t
 //    whose DPI APIs lie - set 2.0 once and arithmetic decides).
 double g_panelScale = 1.0;
 
-void Panel_SetScale(double s)
-  {
-   if(s < 0.5) s = 0.5;                 // sane clamps - a typo cannot shrink/hide the panel
-   if(s > 4.0) s = 4.0;
-   if(s != g_panelScale) g_charwOK = false;   // a changed scale re-measures at the next paint
-   g_panelScale = s;
-  }
-
 void Panel_ResetSegs()
   {
    for(int i = 0; i < P_MAXROWS; i++) g_segCnt[i] = 0;
@@ -133,6 +125,14 @@ void Panel_MeasureChar()
    if(g_raw > 0)
       g_charw = (int)((g_raw * g_dpiF + g_rawLen - 1) / g_rawLen);
    if(g_charw < 4) g_charw = 4;
+  }
+
+void Panel_SetScale(double s)
+  {
+   if(s < 0.5) s = 0.5;                 // sane clamps - a typo cannot shrink/hide the panel
+   if(s > 4.0) s = 4.0;
+   if(s != g_panelScale) g_charwOK = false;   // a changed scale re-measures at the next paint
+   g_panelScale = s;
   }
 
 //----------------------------------------------------------------
