@@ -670,3 +670,94 @@ HONEST NOTES on record:
     (the grid is absolute).
   - visually verified only via the /tmp mock - the user's F7 + eyes
     remain the final gate.
+
+### P-18 THE REFINED GRID (2026-12-07 - SPEC RECORDED, NOT BUILT - awaits the user's build word)
+The user approved the mock /tmp/fine2_live.png + /tmp/fine2_quiet.png
+(direction: the REFINED GRID - a designed look, same items, same order):
+"1. this overall direction ok as the layout for both panels? yes."
+Rules locked by the user (verbatim rulings):
+  2. TWO-TONE DIM: absence/idle rows paint #5A6673; primary body text
+     stays #9AA7B8. Same "dim" family, two tones - no new role.
+  3. DASHED "---" SEPARATORS REPLACED: user delegated ("what you like
+     best") -> DECISION: the composer keeps emitting "---" rows
+     (byte-untouched); the painter paints them as pure air (uniform
+     row height, no glyphs) and sections carry the structure via the
+     hairline headers instead (P-8's dashes retire).
+  4. NO HEADER BANDS: the P-17 #0A3D4F band behind section headers is
+     REMOVED. Section headers become INDEX + letterspaced amber caps +
+     hairline running to the panel's right edge (see token table).
+  5. CHIPS: the user delegated ("decide what is best") -> DECISION:
+     KEEP - the AUTOTRADING input row ("Place SL: on | Auto Trading:
+     on | Health Trail: on") renders as three ghost 1px-bordered chips,
+     same words, same order, same single row (painter detects the
+     row, parses on " | ", falls back to the plain row if it ever fails).
+  7. SECONDARY INDICES: BOTH secondary sections numbered - "01
+     OPPORTUNITY" / "02 PLAN" (the main panel's sections already read
+     01 TREND / 02 FORECAST / 03 AUTOTRADING).
+  6. RESOLVED (user 2026-12-07): RIGHT-FLOAT CANCELLED - the PLAN votes
+     rows keep today's LEFT FLOW ("Keep left flow"). No float. Any
+     future float needs the user's explicit word.
+TOKEN TABLE (both panels, painter-only):
+  BG #003847 (kept) | border #363E4C (kept) | accent bar 3px #2E5464 (kept)
+  TBG #1A202A brand strip (kept) | AMBER #E0A852 - brand + section
+  headers ONLY (P-4 kept) | DIM #9AA7B8 primary body | FAINT #5A6673
+  absence/idle (new 2nd tone) | hairline #1C4A5C 1px (new) | amber
+  tick 54x3px under the brand strip, left (new)
+LAYOUT (unchanged items, unchanged order):
+  brand block: "A U T O B O T" letterspaced amber (left) + "v5.13"
+    FAINT (right-floated, split by painter at the last space - the
+    words are the composer's; same letters, no data change), then
+    amber tick + hairline under the strip.
+  status row: unchanged words, DIM (today's behavior).
+  session-note row: unchanged (when present), FAINT.
+  section headers (main 3, secondary 2): [dim index][amber spaced caps
+    letters - the composer words already spaced][hairline to right edge].
+    Brand row is the only CLR_TITLE; the rest are CLR_HEAD -
+    painter assigns the index counter per occurrence.
+  body rows: TF tag (^[M5 M15 M30]$) FAINT at x0+18; content from
+    x0+52 on a fixed 34px gutter. Non-tag rows start at x0+18.
+  absence rows (body exactly "-", or "none yet" / "refused:" idle
+    prefixes, or "gates: -"): FAINT.
+  forecast/trade rows: UNCHANGED segment logic + coverage wrap (P-17);
+    [BUY]/[SELL] jade/coral, money per P-4, rest DIM.
+  AUTOTRADING chips row as in ruling 5.
+  secondary PLAN votes: left flow (default, ruling 6 open).
+  spacers: "---" rows paint as air (P-8 retired); uniform P_ROWH pitch
+    retained; the face keeps its height math (adaptive pitch from P-17
+    still covers wrapped rows).
+BUILD NOTES: painter-only (Panel.mqh); composers byte-untouched;
+Hunt.mqh byte-untouched; no MT5 new object types except 1px rectangles;
+every special-case paint path falls back to plain-row rendering on
+any parse mismatch; coverage law + P_MAXROWS 96 retained; the sim
+lint gets updated to the new structure + P-18 checks; full re-verify
+(grammar parse, balance walk, coverage matrix, render mock, sims
+287/287+); F7 on the user's terminal remains the final gate.
+
+### P-18 THE REFINED GRID - BUILD RECORD (2026-12-07 - BUILT, SELF-VERIFIED, awaits user F7)
+Built in one gate on branch arena/74482a81-autobot from main (eeb2a99).
+Files: Modules/Panel.mqh (P-18 rewrite), sim_decision_check.py (S64/S65 label
+updates to the P-18 size/air laws + new S66 pin block, 295->296 checks),
+panelfix.md (this record). AUTOBOT.mq5 / Modules/Hunt.mqh / every other
+module: ZERO LINES TOUCHED.
+VERIFIED ON THE BUILD: C/C++ tree-sitter parse = 0 errors; balance walk CLEAN;
+pure ASCII + LF; decision sim 296/296 PASS; hunt sim ALL PASS; /tmp/fine4_*.png
+renders replicating the fit ladder + wrap plan (chartW 1115: budgets 67/59 cells
+-> the 71-char forecast row wraps to 2 lines, the ~100-char trade row wraps,
+NOTHING truncated; chartW 2200: ceilings 118/101, no wraps).
+DEFECT FOUND & FIXED IN SELF-AUDIT: Panel_Plan capRow (the tag-row wrap
+budget) could reach <= 0 on a degenerate chart and the cell-split loop never
+teriminated -> capRow is now clamped to >= 1. The chart floor (capacity >= 8,
+P_TAGFIT 5 -> capRow >= 3) already kept the real painter away from the edge;
+the clamp makes it structural, mirroring the mock's crash before it hit the panel.
+LAWS LANDED: two-tone dim via Panel_FaintRest ("-", "none yet", "refused:",
+"gates: -" -> CLR_FAINT #5A6673); TF tag on a 34px gutter (FAINT, first word
+only); brand split at last space (spaced amber left, version FAINT
+right-floated); section headers = 2-char FAINT index + amber spaced caps +
+full hairline to the right edge (P-17 tint band REMOVED); "---" rows paint as
+AIR (P-8 dashes retired; one-time stale sweep deletes BND*/DS* objects from
+earlier builds); AUTOTRADING switch row = 3 ghost 1px-bordered chips
+(fallback to the plain row if the parse or fit fails); PLAN votes keep LEFT
+FLOW (user ruling Q6); amber tick + 1px hairline under the brand strip;
+continuation lines start at the left inset (absolute grid).
+NOT VERIFIED: the live face on the user's MT5 terminal (user F7 remains the
+final gate; the mock replicates the plan math but is not the MetaQuotes build).

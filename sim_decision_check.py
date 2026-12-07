@@ -1846,10 +1846,11 @@ hsrc = open("Modules/Hands.mqh").read()
 dsrc = open("Modules/Decision.mqh").read()
 check("S64 the P-1 background #003847 (both panels, one painter)",
       "P_PANEL_BG  C'0,56,71'" in psrc and "OBJPROP_BGCOLOR, P_PANEL_BG" in psrc, True)
-check("S64 the P-1 font is Cascadia Mono, size 10, headers 11 (P-17: sizes key off p_hdr)",
+check("S64 the P-1 font is Cascadia Mono, size 10, brand/headers 11 (P-18 size law)",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
-      and "p_hdr[i] ? P_FONT_TITLE : P_FONT" in psrc, True)
+      and psrc.count("OBJPROP_FONTSIZE, P_FONT_TITLE") >= 2
+      and "ObjectSetInteger(0, sn, OBJPROP_FONTSIZE, P_FONT)" in psrc, True)
 check("S64 the P-6 fixed widths 118/101 (ceilings) + the chart-fit ladder + no content resize",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
       and "#define P_CHARW   8" in psrc
@@ -1859,12 +1860,12 @@ check("S64 the P-6 fixed widths 118/101 (ceilings) + the chart-fit ladder + no c
 check("S64 the WIDTH LAW restored: NO TextGetSize call anywhere, whole monospace cells only",
       "TextGetSize(" not in psrc
       and "StringLen(p_segT[i][k]) * P_CHARW" in psrc, True)
-check("S64 the P-8 dashed separator (the user's word: dashes, not the line)",
-      'g_dashRow += "- "' in psrc and "DS" in psrc
-      and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc
+check('S64 the --- separator is AIR (P-18): the dashes retire, the row keeps pitch',
+      "g_dashRow" not in psrc
       and 'if(rows[i] == "---")' in psrc
       and "p_dash[p_total] = 1;" in psrc
-      and "if(p_dash[i])" in psrc, True)
+      and "if(p_dash[i])" in psrc
+      and "OBJ_RECTANGLE_LABEL, 0, 0, 0);" in psrc, True)
 check("S64 the approved builder note: P_MAXROWS (96 after the P-17 wrap headroom)",
       "#define P_MAXROWS 96" in psrc, True)
 check("S64 the P-4 segment store + the painter renders segments",
@@ -1902,9 +1903,11 @@ asrc = open("AUTOBOT.mq5").read()
 hsrc = open("Modules/Hands.mqh").read()
 dsrc = open("Modules/Decision.mqh").read()
 msrc = open("Modules/Hunt.mqh").read()
-check("S65 P-1 size-11 rule is EXPLICIT (brand + headers via the p_hdr plan flag)",
+check("S65 P-1 size-11 rule is EXPLICIT (brand + headers paint P_FONT_TITLE)",
       "bool hdr = (cols[i] == CLR_HEAD || cols[i] == CLR_TITLE)" in psrc
-      and "p_hdr[i] ? P_FONT_TITLE : P_FONT" in psrc, True)
+      and "p_brand[k] = 1;" in psrc
+      and "ObjectSetInteger(0, s0, OBJPROP_FONTSIZE, P_FONT_TITLE)" in psrc
+      and "ObjectSetInteger(0, s1, OBJPROP_FONTSIZE, P_FONT_TITLE)" in psrc, True)
 check("S65 P-1 gold kept on titles + a DISTINCT attention amber",
       psrc.count("C'224,168,82'") == 2 and "C'212,158,72'" in psrc, True)
 check("S65 P-1 the repaint cadence untouched (4 call sites, the pre-build count)",
@@ -1937,12 +1940,47 @@ check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade ro
       < auto.index("SegMoneyRow(n, rows, cols,"), True)
 check("S65 P-6 the secondary sits right of the main (8 + main + P_GAP=12)",
       "8 + g_mainW + P_GAP" in psrc, True)
-check("S65 P-8 the dash row paints in DIM",
-      'ObjectSetString(0, dsn, OBJPROP_TEXT, g_dashRow);' in psrc
-      and "ObjectSetInteger(0, dsn, OBJPROP_COLOR, CLR_DIM);" in psrc, True)
+check('S65 the --- row paints NOTHING (P-18 air law)',
+      "g_dashRow" not in psrc
+      and "OBJPROP_TEXT, g_dashRow" not in psrc
+      and "if(p_dash[i])" in psrc, True)
 check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
       all(x not in asrc + psrc + hsrc + dsrc
           for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
+
+
+print("=== S66: P-18 THE REFINED GRID - the approved-mock layout laws pinned ===")
+psrc = open("Modules/Panel.mqh").read()
+check("S66 P-18 text inset + TF gutter + tag-row wrap headroom",
+      "#define P_TXT_X   18" in psrc and "#define P_GUT     34" in psrc and "#define P_TAGFIT  5" in psrc
+      and "int sx = x0 + P_TXT_X + (p_gut[i] ? P_GUT : 0);" in psrc, True)
+check("S66 P-18 two-tone dim exists and the idle markers drive it",
+      "#define CLR_FAINT C'90,102,115'" in psrc and 'Panel_FaintRest(string rest)' in psrc
+      and '"none yet"' in psrc and '"refused:"' in psrc and '"gates: -"' in psrc, True)
+check("S66 P-18 the TF tag is detected on the FIRST word only, painted FAINT on the gutter",
+      "bool Panel_SplitTag(string plain, string &tag, string &rest)" in psrc
+      and "p_tagT[P_MAXROWS]" in psrc
+      and "ObjectSetString(0, tag, OBJPROP_TEXT, p_tagT[i]);" in psrc
+      and "ObjectSetInteger(0, tag, OBJPROP_COLOR, CLR_FAINT);" in psrc, True)
+check("S66 P-18 brand block: last-space split, spaced amber, version FAINT right-floated",
+      "Panel_Spaced(string s, string &out)" in psrc
+      and "ObjectSetString(0, s0, OBJPROP_TEXT, spaced);" in psrc
+      and "x0 + w - P_TXT_X - StringLen(pureR) * P_CHARW" in psrc
+      and "ObjectSetInteger(0, s1, OBJPROP_COLOR, CLR_FAINT);" in psrc, True)
+check("S66 P-18 section headers: 2-char FAINT index + amber caps + the right-edge hairline",
+      "secIdx++;" in psrc and 'string idxStr = (secIdx < 10 ? "0" : "") + IntegerToString(secIdx);' in psrc
+      and '"HL" + IntegerToString(hairSlot)' in psrc and "OBJPROP_YSIZE, 1);" in psrc, True)
+check("S66 P-18 the AUTOTRADING switch row renders as 3 ghost chips, else falls back to plain",
+      'StringFind(plain, " | Auto Trading:")' in psrc and 'StringFind(plain, " | Health Trail:")' in psrc
+      and '"CH" + IntegerToString(k)' in psrc and "P_CHIP_BD" in psrc and "p_chips[p_total] = 1;" in psrc, True)
+check("S66 P-18 the amber tick + the strip hairline exist (width 54x3 and full-width 1px)",
+      '"TICK"' in psrc and '"THL"' in psrc and "OBJPROP_XSIZE, 54);" in psrc
+      and "OBJPROP_YSIZE, 3);" in psrc and "#define P_TICK_GAP 14" in psrc, True)
+check("S66 P-18 P-17 bands retired + a one-time stale sweep removes them and the DS labels",
+      "P_BAND_BG" not in psrc
+      and '"BND" + IntegerToString(b)' in psrc and '"DS" + IntegerToString(lb)' in psrc, True)
+check("S66 P-18 the PLAN votes rows keep the LEFT FLOW (user ruling Q6) - no right-anchor paint",
+      "ANCHOR_RIGHT" not in psrc and "hairR - hairX" in psrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
