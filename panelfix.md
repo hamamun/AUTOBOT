@@ -706,6 +706,49 @@ TextGetSize fallback path, which never ran.
   segments all speak rendered pixels). 322/322 + hunt ALL PASS (two
   new S70 checks).
 
+### P-15 PROPOSED (2026-11-24 - the user's order: "completely refactor and refresh code by checking each line of panel section" + their three audit questions - RECORDED, NOT BUILT)
+The v5.17 field proof: the header ran, the text STILL spilled (~4.25
+px/char bg vs ~8.6 px/char render) - TERMINAL_SCREEN_DPI returns 96 on
+the user's machine despite the ~2x render (the API itself lies there;
+RDP/remote and some display configs are known for it). The agent's
+law trusted an API's absolute units - the mistake. THE AUDIT (the
+user's three questions, answered from the full line-by-line re-read):
+  (1) COLOR CODE: INNOCENT - OBJPROP_COLOR carries no geometry; the
+      colored and the uncolored rows spill identically in the field
+      screenshot. The only color-keyed logic is the size-11 header
+      rule (font size, not position).
+  (2) DUPLICATES/CONFLICTS: none rendering twice - the old solid-line
+      objects, stale segments and the probe are cleaned per index on
+      every paint, and OnDeinit wipes ALL panel objects on every
+      rebuild reason (recompile/re-attach/TF). FOUND: the file header
+      still describes the RETIRED width law (stale doc, contradicts
+      the body); the two measure paths are field-proven equally
+      untrustworthy (both report ~half on the user's machine).
+  (3) COMPLEXITY: HONEST YES - Panel_Draw carries six jobs in one
+      ~170-line function + two measure paths + placement logic. That
+      complexity is the soil the last three field bugs grew in.
+THE REFACTOR (5 points, net SIMPLER than today):
+  1. THE SCALE INPUT "Panel Scale" (double, default 1.0) - multiplies
+     the measured advance everywhere (widths, dashes, segments). The
+     user sets 2.0 on the lying machine ONCE - arithmetic, not an
+     API, decides. Saved in the chart template forever. THE CERTAIN
+     CURE for the user's monitor.
+  2. THE MEASURE SIMPLIFIED: ONE source - TextGetSize x (the DPI law
+     x the user's Scale). The label probe is DROPPED (field-proven
+     untrustworthy, pure complexity).
+  3. THE PAINTER DECOMPOSED: Measure / Geometry / DrawRows - three
+     small functions; Panel_Draw's six jobs separated; the stale
+     header rewritten to describe the CURRENT law.
+  4. THE INIT SELF-REPORT: one journal line at init - dpi, scale,
+     raw report, charw, main px, secondary px - every future
+     screenshot SELF-PROVES its numbers (ends version/measure
+     guessing forever).
+  5. THE LINE-BY-LINE RE-AUDIT rides the refactor (the third full
+     painter pass), incl. the vertical check (rows x 17 px stays
+     unless the field proves otherwise - the user's screenshots show
+     the vertical healthy).
+- status: PROPOSED - awaiting the build word. NOTHING BUILT.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the
