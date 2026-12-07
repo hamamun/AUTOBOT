@@ -1938,8 +1938,8 @@ check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the ma
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
       and psrc.count("OBJPROP_FONT, g_font") == 4, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.15"' in asrc, True)
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
@@ -1978,7 +1978,7 @@ check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
       "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
       and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
 check("S66 the version advanced to 5.15 (the build identified on sight)",
-      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read(), True)
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read(), True)
 
 print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2055,8 +2055,8 @@ check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
 check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
       len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
 check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
-      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.15"' in asrc, True)
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
 
 print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
 asrc = open("AUTOBOT.mq5").read()
@@ -2069,6 +2069,35 @@ check("S68 no function moved - one wiring line each, dim row, below the AUTOTRAD
       and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc
       and 'cols[n] = CLR_DIM; n++;' in asrc
       and asrc.index('"TrailStop: "') > asrc.index('"A U T O T R A D I N G"'), True)
+
+print("=== S69: P-13 - the input labels (the user's word: six label words, no function change) ===")
+asrc = open("AUTOBOT.mq5").read()
+check("S69 all six NEW labels present, byte-exact",
+      '// Show Secondary Panel' in asrc and '// Bypass Risk Enable:' in asrc
+      and '// Auto Trading Enable:' in asrc and '// TrailStop Enable:' in asrc
+      and '// TP slide with forecast health:' in asrc and '// Base Magic No.' in asrc, True)
+check("S69 all six OLD label texts retired",
+      all(x not in asrc for x in
+          ["secondary panel (opportunity watch)", "bypass money-risk gate",
+           "THE HANDS: place real orders", "trail-follow: the forecast walks",
+           "health monitoring: the forecast's", "magic number base (per TF"]), True)
+check("S69 the variable NAMES are untouched (no function change)",
+      all(x in asrc for x in
+          ["input bool InpSecondaryPanel", "input bool InpBypassRisk",
+           "input bool InpAutoTrade", "input bool InpTrailFollow",
+           "input bool InpHealthMonitor", "input long InpMagicBase"]), True)
+check("S69 the defaults are untouched (false/false/false/false/true/865001)",
+      "input bool InpSecondaryPanel = false;" in asrc
+      and "input bool InpBypassRisk     = false;" in asrc
+      and "input bool InpAutoTrade      = false;" in asrc
+      and "input bool InpTrailFollow    = false;" in asrc
+      and "input bool InpHealthMonitor  = true;" in asrc
+      and "input long InpMagicBase      = 865001;" in asrc, True)
+check("S69 the panel row still speaks TrailStop (P-12 intact)",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
+check("S69 the build is 5.16 (the dialog + the header identify it on sight)",
+      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.16"' in asrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

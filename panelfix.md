@@ -646,6 +646,26 @@ position/order/length unchanged. No function moves.
   unchanged S65 P-5 wiring checks (the live-input wiring assertions
   updated to the new label word).
 
+### P-13 THE INPUT LABELS (the user's word, 2026-11-24 - "i just need to change the label of the input. no function change" - BUILT)
+The six Inputs-dialog labels, replaced byte-exact as dictated (the
+dialog shows the comment after each input line):
+  Show Secondary Panel / Bypass Risk Enable: / Auto Trading Enable: /
+  TrailStop Enable: / TP slide with forecast health: / Base Magic No.
+- THE WORD ONLY: variable names untouched (InpSecondaryPanel etc.),
+  defaults untouched (false/false/false/false/true/865001), no logic
+  line moves. HONEST NOTE on the ledger: the old labels carried
+  DANGER suffixes on the two real-money switches - the user's word
+  retires them; the protections remain real (defaults false, the
+  panel banner "HANDS ON" when trading, the journaled config).
+- BUILD RECORD: the first label edit reported success but never
+  landed (the third such ghost) - the S69 checks caught it and the
+  edit was reapplied with the exact on-disk text.
+- THE FIELD TOOL: the version advanced 5.15 -> 5.16 (the dialog title
+  + the header identify the build on sight).
+- status: BUILT; 316/316 decision + hunt ALL PASS (the S69 checks:
+  six new labels byte-exact, six old texts retired, names untouched,
+  defaults untouched, P-12's panel row intact, the 5.16 version).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

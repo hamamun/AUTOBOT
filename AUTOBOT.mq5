@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.15"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.16"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -33,12 +33,12 @@
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 
-input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
-input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
-input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
-input bool InpTrailFollow    = false;   // trail-follow: the forecast walks the broker SL to the chandelier+breath (never widens risk)
-input bool InpHealthMonitor  = true;    // health monitoring: the forecast's TP slides with its health (false = TP frozen at birth)
-input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
+input bool InpSecondaryPanel = false;   // Show Secondary Panel
+input bool InpBypassRisk     = false;   // Bypass Risk Enable:
+input bool InpAutoTrade      = false;   // Auto Trading Enable:
+input bool InpTrailFollow    = false;   // TrailStop Enable:
+input bool InpHealthMonitor  = true;    // TP slide with forecast health:
+input long InpMagicBase      = 865001;  // Base Magic No.
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
