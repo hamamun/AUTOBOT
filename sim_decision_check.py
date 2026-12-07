@@ -1850,10 +1850,10 @@ check("S64 the P-1 font is Cascadia Mono, size 10, headers 11",
       '#define P_FONTNAME  "Cascadia Mono"' in psrc and "#define P_FONT    10" in psrc
       and "#define P_FONT_TITLE 11" in psrc
       and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc, True)
-check("S64 the P-6 fixed widths 118/101 + the P-9 no-spill guard (bg never below its rows)",
+check("S64 the P-6 fixed widths 118/101 + NO auto-sizing (the user's word: the guard is removed)",
       "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc
       and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
-      and "if(cwMax * g_charw + 30 > w)" in psrc
+      and "cwMax" not in psrc
       and "maxLen" not in psrc, True)
 check("S64 the P-9 width-cap stays retired (no cap cuts a background below its rows)",
       "if(w > cap)" not in psrc, True)
@@ -1936,10 +1936,10 @@ check("S65 P-9 the segment store is reset per-panel (the main's segments never l
       asrc.count("Panel_ResetSegs();") == 2, True)
 check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the machine = no wrong measure)",
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
-      and psrc.count("OBJPROP_FONT, g_font") == 4, True)
+      and psrc.count("OBJPROP_FONT, g_font") == 3, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.17"' in asrc, True)
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.18"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
@@ -1956,16 +1956,18 @@ check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
 print("=== S66: P-10 - the renderer-truth measure + the secondary fit rule (the user's field order) ===")
 psrc = open("Modules/Panel.mqh").read()
 asrc = open("AUTOBOT.mq5").read()
-check("S66 the measure asks the RENDERER (a real off-screen probe label, OBJPROP_XSIZE)",
-      'string pn = OBJ_P + "MEAS";' in psrc
-      and "ObjectGetInteger(0, pn, OBJPROP_XSIZE)" in psrc
-      and "OBJPROP_XDISTANCE, -2000" in psrc, True)
-check("S66 the fallback chain: label measure -> TextGetSize scaled by the screen DPI -> the constant",
+check("S66 ONE measure source - the P-10 probe is DROPPED (its exact signatures absent)",
+      'OBJ_P + "MEAS"' not in psrc
+      and "ObjectGetInteger(0, pn, OBJPROP_XSIZE)" not in psrc
+      and "if(TextGetSize(probe, pw, ph) && pw > 0) g_raw = (int)pw;" in psrc, True)
+check("S66 the law: TextGetSize x (the DPI law) x (the user's Panel Scale)",
       "long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);" in psrc
       and "(double)dpi / 96.0" in psrc
+      and "g_dpiF = f * g_panelScale;" in psrc
       and "if(g_charw < 4) g_charw = 4;" in psrc, True)
-check("S66 the renderer measure is the advance source (lx drives g_charw first)",
-      psrc.index("ObjectGetInteger(0, pn, OBJPROP_XSIZE)") < psrc.index("TerminalInfoInteger(TERMINAL_SCREEN_DPI)"), True)
+check("S66 the measure drives the widths through g_charw (no other path)",
+      psrc.index("g_dpiF = f * g_panelScale;") < psrc.index("if(g_raw > 0)")
+      and "g_charw = (int)((g_raw * g_dpiF + g_rawLen - 1) / g_rawLen);" in psrc, True)
 check("S66 the placement fit rule: side by side when it fits, BELOW the main when it does not",
       "int sideX = 8 + g_mainW + 12;" in psrc
       and "if(chartW > 400 && sideX + wSec > chartW - 4)" in psrc
@@ -1978,7 +1980,7 @@ check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
       "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
       and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
 check("S66 the version advanced to 5.15 (the build identified on sight)",
-      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read(), True)
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read(), True)
 
 print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2055,8 +2057,8 @@ check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
 check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
       len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
 check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
-      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.17"' in asrc, True)
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.18"' in asrc, True)
 
 print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
 asrc = open("AUTOBOT.mq5").read()
@@ -2096,30 +2098,72 @@ check("S69 the defaults are untouched (false/false/false/false/true/865001)",
 check("S69 the panel row still speaks TrailStop (P-12 intact)",
       '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
 check("S69 the build is 5.16 (the dialog + the header identify it on sight)",
-      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.17"' in asrc, True)
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.18"' in asrc, True)
 
 print("=== S70: P-14 - the resolution law (report x DPI factor = true pixels on ANY monitor) ===")
 psrc = open("Modules/Panel.mqh").read()
-check("S70 the raw report is collected from BOTH sources (label XSIZE then TextGetSize)",
-      "int raw = 0;" in psrc and "if(lx > 0) raw = (int)lx;" in psrc
-      and "if(TextGetSize(probe, pw, ph) && pw > 0) raw = (int)pw;" in psrc, True)
-check("S70 THE P-14 LAW: the factor precedes the scale, the scale feeds g_charw (both paths)",
+check("S70 ONE raw source, stored for the self-report (g_raw / g_rawLen)",
+      "g_raw = 0;" in psrc and "if(TextGetSize(probe, pw, ph) && pw > 0) g_raw = (int)pw;" in psrc
+      and "g_rawLen = StringLen(probe);" in psrc, True)
+check("S70 THE P-14 LAW lives: the factor precedes the scale, the scale feeds g_charw",
       psrc.index("double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);")
-      < psrc.index("g_charw = (int)((raw * f + plen - 1) / plen);")
-      and "g_charw = (int)((raw * f + plen - 1) / plen);" in psrc
-      and "double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);" in psrc, True)
-check("S70 no early return skips the factor (the old v5.16 leak is dead)",
-      "g_charw = (int)((lx + plen - 1) / plen);" not in psrc, True)
+      < psrc.index("g_dpiF = f * g_panelScale;")
+      < psrc.index("if(g_raw > 0)")
+      and "g_charw = (int)((g_raw * g_dpiF + g_rawLen - 1) / g_rawLen);" in psrc, True)
+check("S70 the old early-return is STRUCTURALLY dead (no return before the factor at all)",
+      "if(raw <= 0) return;" not in psrc
+      and "g_charw = (int)((lx + plen - 1) / plen);" not in psrc, True)
 check("S70 the segment advances ride the SAME factor (the colored words never overlap on scaled machines)",
-      "double g_dpiF   = 1.0;" in psrc
-      and "g_dpiF = f;" in psrc
+      "double g_dpiF" in psrc
+      and "g_dpiF = f * g_panelScale;" in psrc
       and "sx += (int)(sw * g_dpiF);" in psrc, True)
-check("S70 g_dpiF is set BEFORE the no-measure return (the constant path keeps the factor too)",
-      psrc.index("g_dpiF = f;") < psrc.index("if(raw <= 0) return;"), True)
+check("S70 g_dpiF is set on EVERY path (no return before it at all - the constant path keeps the factor too)",
+      psrc.index("g_dpiF = f * g_panelScale;") > psrc.index("TerminalInfoInteger(TERMINAL_SCREEN_DPI)")
+      and "if(raw <= 0) return;" not in psrc, True)
 check("S70 the 5.17 build (the header identifies it on sight)",
-      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.17"' in open("AUTOBOT.mq5").read(), True)
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.18"' in open("AUTOBOT.mq5").read(), True)
+
+print("=== S71: P-15 - the panel refactor (the user's word: count the worst row, set the size, no auto-sizing; fix what was found; no functional change) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+check("S71 the Panel Scale input exists with the user's label style and sane default",
+      'input double InpPanelScale   = 1.0;     // Panel Scale:' in asrc, True)
+check("S71 the scale reaches the painter through the setter (no cross-file forward refs)",
+      "void Panel_SetScale(double s)" in psrc and "Panel_SetScale(InpPanelScale);" in asrc
+      and "if(s != g_panelScale) g_charwOK = false;" in psrc, True)
+check("S71 the clamps guard the input (a typo cannot shrink/hide the panel)",
+      "if(s < 0.5) s = 0.5;" in psrc and "if(s > 4.0) s = 4.0;" in psrc, True)
+check("S71 the self-report logs dpi/scale/factor/raw/charw/widths at init",
+      'Journal_Log("SYSTEM", Panel_Report(),' in asrc
+      and '" | charw " + IntegerToString(g_charw) + " px"' in psrc
+      and '" | main w " + IntegerToString(wMain) + " px"' in psrc
+      and '" | secondary w " + IntegerToString(wSec) + " px"' in psrc, True)
+check("S71 the painter is DECOMPOSED: Measure / SetScale / Report / DropSegs / WidthFor / BuildDash / DrawRows",
+      all(x in psrc for x in
+          ["void Panel_MeasureChar()", "void Panel_SetScale(double s)", "string Panel_Report()",
+           "void Panel_DropSegs(string nm)", "int Panel_WidthFor(string pfx)",
+           "void Panel_BuildDash(int w)", "void Panel_DrawRows(string pfx, int x0, int y0,",
+           "int Panel_Draw(string pfx, int x0, int y0, bool strip,"]), True)
+check("S71 the DEDUP: one cleanup helper replaces the three copied loops",
+      psrc.count("Panel_DropSegs(nm);") == 3 and "void Panel_DropSegs" in psrc, True)
+check("S71 the stale file header is rewritten (the CURRENT law, no retired doc)",
+      "NO auto-sizing: the width never depends on the current rows." in psrc
+      and "no DPI" not in psrc and "NO TextGetSize" not in psrc, True)
+check("S71 no functional change: the row loop logic is intact (dash/segment/plain + cleanups)",
+      'if(rows[i] == "---")' in psrc and "if(g_segCnt[i] > 0)" in psrc
+      and "(cols[i] == CLR_HEAD || cols[i] == CLR_TITLE" in psrc
+      and "if(ObjectFind(0, nm) >= 0) ObjectSetString(0, nm, OBJPROP_TEXT, \" \");" in psrc, True)
+check("S71 the budgets still cover the counted worst rows (118/101, the user's word)",
+      "#define P_MAINW_CHARS 118" in psrc and "#define P_SECW_CHARS  101" in psrc, True)
+check("S71 the functional modules stay byte-untouched (Decision/Hands/Hunt/Perception)",
+      '"-%s %s E:%.2f L:%.2f SL:%.2f TP:%.2f P:$%.2f D:~%dB"' in dsrc
+      and '" P/L:$" + (pf >= 0 ? "+" : "-")' in hsrc
+      and "sWatch = \"paused - market closed\"" in msrc, True)
+check("S71 the build is 5.18",
+      '#define AB_VER  "5.18"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.18"' in asrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

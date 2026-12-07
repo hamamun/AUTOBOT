@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.17"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.18"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -39,6 +39,7 @@ input bool InpAutoTrade      = false;   // Auto Trading Enable:
 input bool InpTrailFollow    = false;   // TrailStop Enable:
 input bool InpHealthMonitor  = true;    // TP slide with forecast health:
 input long InpMagicBase      = 865001;  // Base Magic No.
+input double InpPanelScale   = 1.0;     // Panel Scale:
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
@@ -463,6 +464,11 @@ int OnInit()
 
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
+
+   Panel_SetScale(InpPanelScale);   // P-15: the user's scale override (the certain cure on
+                                    // machines whose DPI numbers lie)
+   Journal_Log("SYSTEM", Panel_Report(),
+               "the panel self-report (P-15): dpi / scale / factor / raw / charw / widths - the screenshot self-proves its numbers");
 
    Clock_Update();
    if(!restore)                             // a birth record, not a switch record
