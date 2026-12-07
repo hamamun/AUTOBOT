@@ -562,6 +562,48 @@ POST-FIX VERDICT: 291/291 decision checks + hunt ALL PASS (new checks:
    the cap retirement, the font fallback, the 5.14 version); balance +
    ASCII clean.
 
+### P-10 THE SECONDARY SPILL (the user's v5.14 screenshot, 2026-11-24 - the user's order: "measure the longest width row and set the secondary panel width and height if necessary" - BUILT)
+The v5.14 header proved the right binary; the picture proved the color
+law works (all dim but headers) AND exposed the last defect: the
+secondary's text ran past its background.
+- THE MEASUREMENT (from the code + the picture): the secondary bg was
+  ~434 px = 101 chars x ~4 px/char - that is what TextGetSize REPORTED.
+  The rendered rows (~60-char votes rows) visibly drew at ~7.5-8.8
+  px/char. THE METRICS API REPORTED ROUGHLY HALF THE TRUE RENDER WIDTH
+  on the field machine - the DPI-scaled-chart mismatch (MT5 renders
+  chart objects at physical pixels; the API answers unscaled). Every
+  budget landed at half its pixels; the main only looked fine because
+  its everyday rows are short, and the dash rows actually overflowed
+  UNDER the secondary's background. The longest secondary row TODAY is
+  the ~62-char votes row (indent incl.); the spec-worst is the
+  101-char gates wording - the 101 BUDGET was never wrong; the MEASURE
+  was.
+- THE FIX (root cause): Panel_MeasureChar now measures the RENDERER
+  itself - the probe becomes a real off-screen OBJ_LABEL in the panel
+  font and the advance is read from its OBJPROP_XSIZE (the same
+  pipeline that paints the rows -> the measure and the render can
+  never disagree, on any machine, any DPI, any font substitution).
+  Fallback chain: label measure -> TextGetSize scaled by
+  TERMINAL_SCREEN_DPI -> the safe constant.
+- THE FIT RULE (honest consequence, disclosed to the user): with the
+  TRUE advance the faithful budgets need roughly a 1700-2050 px wide
+  chart side by side. On a narrower chart the secondary would sit past
+  the window edge and VANISH - so the placement now has a fit rule:
+  side by side when the chart is wide enough, otherwise the secondary
+  paints BELOW the main (left-aligned). The budgets are honored either
+  way; only the position adapts. (Panel_Draw gained a y0 origin;
+  g_mainH feeds the decision.)
+- THE HEIGHT (the user asked "if necessary"): NO change needed - the
+  height is content-driven by construction (h = rows x 17 px + 14,
+  max 27 x 17 + 14 = 473 px) and always covers its own rows; verified
+  from the painter, not assumed.
+- THE FIELD TOOL: the version advanced 5.14 -> 5.15 (the header
+  identifies the build on sight).
+- status: BUILT on the user's word. 299/299 decision + hunt ALL PASS
+  (new S66 checks: the renderer measure, the fallback chain, the fit
+  rule, g_mainH, the y0 origin, the height law, the version). Balance
+  + ASCII clean.
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

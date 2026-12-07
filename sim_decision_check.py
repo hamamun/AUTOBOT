@@ -1855,8 +1855,8 @@ check("S64 the P-6 fixed widths 118/101 + the P-9 no-spill guard (bg never below
       and "(pfx == OBJ_P ? P_MAINW_CHARS : P_SECW_CHARS) * g_charw + 30" in psrc
       and "if(cwMax * g_charw + 30 > w)" in psrc
       and "maxLen" not in psrc, True)
-check("S64 the P-9 chart-width cap RETIRED (it cut the bg below the rows = the field spill)",
-      "CHART_WIDTH_IN_PIXELS" not in psrc, True)
+check("S64 the P-9 width-cap stays retired (no cap cuts a background below its rows)",
+      "if(w > cap)" not in psrc, True)
 check("S64 the P-6 measure fix + the P-9 fallback (the real font, resolved once, reported)",
       "if(!TextSetFont(g_font, P_FONT))" in psrc
       and 'g_font = "Consolas";' in psrc, True)
@@ -1935,10 +1935,10 @@ check("S65 P-9 the segment store is reset per-panel (the main's segments never l
       asrc.count("Panel_ResetSegs();") == 2, True)
 check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the machine = no wrong measure)",
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
-      and psrc.count("OBJPROP_FONT, g_font") == 3, True)
+      and psrc.count("OBJPROP_FONT, g_font") == 4, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.14"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.14"' in asrc, True)
+      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.15"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
@@ -1951,6 +1951,33 @@ check("S65 P-8 the dash row paints in DIM",
 check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
       all(x not in asrc + psrc + hsrc + dsrc
           for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
+
+print("=== S66: P-10 - the renderer-truth measure + the secondary fit rule (the user's field order) ===")
+psrc = open("Modules/Panel.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+check("S66 the measure asks the RENDERER (a real off-screen probe label, OBJPROP_XSIZE)",
+      'string pn = OBJ_P + "MEAS";' in psrc
+      and "ObjectGetInteger(0, pn, OBJPROP_XSIZE)" in psrc
+      and "OBJPROP_XDISTANCE, -2000" in psrc, True)
+check("S66 the fallback chain: label measure -> TextGetSize scaled by the screen DPI -> the constant",
+      "long dpi = TerminalInfoInteger(TERMINAL_SCREEN_DPI);" in psrc
+      and "(double)dpi / 96.0" in psrc
+      and "if(g_charw < 4) g_charw = 4;" in psrc, True)
+check("S66 the renderer measure is the advance source (lx drives g_charw first)",
+      psrc.index("ObjectGetInteger(0, pn, OBJPROP_XSIZE)") < psrc.index("TerminalInfoInteger(TERMINAL_SCREEN_DPI)"), True)
+check("S66 the placement fit rule: side by side when it fits, BELOW the main when it does not",
+      "int sideX = 8 + g_mainW + 12;" in psrc
+      and "if(chartW > 400 && sideX + wSec > chartW - 4)" in psrc
+      and "{ x0 = 8; y0 = 8 + g_mainH + 8; }" in psrc, True)
+check("S66 the main's height is known to the placement (g_mainH set at Panel_Paint)",
+      "g_mainH = (n > P_MAXROWS ? P_MAXROWS : n) * P_ROWH + 14;" in psrc, True)
+check("S66 the height law is content-driven and covers its rows (rows x 17 + 14, unchanged)",
+      "int h = n * P_ROWH + 14;" in psrc, True)
+check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
+      "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
+      and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
+check("S66 the version advanced to 5.15 (the build identified on sight)",
+      '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read(), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
