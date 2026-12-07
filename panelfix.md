@@ -666,6 +666,46 @@ dialog shows the comment after each input line):
   six new labels byte-exact, six old texts retired, names untouched,
   defaults untouched, P-12's panel row intact, the 5.16 version).
 
+### P-14 THE RESOLUTION LAW (the user's v5.16 screenshots, 2026-11-24 - "still getting text out of panel background... set that no matter what is the resolution of the monitor it will properly show" - BUILT)
+The v5.16 header proved the build, and the text STILL spilled: the bg
+was 118x~4+30 = ~505 px while the rows visibly rendered ~7.1-7.6
+px/char. THE PATTERN ACROSS BOTH FIELD MACHINES: the raw reports (the
+P-10 label XSIZE measure AND TextGetSize) come back in NOMINAL-96
+units, while MT5 renders object text at the SYSTEM scale - the 200%
+machine rendered ~1.8-2x the report; the 96-dpi machine renders 1x
+(= the report). THE v5.16 DEFECT (precise): the label-XSIZE path
+returned its raw report EARLY - the DPI factor existed only on the
+TextGetSize fallback path, which never ran.
+- THE FIX: Panel_MeasureChar unified - the raw report is collected
+  from BOTH sources (label XSIZE first, then TextGetSize), then ONE
+  DPI factor is applied to it: g_charw = ceil(raw x dpi/96). On the
+  200% machine: ~4 x 2 = ~8 px/char = the true render. On 96-dpi
+  machines: 8 x 1 = 8 (identity - nothing changes). The factor makes
+  the budgets land in TRUE rendered pixels on ANY monitor - the
+  user's resolution order, implemented.
+- HONEST SCOPE NOTE: the budgets (118/101) stay the user's word; with
+  the TRUE advance (~8 px/char) the two panels need ~1850 px side by
+  side - on narrower windows the P-10 fit rule stacks the secondary
+  BELOW the main (designed, disclosed). The row HEIGHT is untouched
+  (the screenshots show the glyphs fitting their 17 px rows on the
+  scaled machine too - only the WIDTH math was lying).
+- THE FIELD TOOL: the version advanced 5.16 -> 5.17.
+- status: BUILT; 320/320 decision + hunt ALL PASS (the S70 checks: the
+  unified raw report, the factor-before-scale order, the dead v5.16
+  early-return leak, the 5.17 version). Balance + ASCII clean.
+- THE VERIFICATION AMENDMENT (the user's order: "check what you
+  applied is correct... and it will now solve properly"): the math
+  re-derived per monitor (96/125/150/200% - all COVER, the per-char
+  ceil over-rounds safely) - AND the pass caught one more real
+  defect: the SEGMENT ADVANCE still used the raw unscaled API, so on
+  the 200% machine the colored words ([SELL] + the money) would have
+  OVERLAPPED once a forecast/trade row went live, even with the
+  backgrounds fixed. FIXED: g_dpiF is stored at measure time (before
+  every return incl. the no-measure path) and the segment advance
+  rides the same factor - one law everywhere (widths, dashes,
+  segments all speak rendered pixels). 322/322 + hunt ALL PASS (two
+  new S70 checks).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

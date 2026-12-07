@@ -1938,8 +1938,8 @@ check("S65 P-9 the font resolves with a Consolas fallback (no Cascadia on the ma
       "if(!TextSetFont(g_font, P_FONT))" in psrc and 'g_font = "Consolas";' in psrc
       and psrc.count("OBJPROP_FONT, g_font") == 4, True)
 check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14",
-      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.16"' in asrc, True)
+      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.17"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
       auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
@@ -1978,7 +1978,7 @@ check("S66 Panel_Draw takes the y0 origin (both panels placeable)",
       "int Panel_Draw(string pfx, int x0, int y0, bool strip," in psrc
       and psrc.count("y0 + 4 + i * P_ROWH") == 3, True)
 check("S66 the version advanced to 5.15 (the build identified on sight)",
-      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read(), True)
+      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read(), True)
 
 print("=== S67: P-11 - the TF column (the user's table-indent law, mirrored + wired) ===")
 psrc = open("Modules/Panel.mqh").read()
@@ -2055,8 +2055,8 @@ check("S67 the composers are BYTE-UNTOUCHED (the pad is display-only)",
 check("S67 the P-2 row stays 67 chars (the pad is the display join, not the format)",
       len("M5 -A [SELL] E:XXXX.XX L:X.XX SL:XXXX.XX TP:XXXX.XX P:$XX.XX D:~XXB"), 67)
 check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
-      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.16"' in asrc, True)
+      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.17"' in asrc, True)
 
 print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
 asrc = open("AUTOBOT.mq5").read()
@@ -2096,8 +2096,30 @@ check("S69 the defaults are untouched (false/false/false/false/true/865001)",
 check("S69 the panel row still speaks TrailStop (P-12 intact)",
       '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
 check("S69 the build is 5.16 (the dialog + the header identify it on sight)",
-      '#define AB_VER  "5.16"' in open("Modules/AutoVer.mqh").read()
-      and '#property version     "5.16"' in asrc, True)
+      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.17"' in asrc, True)
+
+print("=== S70: P-14 - the resolution law (report x DPI factor = true pixels on ANY monitor) ===")
+psrc = open("Modules/Panel.mqh").read()
+check("S70 the raw report is collected from BOTH sources (label XSIZE then TextGetSize)",
+      "int raw = 0;" in psrc and "if(lx > 0) raw = (int)lx;" in psrc
+      and "if(TextGetSize(probe, pw, ph) && pw > 0) raw = (int)pw;" in psrc, True)
+check("S70 THE P-14 LAW: the factor precedes the scale, the scale feeds g_charw (both paths)",
+      psrc.index("double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);")
+      < psrc.index("g_charw = (int)((raw * f + plen - 1) / plen);")
+      and "g_charw = (int)((raw * f + plen - 1) / plen);" in psrc
+      and "double f = (dpi > 0 ? (double)dpi / 96.0 : 1.0);" in psrc, True)
+check("S70 no early return skips the factor (the old v5.16 leak is dead)",
+      "g_charw = (int)((lx + plen - 1) / plen);" not in psrc, True)
+check("S70 the segment advances ride the SAME factor (the colored words never overlap on scaled machines)",
+      "double g_dpiF   = 1.0;" in psrc
+      and "g_dpiF = f;" in psrc
+      and "sx += (int)(sw * g_dpiF);" in psrc, True)
+check("S70 g_dpiF is set BEFORE the no-measure return (the constant path keeps the factor too)",
+      psrc.index("g_dpiF = f;") < psrc.index("if(raw <= 0) return;"), True)
+check("S70 the 5.17 build (the header identifies it on sight)",
+      '#define AB_VER  "5.17"' in open("Modules/AutoVer.mqh").read()
+      and '#property version     "5.17"' in open("AUTOBOT.mq5").read(), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
