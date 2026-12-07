@@ -433,7 +433,7 @@ public:
       if(MathAbs(wantTp - pTp) < _Point/2 && MathAbs(wantSl - pSl) < _Point/2) return;
       if(trade.PositionModify(ticket, wantSl, wantTp))
         {
-         lastEvent = "trade: stops synced to the forecast (SL " +
+         lastEvent = "trade: stops synced (SL " +
                      DoubleToString(wantSl, _Digits) + " TP " + DoubleToString(wantTp, _Digits) + ")";
          Journal_Log("TRADE", tfName + " stops synced: SL " + DoubleToString(wantSl, _Digits) +
                      " TP " + DoubleToString(wantTp, _Digits),

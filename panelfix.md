@@ -670,3 +670,31 @@ HONEST NOTES on record:
     (the grid is absolute).
   - visually verified only via the /tmp mock - the user's F7 + eyes
     remain the final gate.
+
+### P-19 FINE TUNES FROM THE LIVE SCREENSHOT (2026-12-07)
+User rulings (AskUser): S/c = the vote tally (votes/5), appended to the RUNNING
+forecast event only; AUTOTRADING event text fix = strip the double prefix +
+compress "stops synced to the forecast" -> "stops synced"; cross-panel leak =
+fix now, one line, zero behavior change.
+CHANGES (4 files):
+  Modules/Decision.mqh  the running lastEvent becomes
+      "running a/Nb <r>R  S/c: v/5"      (f.votes, live, no hardcode)
+  Modules/Hands.mqh     "trade: stops synced to the forecast (SL " -> "trade: stops synced (SL "
+      (the exact row that was clipped on screen; makes it ~50 chars)
+  AUTOBOT.mq5  1) ComposeAuto strips a leading "trade: " from the Hands event
+      before prefixing (the composer adds "trade: " itself - previously every
+      Hands event that started with "trade: " doubled it on the panel);
+      2) UpdateSecondary calls Panel_ResetSegs() before composing - the
+      secondary PLAN row at main-index 11 previously painted the MAIN panel's
+      forecast-contract segments ("M5 -B [BUY] ... P:$.. D:~..") on top of
+      "M30  tree: none live" - a cross-panel segment-store leak, now impossible.
+GATES: sims 287/287 (P-17 base); hunt ALL PASS; grammar 0 errors; ASCII/LF.
+NOT IN THIS CHANGE: journal wording (the "stops synced" journal line keeps the
+full sentence); no other event text; trading logic untouched. Built from the
+user-rolled-back main (eeb2a99, P-17) - the P-18/P-18.1 records are NOT part
+of this base and land only if the user re-merges that work.
+RESIDUALS (user must F7-rebuild): the picture predates P-17 (no hairlines/
+air-rows/coverage chrome) - a REBUILD of this terminal is required before
+these tunes are visible; the clipped BYPASSED-lot gates row wraps by the
+P-17 coverage law on the current build (it is composer content, never
+trimmed by us).
