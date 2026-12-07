@@ -637,6 +637,15 @@ pad is the DISPLAY JOIN).
   both). 307/307 decision + hunt ALL PASS (the S67 mirror: 23 cases +
   the table-law property + the wiring + the byte-untouched proofs).
 
+### P-12 THE STATUS LABEL (the user's word, 2026-11-24 - "just this, no functions or nothing will change" - BUILT)
+The AUTOTRADING status row's first label "Place SL:" becomes
+"TrailStop:" - THE WORD ONLY. The mapping is untouched: it still reads
+the SAME InpTrailFollow input (trail-follow), on/off logic unchanged,
+position/order/length unchanged. No function moves.
+- status: BUILT on the user's word; verified by the S68 check + the
+  unchanged S65 P-5 wiring checks (the live-input wiring assertions
+  updated to the new label word).
+
 ### FUTURE (the user's stated intent, not yet proposed - no spec yet):
 - the panel HEIGHT part of the geometry pass: the user originally
   said they would set "panel width with the heights width" - the

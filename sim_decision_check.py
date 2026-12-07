@@ -1890,8 +1890,9 @@ check("S64 the P-4 word/money segments wired for forecast AND trade rows",
       and 'void SegMoneyRow(int n, string &r[], color &c[], string row,' in asrc, True)
 check("S64 the P-4 secondary sweep (enforced in the painter since P-9)",
       "if(cols[i] != CLR_HEAD)" in psrc, True)
-check("S64 the P-5 status row (the user's words, live inputs, one row)",
-      '"Place SL: " + (InpTrailFollow ? "on" : "off") +' in asrc
+check("S64 the P-5 status row (the user's words, live inputs, one row; P-12: the first label is TrailStop)",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      and '"Place SL"' not in asrc
       and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
       and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc, True)
 
@@ -1941,7 +1942,7 @@ check("S65 P-9 the binary is identifiable on sight: the header reads AB_VER 5.14
       and '#property version     "5.15"' in asrc, True)
 auto = asrc.split("void ComposeAuto")[1]   # the P-5 placement order lives INSIDE ComposeAuto
 check("S65 P-5 the placement order: AUTOTRADING header -> status row -> trade rows",
-      auto.index('"A U T O T R A D I N G"') < auto.index('"Place SL: "')
+      auto.index('"A U T O T R A D I N G"') < auto.index('"TrailStop: "')
       < auto.index("SegMoneyRow(n, rows, cols,"), True)
 check("S65 P-6 the secondary sits at the UNCHANGED offset (8 + main + 12)",
       "8 + g_mainW + 12" in psrc, True)
@@ -2025,8 +2026,8 @@ cases = [
     ("    votes: already aligned", "    votes: already aligned"),
     ("XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30",
      "XAUUSDm | metals | OPEN | spread 200 pts | sv 03:16:30"),
-    ("Place SL: on | Auto Trading: on | Health Trail: on",
-     "Place SL: on | Auto Trading: on | Health Trail: on"),
+    ("TrailStop: on | Auto Trading: on | Health Trail: on",
+     "TrailStop: on | Auto Trading: on | Health Trail: on"),
     ("AUTOBOT v5.15", "AUTOBOT v5.15"),
     ("market is closed - will open on 2026.12.07 01:05", "market is closed - will open on 2026.12.07 01:05"),
     ("---", "---"),
@@ -2056,6 +2057,18 @@ check("S67 the P-2 row stays 67 chars (the pad is the display join, not the form
 check("S67 P-11 rides the 5.15 build (one compile proves both fixes)",
       '#define AB_VER  "5.15"' in open("Modules/AutoVer.mqh").read()
       and '#property version     "5.15"' in asrc, True)
+
+print("=== S68: P-12 - the status label word (the user's word: 'Place SL' -> 'TrailStop') ===")
+asrc = open("AUTOBOT.mq5").read()
+check("S68 the label word is TrailStop, wired to the SAME InpTrailFollow input",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc, True)
+check("S68 no 'Place SL' remains anywhere in the MQL", "Place SL" not in asrc, True)
+check("S68 no function moved - one wiring line each, dim row, below the AUTOTRADING header",
+      '"TrailStop: " + (InpTrailFollow ? "on" : "off") +' in asrc
+      and '" | Auto Trading: " + (InpAutoTrade ? "on" : "off") +' in asrc
+      and '" | Health Trail: " + (InpHealthMonitor ? "on" : "off")' in asrc
+      and 'cols[n] = CLR_DIM; n++;' in asrc
+      and asrc.index('"TrailStop: "') > asrc.index('"A U T O T R A D I N G"'), True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

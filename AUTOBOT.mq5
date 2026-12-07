@@ -307,9 +307,9 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
    //    3 switches in the user's fixed order, ONE row for all 3 TFs,
    //    all dim incl. the on/off words; the states are read LIVE at
    //    every paint (nothing stored, nothing hardcoded)
-   rows[n] = "Place SL: " + (InpTrailFollow ? "on" : "off") +
-             " | Auto Trading: " + (InpAutoTrade ? "on" : "off") +
-             " | Health Trail: " + (InpHealthMonitor ? "on" : "off");
+   rows[n] = "TrailStop: " + (InpTrailFollow ? "on" : "off") +   // P-12: the label word
+             " | Auto Trading: " + (InpAutoTrade ? "on" : "off") +  // only - the SAME input
+             " | Health Trail: " + (InpHealthMonitor ? "on" : "off"); // (InpTrailFollow), no function
    cols[n] = CLR_DIM; n++;
    for(int i=0; i<3; i++)
      {
