@@ -629,3 +629,37 @@ shape (want can ease below ask for a buy / above bid for a sell on a
 NOT fixed; reported to the user for a ruling. Journal wording
 untouched; no door order changed; trail-OFF path byte-identical
 (the rail only refuses adoptions).
+
+---
+
+## FIX-P22 (user-ordered, 2026-12-07): THE SCALED RUNNER
+
+User approved the +0.5R break-even lock and 1 ATR guard after the worked
+example. The threshold remains based on the forecast entry and birth risk:
+a triggered trade must have a closed bar at >= +0.5R. TrailFollow must be
+on. Once armed, the existing persisted ratchetOn flag keeps the guard active
+through a pullback below +0.5R and across a restored forecast. The guard
+uses the best favorable CLOSED-bar extreme minus/plus the current ATR.
+
+The lock uses the matched tracked position's actual open price, not the
+forecast entry. Hands checks ticket, symbol, magic, direction and birth
+before providing that price each decision tick. Auto mode without a matched
+position does not invent a fill; advisor-only mode uses forecast entry.
+Lock and guard compete with the existing chandelier wall, never loosen the
+SL, and the lock is checked independently against the quote/minimum stop
+distance (so an invalid guard cannot block an otherwise valid lock).
+Nonpositive quotes refuse candidates on both sides. An unavailable or
+invalid lock may be retried while armed. Existing exit-door order and
+journal/panel wording are unchanged. The off-side TP finding remains out
+of scope, pending a separate ruling.
+
+The decision sim mirrors these rules with a modeled quote and configurable
+stop distance; S67 covers threshold, actual-fill lock, buy/sell, pullback,
+restore, delayed fill, invalid candidates, minimum distance and trail OFF.
+Decision sim 313/313, hunt ALL PASS, Decision and Hands tree-sitter C++
+grammar 0 errors, ASCII/LF, diff check clean. AUTOBOT.mq5 has the same five
+pre-existing tree-sitter errors for MQL input syntax; this is not an MQL
+compiler. Sim is not a broker execution test. MetaEditor F7 and a terminal
+restart after merge remain required; no live result is claimed. Broker
+rejections, freeze rules, spreads, fees and slippage can defeat a desired
+break-even result. AB_VER is not changed.

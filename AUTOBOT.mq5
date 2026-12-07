@@ -486,6 +486,8 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
+   // Supply only the fill of the position coupled to this forecast.
+   for(int i=0; i<3; i++) g_dec[i].lockEntry = g_hands[i].LockEntry(g_dec[i]);
    // Ch5: the decision turns fires into validated forecasts (advisor only)
    g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
    g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);

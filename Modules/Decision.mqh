@@ -48,7 +48,7 @@
 #define DC_ER_LVL   0.30    // cleanliness vote threshold
 #define DC_TRLBUF   0.30    // the breath beyond the chandelier line (trail-follow; the SL-buffer philosophy)
 #define DC_MINAGE   3       // the swap door: ages 1-2 are protected; first swap at bar 3's close
-#define DC_RAT_AT   1.0     // the profit ratchet arms at +1R (the user's law)
+#define DC_RAT_AT   0.5     // scaled runner arms at a closed +0.5R
 #define DC_RAT_K    1.0     // the ratchet wall: 1.0 x ATR behind the best price seen
 #define DC_WH_RAIL  0.3     // the health slider's floor: 0.3 x ATR beyond the water mark
 
@@ -85,6 +85,7 @@ public:
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
+   double   lockEntry;    // matched broker fill, or forecast entry in advisor mode; 0 = unavailable
    bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
@@ -94,6 +95,7 @@ public:
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
       healthOn = a_health;
+      lockEntry = 0;
       lastEyeDir = 0;
       lastWitBar = 0;
       ZeroF();
@@ -546,20 +548,18 @@ public:
       if(trailOn)
         {
          double cand = (f.dirn > 0 ? ch - DC_TRLBUF*atr : ch + DC_TRLBUF*atr);
-         //--- THE PROFIT RATCHET (v5.13, the user's law): past +1R the
-         //    wall follows the best price seen (1.0 x ATR room) - the
-         //    chandelier's 2.5 ATR lag plus its pre-entry window cannot
-         //    protect a winner the user's size. The better wall wins;
-         //    never-behind stays the law of both stages.
-         if(f.trigged && curR >= DC_RAT_AT && f.waterMark > 0)
+         //--- SCALED RUNNER: arm on a closed +0.5R, then stay armed
+         //    through pullbacks and restarts. The watermark is the best
+         //    favorable extreme of closed bars, not the best close.
+         if(f.trigged && !f.ratchetOn && curR >= DC_RAT_AT && f.waterMark > 0)
            {
-            if(!f.ratchetOn)
-              {
-               f.ratchetOn = true;
-               Journal_Log("SYSTEM", tfName + " RATCHET armed at " + SR(curR) +
-                           "R - the wall follows the best price (1.0 x ATR room)",
-                           "the profit ratchet (v5.13): much closer, locks much more");
-              }
+            f.ratchetOn = true;
+            Journal_Log("SYSTEM", tfName + " RATCHET armed at " + SR(curR) +
+                        "R - the wall follows the best price (1.0 x ATR room)",
+                        "the profit ratchet (v5.13): much closer, locks much more");
+           }
+         if(f.trigged && f.ratchetOn && f.waterMark > 0)
+           {
             double candR = (f.dirn > 0 ? f.waterMark - DC_RAT_K*atr
                                        : f.waterMark + DC_RAT_K*atr);
             if(f.dirn > 0 && candR > cand) cand = candR;
@@ -577,11 +577,24 @@ public:
          long   minD   = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
          if(minD < 0) minD = 0;
          double rail   = (double)minD * _Point;
-         bool offSide  = (f.dirn > 0 ? (cand >= pxSide - rail)
-                                     : (cand <= pxSide + rail));
-         if(!offSide && ((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl)))
+         bool offSide  = (pxSide <= 0 || (f.dirn > 0 ? (cand >= pxSide - rail)
+                                                      : (cand <= pxSide + rail)));
+         double best = f.sl;
+         if(!offSide && ((f.dirn > 0 && cand > best) || (f.dirn < 0 && cand < best)))
+            best = cand;
+         // A guard can be off-side after a fast pullback while entry is
+         // still valid. Check the lock separately; never loosen the wall.
+         if(f.trigged && f.ratchetOn && lockEntry > 0)
            {
-            f.sl = cand;
+            bool lockOffSide = (pxSide <= 0 || (f.dirn > 0 ? lockEntry >= pxSide - rail
+                                                            : lockEntry <= pxSide + rail));
+            if(!lockOffSide && ((f.dirn > 0 && lockEntry > best) ||
+                                (f.dirn < 0 && lockEntry < best)))
+               best = lockEntry;
+           }
+         if(best != f.sl)
+           {
+            f.sl = best;
             ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
            }
         }

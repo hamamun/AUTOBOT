@@ -69,6 +69,21 @@ public:
                  == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
      }
 
+   // Only a tracked position belonging to this forecast may supply the
+   // lock price. No order in auto mode means no assumed broker fill.
+   double LockEntry(CDecision &dec)
+     {
+      if(!dec.f.live) return(0);
+      if(ticket == 0) return(enabled ? 0 : dec.f.entry);  // advisor-only forecast
+      if(bornAt != dec.f.born || !PositionSelectByTicket(ticket)) return(0);
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         PositionGetInteger(POSITION_MAGIC) != magic) return(0);
+      ENUM_POSITION_TYPE kind = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      if((dec.f.dirn > 0 && kind != POSITION_TYPE_BUY) ||
+         (dec.f.dirn < 0 && kind != POSITION_TYPE_SELL)) return(0);
+      return(PositionGetDouble(POSITION_PRICE_OPEN));
+     }
+
    //----------------------------------------------------------------
    // THE UPDATE - the coupling law, every tick and every heartbeat
    //----------------------------------------------------------------
