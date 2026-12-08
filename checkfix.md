@@ -663,3 +663,38 @@ compiler. Sim is not a broker execution test. MetaEditor F7 and a terminal
 restart after merge remain required; no live result is claimed. Broker
 rejections, freeze rules, spreads, fees and slippage can defeat a desired
 break-even result. AB_VER is not changed.
+
+---
+
+## FIX-P23 (user-ordered, 2026-12-07): NEW-ORDER FILTERS
+
+Two inputs: timeframe dropdown None (default), M5, M15, M30; and score
+threshold dropdown 1..5 (default 1). The hands refuse new market and
+pending orders if the slot matches the timeframe or the declaration's
+votes are <= the threshold. Forecasts are still produced. The existing
+forecast gate already refuses below 2/5, so default 1 adds no effective
+score restriction. Each blocked forecast/reason is journaled once while
+running, without spending a broker order attempt.
+
+On either filter change, all AUTOBOT pending orders for this account,
+symbol and the three configured magic numbers are cancelled, not manual or
+other-symbol orders. Existing positions are not cancelled by the filter;
+they continue on the normal forecast management path. A deleted pending's
+forecast birth is persisted as suppressed, so it cannot be re-placed. The
+change/cancel marker survives restarts, retries failures, checks server
+retcode and order disappearance, and blocks new orders while unresolved.
+It handles tracked full/partial fill races by position identifier and
+continues to manage a found position. An unfilled forecast is paused while
+cancellation is unresolved; a tracked position continues normal lifecycle
+management. Parameter-change deinitialization persists forecasts and
+tickets before reinitialization. Initial setup assumes the earlier defaults
+None/1; invalid score or unavailable filter memory fails initialization.
+
+Gates: independent filter behavior model 73/73, decision mirror 313/313,
+hunt ALL PASS, diff check clean. C++ tree-sitter reports 0 errors on changed
+MQL modules and on the main file after stripping MQL's input keyword; this
+is not MetaEditor. No MT5 compiler or broker integration was available.
+Cancellation can fail, or a pending can fill during cancellation; a live
+terminal test is required. The earlier two TrailStop findings (historic
+forming-bar extreme after SL walk; PositionModify retcode handling) remain
+unfixed and PR #46 must not be treated as merge-ready on these gates.

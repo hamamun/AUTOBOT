@@ -33,6 +33,26 @@
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 
+enum ENUM_BLOCK_TF
+  {
+   BLOCK_NONE = 0,  // None
+   BLOCK_M5   = 1,  // M5
+   BLOCK_M15  = 2,  // M15
+   BLOCK_M30  = 3   // M30
+  };
+
+enum ENUM_BLOCK_SCORE
+  {
+   BLOCK_SCORE_1 = 1, // 1/5 and below
+   BLOCK_SCORE_2 = 2, // 2/5 and below
+   BLOCK_SCORE_3 = 3, // 3/5 and below
+   BLOCK_SCORE_4 = 4, // 4/5 and below
+   BLOCK_SCORE_5 = 5  // 5/5 and below
+  };
+
+input ENUM_BLOCK_TF InpBlockTF = BLOCK_NONE;       // Do not allow trade: timeframe
+input ENUM_BLOCK_SCORE InpBlockScore = BLOCK_SCORE_1; // Do not allow trade: score and below
+
 input bool InpSecondaryPanel = false;   // Show Secondary Panel
 input bool InpBypassRisk     = false;   // Bypass Risk Enable:
 input bool InpAutoTrade      = false;   // Auto Trading Enable:
@@ -311,6 +331,7 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
+   if(InpBlockScore < 1 || InpBlockScore > 5) return(INIT_PARAMETERS_INCORRECT);
    // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
    // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
    // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
@@ -424,6 +445,12 @@ int OnInit()
                   "the persistence law: the eye never leaves the chart");
      }
 
+   // Configure each slot after restore, before any new order can be sent.
+   // A filter change marks cancellation work durably, even across restart.
+   for(int i=0; i<3; i++)
+      if(!g_hands[i].ConfigureFilters((int)InpBlockTF, (int)InpBlockScore, g_dec[i]))
+         return(INIT_FAILED);
+
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
 
@@ -453,6 +480,14 @@ int OnInit()
 
 void OnDeinit(const int reason)
   {
+   if(reason == REASON_PARAMETERS)
+     {
+      // MT5 reinitializes on input changes: snapshot live forecasts and
+      // tickets before the new filter settings decide pending cancellation.
+      for(int i=0; i<3; i++)
+        { g_dec[i].Persist(); g_hands[i].PersistTicket(); }
+      GlobalVariablesFlush();
+     }
    g_lastDeinit = reason;               // a chart switch comes back through OnInit
    g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
    EventKillTimer();
@@ -488,10 +523,13 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
    // Supply only the fill of the position coupled to this forecast.
    for(int i=0; i<3; i++) g_dec[i].lockEntry = g_hands[i].LockEntry(g_dec[i]);
-   // Ch5: the decision turns fires into validated forecasts (advisor only)
-   g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
-   g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);
-   g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState);
+   // Cancel filter-change pendings before judging their forecasts. A
+   // refused cancellation pauses an unfilled slot until it is resolved;
+   // an already-open position continues through the normal decision path.
+   for(int i=0; i<3; i++)
+      if(g_hands[i].CancelFilterPendings(g_dec[i]) ||
+         (g_hands[i].ticket > 0 && PositionSelectByTicket(g_hands[i].ticket)))
+         g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);
    // Ch5.7: the hands act ONLY on the live declared forecasts above
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);

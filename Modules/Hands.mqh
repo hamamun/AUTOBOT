@@ -50,6 +50,10 @@ public:
    datetime lastTryBar;     // one attempt per closed bar
    datetime bornAt;         // v5.13: the birth bar the tracked order belongs to
 
+   int      blockTF, blockScore;
+   datetime blockedNoticeBorn;
+   string   blockedNoticeReason;
+   ulong    lastCancelAttempt;
    CTrade   trade;
 
    void Configure(int a_slot, string a_name, long a_magic, bool a_enabled)
@@ -58,6 +62,8 @@ public:
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
       prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0;
+      blockTF = 0; blockScore = 1; blockedNoticeBorn = 0;
+      blockedNoticeReason = ""; lastCancelAttempt = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -67,6 +73,174 @@ public:
       else                                    trade.SetTypeFilling(ORDER_FILLING_RETURN);
       hedgeOK = ((ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE)
                  == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+     }
+
+   // These keys are per account, symbol and magic/TF, separate from the
+   // forecast persistence keys. The pending cancellation marker survives a
+   // reinitialization or crash until all owned pending orders are gone.
+   string FilterKey(string suffix)
+     {
+      return("AF_" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_" +
+             _Symbol + "_" + IntegerToString(magic) + "_" + suffix);
+     }
+
+   bool ConfigureFilters(int tfBlock, int scoreBlock, CDecision &dec)
+     {
+      blockTF = tfBlock; blockScore = scoreBlock;
+      string tfKey = FilterKey("tf"), scoreKey = FilterKey("score");
+      if(StringLen(FilterKey("cancel")) > 63 || StringLen(FilterKey("score")) > 63)
+        { Print("AUTOBOT: filter memory key too long; refusing initialization"); return(false); }
+      // Before these inputs existed, the effective defaults were none/1.
+      int oldTF = (GlobalVariableCheck(tfKey) ? (int)GlobalVariableGet(tfKey) : 0);
+      int oldScore = (GlobalVariableCheck(scoreKey) ? (int)GlobalVariableGet(scoreKey) : 1);
+      if(oldTF != blockTF || oldScore != blockScore)
+         if(GlobalVariableSet(FilterKey("cancel"), 1) == 0) return(false);
+      if(GlobalVariableSet(tfKey, blockTF) == 0 || GlobalVariableSet(scoreKey, blockScore) == 0)
+         return(false);
+      GlobalVariablesFlush();
+      CancelFilterPendings(dec);
+      return(true);
+     }
+
+   bool AdoptFilterFill(CDecision &dec, long filledId)
+     {
+      if(filledId <= 0) return(false);
+      for(int j=PositionsTotal()-1; j>=0; j--)
+        {
+         ulong pt = PositionGetTicket(j);
+         if(pt == 0 || PositionGetInteger(POSITION_IDENTIFIER) != filledId ||
+            PositionGetString(POSITION_SYMBOL) != _Symbol ||
+            PositionGetInteger(POSITION_MAGIC) != magic) continue;
+         bool newlyAdopted = (ticket != pt);
+         ticket = pt; posId = filledId;
+         if(newlyAdopted)
+           {
+            lastEvent = "trade: pending filled during filter change";
+            Journal_Log("TRADE", tfName + " pending filled during filter change",
+                        "the position continues under forecast management");
+           }
+         if(dec.f.live && dec.f.branch == "ALT" && !dec.f.trigged)
+           {
+            dec.f.trigged = true;
+            dec.f.waterMark = dec.f.entry;
+            dec.f.lastEvent = "TRIGGERED at pending - contract live";
+           }
+         return(true);
+        }
+      return(false);
+     }
+
+   // Returns false while cancellation is outstanding. Positions are never
+   // deleted here. Retries also run with auto-trading disabled or closed.
+   bool CancelFilterPendings(CDecision &dec)
+     {
+      string cancelKey = FilterKey("cancel");
+      if(!GlobalVariableCheck(cancelKey)) return(true);
+      ulong now = GetTickCount64();
+      if(lastCancelAttempt > 0 && now - lastCancelAttempt < 1000) return(false);
+      lastCancelAttempt = now;
+      bool waiting = false;
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong t = OrderGetTicket(i);
+         if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+            OrderGetInteger(ORDER_MAGIC) != magic) continue;
+         // A partially filled pending may already have an open position.
+         if(t == pendTicket)
+            AdoptFilterFill(dec, OrderGetInteger(ORDER_POSITION_ID));
+         // Persist before sending the delete: a crash must not re-place it.
+         if(dec.f.live && dec.f.branch == "ALT")
+           {
+            if(GlobalVariableSet(FilterKey("skip"), (double)dec.f.born) == 0) return(false);
+            GlobalVariablesFlush();
+           }
+         bool sent = trade.OrderDelete(t);
+         uint ret = trade.ResultRetcode();
+         if(sent && ret == TRADE_RETCODE_DONE && !OrderSelect(t))
+           {
+            // Keep the tracked ticket until history confirms whether any
+            // volume filled before deletion (including a partial fill).
+            lastEvent = "trade: pending canceled (filter changed)";
+            Journal_Log("TRADE", tfName + " pending canceled: filter changed",
+                        "the filter change cancels pending orders");
+           }
+         else
+           {
+            waiting = true;
+            lastEvent = "trade: filter cancel FAILED " + IntegerToString((int)ret) + " (retry)";
+            Journal_Log("TRADE", tfName + " filter cancel failed: " + IntegerToString((int)ret),
+                        "pending cancellation retries; it can still fill");
+           }
+        }
+      // A tracked order may have filled during cancellation or while the
+      // EA was restarting. Do not treat a vanished pending as a new signal.
+      if(pendTicket > 0 && !OrderSelect(pendTicket))
+        {
+         ulong old = pendTicket;
+         if(!HistoryOrderSelect(old)) return(false);
+         ENUM_ORDER_STATE st = (ENUM_ORDER_STATE)HistoryOrderGetInteger(old, ORDER_STATE);
+         long filledId = HistoryOrderGetInteger(old, ORDER_POSITION_ID);
+         bool anyFill = (st == ORDER_STATE_FILLED || st == ORDER_STATE_PARTIAL || filledId > 0);
+         if(anyFill)
+           {
+            // Find the position created by this order, not another position
+            // that happens to have the same magic number.
+            if(filledId <= 0) return(false);
+            bool found = AdoptFilterFill(dec, filledId);
+            if(!found)
+              {
+               // It may already have opened and closed before we saw it.
+               // A closing deal is proof; otherwise wait for visibility.
+               bool closed = false;
+               if(HistorySelectByPosition((ulong)filledId))
+                  for(int j=HistoryDealsTotal()-1; j>=0; j--)
+                    {
+                     ulong deal = HistoryDealGetTicket(j);
+                     if(deal == 0) continue;
+                     ENUM_DEAL_ENTRY ent = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal, DEAL_ENTRY);
+                     if(ent == DEAL_ENTRY_OUT || ent == DEAL_ENTRY_OUT_BY)
+                       { closed = true; break; }
+                    }
+               if(!closed) return(false);
+               JournalClosed(filledId, "filter change");
+               if(dec.f.live) dec.ForceRetire("the filled pending already closed - the story follows its order");
+              }
+           }
+         else if(st != ORDER_STATE_CANCELED && st != ORDER_STATE_EXPIRED &&
+                 st != ORDER_STATE_REJECTED)
+            return(false);
+         if(dec.f.live && dec.f.branch == "ALT")
+           {
+            if(GlobalVariableSet(FilterKey("skip"), (double)dec.f.born) == 0) return(false);
+            GlobalVariablesFlush();
+           }
+         pendTicket = 0;
+        }
+      if(waiting) return(false);
+      GlobalVariableDel(cancelKey);
+      GlobalVariablesFlush();
+      return(true);
+     }
+
+   bool FilterAllows(CDecision &dec)
+     {
+      string why = "";
+      if(blockTF == slot+1) why = tfName + " filter";
+      else if(dec.f.votes <= blockScore)
+         why = "score " + IntegerToString(dec.f.votes) + "/5 (blocked through " +
+               IntegerToString(blockScore) + "/5)";
+      else if(GlobalVariableCheck(FilterKey("skip")) &&
+              (datetime)GlobalVariableGet(FilterKey("skip")) == dec.f.born)
+         why = "pending canceled after filter change";
+      if(why == "") return(true);
+      lastEvent = "trade blocked: " + why;
+      if(blockedNoticeBorn != dec.f.born || blockedNoticeReason != why)
+        {
+         Journal_Log("TRADE", tfName + " trade blocked: " + why,
+                     "filters prevent a new order, not forecast management");
+         blockedNoticeBorn = dec.f.born; blockedNoticeReason = why;
+        }
+      return(false);
      }
 
    // Only a tracked position belonging to this forecast may supply the
@@ -89,6 +263,10 @@ public:
    //----------------------------------------------------------------
    void Update(CDecision &dec, EClockState clk)
      {
+      // A tracked open position remains on the normal management path
+      // while an unrelated pending is being cancelled. Without a tracked
+      // position, wait: the pending may have just filled.
+      if(!CancelFilterPendings(dec) && ticket == 0) return;
       //--- life-sign detection FIRST (works even while disabled, so a
       //    mid-flight enable never opens an old forecast by surprise)
       bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
@@ -330,6 +508,8 @@ public:
    //----------------------------------------------------------------
    void OpenFor(CDecision &dec)
      {
+      if(GlobalVariableCheck(FilterKey("cancel"))) return;
+      if(!FilterAllows(dec)) return;
       //--- close-only symbols: never open, still able to close
       if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE)
          != SYMBOL_TRADE_MODE_FULL)
