@@ -13,7 +13,7 @@
 import math
 
 DC_MINAGE = 3
-DC_RAT_AT = 1.0
+DC_RAT_AT = 0.5
 DC_RAT_K = 1.0
 DC_WH_RAIL = 0.3
 HN_AT = 0.5
@@ -310,21 +310,33 @@ def run_live(eye, f, dec, age):
     # THE TRAIL WALK (v5.10): improving ONLY - never behind its best stop
     if dec["trail"]:
         cand = ch - DC_TRLBUF * atr if f.dirn > 0 else ch + DC_TRLBUF * atr
-        #--- THE PROFIT RATCHET (v5.13, the user's law): past +1R the wall
-        #    follows the best price seen (1.0 x ATR room); the better wall
-        #    wins; never-behind stays the law of both stages.
-        if f.trigged and curR >= DC_RAT_AT and f.waterMark > 0:
-            if not f.ratchetOn:
-                f.ratchetOn = True
-                dec["journal"].append(("SYSTEM", "M5 RATCHET armed at %sR - the wall follows the best price (1.0 x ATR room)" % SR(curR)))
+        if f.trigged and not f.ratchetOn and curR >= DC_RAT_AT and f.waterMark > 0:
+            f.ratchetOn = True
+            dec["journal"].append(("SYSTEM", "M5 RATCHET armed at %sR - the wall follows the best price (1.0 x ATR room)" % SR(curR)))
+        if f.trigged and f.ratchetOn and f.waterMark > 0:
             candR = f.waterMark - DC_RAT_K * atr if f.dirn > 0 else f.waterMark + DC_RAT_K * atr
             if f.dirn > 0 and candR > cand:
                 cand = candR
             if f.dirn < 0 and candR < cand:
                 cand = candR
-        if (f.dirn > 0 and cand > f.sl) or (f.dirn < 0 and cand < f.sl):
-            f.sl = cand
-            compose_line(f)   # THE LINES: the forecast row shows the CURRENT wall
+        #--- THE OFF-SIDE RAIL (v5.14, the user's law): a candidate off the
+        #    trade's side of price is REFUSED - the resting broker wall is
+        #    the truth. The sim's price reference = the forming bar's close
+        #    (the nearest thing to a book quote); stops distance defaults to 0.
+        pxSide  = eye["r"][0]["close"]
+        rail = max(0, dec.get("stopsDistance", 0))
+        offSide = pxSide <= 0 or ((cand >= pxSide - rail) if f.dirn > 0 else (cand <= pxSide + rail))
+        best = f.sl
+        if not offSide and ((f.dirn > 0 and cand > best) or (f.dirn < 0 and cand < best)):
+            best = cand
+        lock = dec.get("lockEntry", f.entry)  # explicitly 0 if auto fill is unavailable
+        lockOffSide = pxSide <= 0 or ((lock >= pxSide - rail) if f.dirn > 0 else (lock <= pxSide + rail))
+        if f.trigged and f.ratchetOn and lock > 0 and not lockOffSide:
+            if (f.dirn > 0 and lock > best) or (f.dirn < 0 and lock < best):
+                best = lock
+        if best != f.sl:
+            f.sl = best
+            compose_line(f)
 
     #--- THE HEALTH SLIDER (v5.13, the user's law): the living target. The
     #    TP fluctuates WITH the forecast's health - gradually, back and
@@ -360,6 +372,7 @@ def run_live(eye, f, dec, age):
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
         f.trigged = True
+        f.waterMark = f.entry      # v5.14: the mark starts at the trigger (was: stale seed)
         f.lastEvent = "TRIGGERED at pending - contract live"
         return "TRIGGERED"
 
@@ -1534,7 +1547,7 @@ check("S55b armed at +1.34R (the spec's own case)", v, "RUNNING")
 check("S55b the wall = W - 1.0 ATR = 3711.8 (spec arithmetic)", round(f.sl, 2), 3711.80)
 check("S55b the forecast row shows the CURRENT wall (THE LINES)",
       ("SL:3711.80" in f.line, "TP:3744.00" in f.line), (True, True))
-# S55c: below +1R the ratchet is silent (the chandelier candidate decides)
+# S55c: below +0.5R the ratchet is silent (the chandelier candidate decides)
 f = F()
 f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
 f.entry = 3700.0; f.sl = 3688.8; f.tp = 3744.0; f.lots = 0.1; f.trigged = True
@@ -1543,9 +1556,9 @@ f.death = 3650.0; f.born = 1000; f.durBars = 10
 f.birthTp = 3744.0; f.waterMark = 3713.0
 f.birthConf = 2; f.birthHealth = 1
 dec = slider_dec(); dec["health"] = False; dec["trail"] = True
-v = run_live(mk_eye(atr=4.0, vdir=1, r1=bar(3710.0, 3713.0, 3709.5, 3711.0),
-                    r0=bar(3711.0, 3712.0, 3710.2, 3711.5)), f, dec, 2)
-check("S55c below +1R: the ratchet is silent (0.98R < 1R)",
+v = run_live(mk_eye(atr=4.0, vdir=1, r1=bar(3704.0, 3705.5, 3703.5, 3705.0),
+                    r0=bar(3705.0, 3705.5, 3704.5, 3705.2)), f, dec, 2)
+check("S55c below +0.5R: the ratchet is silent",
       (f.ratchetOn, round(f.sl, 2),
        sum(1 for x in dec["journal"] if "RATCHET armed" in x[1])),
       (False, 3688.80, 0))
@@ -1943,6 +1956,139 @@ check("S65 P-8 the dash row paints in DIM",
 check("S65 THE STANDING ASSURANCE: no screenshot number exists in any MQL file",
       all(x not in asrc + psrc + hsrc + dsrc
           for x in ["3681.019", "3692.927", "3645.374", "3662.654", "3660.000", "3670.000"]), True)
+
+
+print("=== S66: THE OFF-SIDE RAIL + THE TRIGGER RESEED (v5.14, the user's law) ===")
+# F-1 (v5.14): a candidate wall that would sit off the trade's side of
+# price (or inside the broker's min stop distance) is REFUSED - the resting
+# broker wall is the truth; never-behind is not violated by refusing.
+# BUY: deep same-bar give-back, the ratchet candidate lands ABOVE price
+f = F()
+f.live = True; f.dirn = 1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3695.0; f.tp = 3744.0; f.lots = 0.2; f.trigged = True
+f.riskDist = 5.0; f.oneRmoney = 100.0; f.tpMoney = 880.0
+f.death = 3650.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3744.0; f.waterMark = 3712.0
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+eye = mk_eye(vdir=1, atr=2.0,
+             r1=bar(3706.2, 3707.2, 3705.8, 3706.0),   # c1 = +1.2R, hi < waterMark
+             r0=bar(3706.0, 3706.3, 3704.0, 3705.0))   # give-back bar, pxSide = 3705.0
+v = run_live(eye, f, dec, 2)
+check("S66a armed (RUNNING)", v, "RUNNING")
+check("S66a off-side guard refused; valid entry lock applied", round(f.sl, 2), 3700.00)
+check("S66a the ratchet still ARMED (journal row written)", f.ratchetOn, True)
+# Without the rail the old code adopted 3710.00; the new runner can
+# separately apply a valid entry lock while refusing the off-side guard.
+# SELL: candR dips BELOW the current price on a huge bar (atr 4.0 > 2.93)
+f = F()
+f.live = True; f.dirn = -1; f.branch = "BASE"; f.grade = "A"; f.votes = 4
+f.entry = 3700.0; f.sl = 3705.0; f.tp = 3644.0; f.lots = 0.2; f.trigged = True
+f.riskDist = 5.0; f.oneRmoney = 100.0; f.tpMoney = 880.0
+f.death = 3760.0; f.born = 1000; f.durBars = 10
+f.birthTp = 3644.0; f.waterMark = 3660.0
+f.birthConf = 2; f.birthHealth = 1
+dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+eye = mk_eye(atr=7.0,
+             r1=bar(3672.0, 3676.0, 3666.0, 3669.0),   # c1 = +6.2R; r1.low > wm, mark holds
+             r0=bar(3670.5, 3671.0, 3667.5, 3668.0))   # pxSide 3668; candR 3667 < candC 3673.1 -> ratchet wins
+v = run_live(eye, f, dec, 2)
+check("S66b RUNNING (no touch doors)", v, "RUNNING")
+check("S66b off-side guard refused; valid entry lock applied", round(f.sl, 2), 3700.00)
+# F-2 (v5.14): THE WATER MARK STARTS AT THE TRIGGER (the v5.13 law as
+# written) - the stale declaration seed must be dropped at the re-kiss.
+dec = new_dec(); f = alt_forecast(False)
+f.dirn = 1; f.entry = 3680.0; f.sl = 3670.0; f.tp = 3702.0
+f.riskDist = 10.0; f.oneRmoney = 10.0; f.tpMoney = 22.0
+f.death = 3650.0; f.waterMark = 3705.0    # stale seed from the fire bar
+eye = mk_eye(vdir=1,
+             r1=bar(3675.0, 3675.5, 3673.5, 3674.5),
+             r0=bar(3674.5, 3680.4, 3673.8, 3679.5))   # high >= entry -> the re-kiss fires
+v = run_live(eye, f, dec, 2)
+check("S66c the pending triggered", v, "TRIGGERED")
+check("S66c the water mark reset to the ENTRY at the trigger", round(f.waterMark, 2), 3680.00)
+# source pins (the suite reconciles code vs record)
+dsrc = open("Modules/Decision.mqh").read()
+check("S66 the off-side rail exists in Decision.mqh", "THE OFF-SIDE RAIL (v5.14" in dsrc, True)
+check("S66 the water mark starts at the trigger in Decision.mqh", "f.waterMark = f.entry;" in dsrc, True)
+
+
+print("=== S67: scaled runner ===")
+# Buy: threshold is based on forecast risk, lock uses the actual fill.
+f = ratchet_forecast(); dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+dec["lockEntry"] = 3700.4
+eye = mk_eye(atr=10.0, vdir=1, r1=bar(3702, 3703, 3701, 3702.49),
+             r0=bar(3702.49, 3703, 3702.4, 3702.7))
+run_live(eye, f, dec, 2)
+check("S67 below half-R does not arm", (f.ratchetOn, f.sl), (False, 3695.0))
+eye = mk_eye(atr=10.0, vdir=1, r1=bar(3702, 3703, 3701, 3702.5),
+             r0=bar(3702.5, 3703, 3702.4, 3702.7))
+run_live(eye, f, dec, 2)
+check("S67 at half-R locks actual fill when guard is weaker", (f.ratchetOn, f.sl), (True, 3700.4))
+check("S67 arming row once", sum("RATCHET armed" in x[1] for x in dec["journal"]), 1)
+# A close below +0.5R: narrower ATR lets the already armed guard improve.
+eye = mk_eye(atr=2.0, vdir=1, r1=bar(3702, 3703, 3701.8, 3702.0),
+             r0=bar(3702, 3702.5, 3701.8, 3702.1))
+run_live(eye, f, dec, 3)
+check("S67 guard continues below threshold", round(f.sl, 2), 3701.0)
+# Restore an armed forecast, then tighten again without a second announcement.
+gv = {}; dec["f"] = f; gv_persist(gv, dec)
+f2 = F(); restored = slider_dec(); restored["f"] = f2; restored["health"] = False; restored["trail"] = True
+restored["lockEntry"] = 3700.4
+gv_restore(gv, restored, 3)
+eye = mk_eye(atr=1.5, vdir=1, r1=bar(3702, 3703, 3701.8, 3702.0),
+             r0=bar(3702, 3702.5, 3701.8, 3702.1))
+run_live(eye, f2, restored, 4)
+check("S67 restored guard remains active below threshold", (f2.ratchetOn, round(f2.sl, 2)), (True, 3701.5))
+check("S67 restored guard does not reannounce", sum("RATCHET armed" in x[1] for x in restored["journal"]), 0)
+# Sell mirror uses closed lows; fill is below forecast entry.
+f = ratchet_forecast(); f.dirn = -1; f.sl = 3705; f.tp = 3644; f.birthTp = 3644
+f.death = 3760; f.waterMark = 3699.5
+dec = slider_dec(); dec["lastEyeDir"] = -1; dec["health"] = False; dec["trail"] = True; dec["lockEntry"] = 3699.6
+eye = mk_eye(atr=10, vdir=-1, closes=[3700]*12,
+             r1=bar(3698, 3699, 3697, 3697.5), r0=bar(3697.5, 3697.6, 3697, 3697.3))
+run_live(eye, f, dec, 2)
+check("S67 sell arms and locks actual fill", (f.ratchetOn, f.sl), (True, 3699.6))
+eye = mk_eye(atr=2, vdir=-1, closes=[3700]*12,
+             r1=bar(3698, 3698.2, 3697, 3698), r0=bar(3698, 3698.2, 3697.5, 3697.9))
+run_live(eye, f, dec, 3)
+check("S67 sell guard continues below threshold", round(f.sl, 2), 3699.0)
+# Missing fill: never invent one in auto mode; later availability enables lock.
+f = ratchet_forecast(); dec = slider_dec(); dec["health"] = False; dec["trail"] = True; dec["lockEntry"] = 0
+eye = mk_eye(atr=10, vdir=1, r1=bar(3702, 3703, 3701, 3702.5),
+             r0=bar(3702.5, 3703, 3702.4, 3702.7))
+run_live(eye, f, dec, 2)
+check("S67 unavailable fill does not invent lock", (f.ratchetOn, f.sl), (True, 3695.0))
+dec["lockEntry"] = 3700.4
+run_live(eye, f, dec, 2)
+check("S67 delayed fill locks when available", f.sl, 3700.4)
+# Both candidates off-side: retain existing SL and retry on later ticks.
+f = ratchet_forecast(); dec = slider_dec(); dec["health"] = False; dec["trail"] = True; dec["lockEntry"] = 3700.4
+f.waterMark = 3712
+eye = mk_eye(atr=2, vdir=1, r1=bar(3702, 3703, 3701, 3702.5),
+             r0=bar(3702.5, 3703, 3699.8, 3700.2))
+run_live(eye, f, dec, 2)
+check("S67 off-side guard and lock both refused", (f.ratchetOn, f.sl), (True, 3695.0))
+# Broker minimum distance can refuse a lock even while price is profitable.
+f = ratchet_forecast(); dec = slider_dec(); dec["health"] = False; dec["trail"] = True
+dec["lockEntry"] = 3700.4; dec["stopsDistance"] = 2.5
+eye = mk_eye(atr=10, vdir=1, r1=bar(3702, 3703, 3701, 3702.5),
+             r0=bar(3702.5, 3703, 3702.4, 3702.7))
+run_live(eye, f, dec, 2)
+check("S67 broker distance refuses too-close lock", (f.ratchetOn, f.sl), (True, 3695.0))
+dec["stopsDistance"] = 1.0
+run_live(eye, f, dec, 2)
+check("S67 lock retries when broker distance permits", f.sl, 3700.4)
+# Runner is entirely disabled by the existing trail input.
+f = ratchet_forecast(); dec = slider_dec(); dec["health"] = False; dec["trail"] = False; dec["lockEntry"] = 3700.4
+eye = mk_eye(atr=10, vdir=1, r1=bar(3702, 3703, 3701, 3702.5),
+             r0=bar(3702.5, 3703, 3702.4, 3702.7))
+run_live(eye, f, dec, 2)
+check("S67 trail off does not arm or lock", (f.ratchetOn, f.sl), (False, 3695.0))
+dsrc = open("Modules/Decision.mqh").read(); hsrc = open("Modules/Hands.mqh").read(); asrc = open("AUTOBOT.mq5").read()
+check("S67 MQL threshold and persistent armed guard", "#define DC_RAT_AT   0.5" in dsrc and "f.trigged && f.ratchetOn && f.waterMark > 0" in dsrc, True)
+check("S67 matched position supplies fill", "bornAt != dec.f.born" in hsrc and "POSITION_PRICE_OPEN" in hsrc and "g_hands[i].LockEntry(g_dec[i])" in asrc, True)
+check("S67 invalid quotes refuse both sides", "pxSide <= 0 ||" in dsrc, True)
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))

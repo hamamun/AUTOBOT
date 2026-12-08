@@ -8,9 +8,8 @@
 //|   session timetable (SymbolInfoSessionTrade) crossed with the    |
 //|   SERVER clock (TimeCurrent). It ticks on every call; the        |
 //|   timetable is RE-READ on every call (no stale cache - v2's      |
-//|   awake-clock sin is banned). PC time (TimeLocal) is used ONLY   |
-//|   to translate the next-open stamp for human display, always     |
-//|   marked as an approximation.                                    |
+//|   awake-clock sin is banned). PC time is used for next-open      |
+//|   display and the user-requested local calendar history.         |
 //| Rule 2 - ONE OWNER: every time variable/method of the whole EA   |
 //|   lives here. The panel and the orchestrator only READ.          |
 //| Rule 3 - TIMEZONE IN THE NAME: sv* = server, pc* = PC.           |
@@ -44,6 +43,25 @@ bool        g_clkPrimed = false;         // first read sets state without a fake
 datetime    g_svNextOpen = 0;
 string      g_clkNote = "";
 string      g_clkSvClock = "--:--:--";   // live server clock text (display reads)
+
+// User-requested PC calendar window for history only; this never changes
+// the broker session clock. TimeTradeServer is an estimate based on the
+// computer clock. On a daylight-saving change within the day, a single
+// current offset may not reconstruct the earlier boundary exactly.
+bool Clock_PcHistoryWindow(datetime &svFrom, datetime &svUntil, string &pcDate)
+  {
+   datetime pcNow = TimeLocal();
+   datetime svNow = TimeTradeServer();
+   pcDate = TimeToString(pcNow, TIME_DATE);
+   if(pcNow <= 0 || svNow <= 0 || !TerminalInfoInteger(TERMINAL_CONNECTED)) return(false);
+   datetime pcMidnight = StringToTime(pcDate + " 00:00:00");
+   long offset = (long)pcNow - (long)svNow;
+   svFrom = (datetime)((long)pcMidnight - offset);
+   svUntil = (datetime)((long)svFrom + 86400);
+   return(true);
+  }
+
+ulong Clock_MonotonicMs() { return(GetTickCount64()); }
 
 string Clock_StateText(EClockState st)
   {

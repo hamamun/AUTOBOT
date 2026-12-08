@@ -565,3 +565,251 @@ F7 = the oracle. v5.13 = FIX-1..7. PR only on the user's word.
 *This file is the gate: a fix here is BUILDABLE only on the user's word.*
 
 
+
+
+---
+
+## FIX-P21 (user-ordered, built 2026-12-07): THE OFF-SIDE RAIL + THE TRIGGER RESEED (v5.14)
+
+**The user's law (his words, 2026-12-07):** "at the order placement sl will be
+set by autobot as per forecast declared sl price. fine. then price goes to
+profit ... and after certain point sl move to closer to profit it might be
+over open price cause price already move ahead and such way each closing
+bar it should forward not backward to guard the profit."
+
+**Found in the functional check (both F-1/F-2 from the trail-follow audit):**
+
+F-1 (the rail was missing). The ratchet/chandelier adoption was
+`cand > f.sl` (buy) / `cand < f.sl` (sell) - nothing stopped the
+candidate from landing OFF the trade's side of price after a >=1-ATR
+give-back from the water mark (buy: wall ABOVE price; sell: wall BELOW
+price) or closer than the broker's minimum stop distance. The wire then
+gets SL>ask / SL<bid -> broker rejects -> f.sl kept the impossible
+level -> the next tick's touch door fired -> the forecast recorded
+"STOPPED at the wall" while the broker position was still open -> the
+retirement sweep closed at market. Wall-stop claim vs real fill
+diverged - the displayed-R-lies class.
+
+F-2 (the stale seed). The water mark seeded at DECLARATION
+(eye.r[1]'s extreme) and never re-seeded at the ALT trigger - the
+spec's own law ("the mark starts walking at the trigger") was not
+implemented. Paper extremes of a resting pending were carried into the
+trade's life.
+
+**The build (Modules/Decision.mqh, both order doors untouched):**
+1. THE OFF-SIDE RAIL (in THE TRAIL WALK, right before adoption):
+   pxSide = BID (buy) / ASK (sell); rail = SYMBOL_TRADE_STOPS_LEVEL * _Point
+   (clamped >= 0). A candidate with cand >= pxSide - rail (buy) /
+   cand <= pxSide + rail (sell) is REFUSED - not adopted, not composed,
+   never reaches the wire. Never-behind is not violated by refusing:
+   the old (legal, resting) wall stands; the touch door exits at the
+   wall that exists.
+2. THE TRIGGER RESEED (ALT trigger block): f.waterMark = f.entry
+   (was: the stale fire-bar extreme). ratchetOn is untouched
+   (one arm row per trade, unchanged law).
+
+**SIM mirror (sim_decision_check.py):** the ported run_live carries the
+same rail (pxSide = the forming bar's close; stops level modelled 0) and
+the same trigger reseed. NEW S66 coverage:
+  S66a buy, deep same-bar give-back -> off-side ratchet candidate
+        REFUSED, f.sl keeps the birth stop, the ratchet still arms;
+  S66b sell mirror (atr 7.0: candR = wm+ATR beats the chandelier cand,
+        still refused), f.sl keeps the birth stop, result RUNNING;
+  S66c ALT re-kiss -> f.waterMark == f.entry after TRIGGERED (was the
+        stale 3705.0);
+  S66 pins: "THE OFF-SIDE RAIL (v5.14" and "f.waterMark = f.entry;"
+        present in Decision.mqh.
+
+**GATES:** sim 296/296 (287 prior + S66); hunt ALL PASS; grammar 0
+errors; ASCII/LF.
+
+**NOT IN THIS CHANGE:** the health slider's TP has the SAME off-side
+shape (want can ease below ask for a buy / above bid for a sell on a
+>0.3-ATR new-high bar while the score is ~0) - found during the build,
+NOT fixed; reported to the user for a ruling. Journal wording
+untouched; no door order changed; trail-OFF path byte-identical
+(the rail only refuses adoptions).
+
+---
+
+## FIX-P22 (user-ordered, 2026-12-07): THE SCALED RUNNER
+
+User approved the +0.5R break-even lock and 1 ATR guard after the worked
+example. The threshold remains based on the forecast entry and birth risk:
+a triggered trade must have a closed bar at >= +0.5R. TrailFollow must be
+on. Once armed, the existing persisted ratchetOn flag keeps the guard active
+through a pullback below +0.5R and across a restored forecast. The guard
+uses the best favorable CLOSED-bar extreme minus/plus the current ATR.
+
+The lock uses the matched tracked position's actual open price, not the
+forecast entry. Hands checks ticket, symbol, magic, direction and birth
+before providing that price each decision tick. Auto mode without a matched
+position does not invent a fill; advisor-only mode uses forecast entry.
+Lock and guard compete with the existing chandelier wall, never loosen the
+SL, and the lock is checked independently against the quote/minimum stop
+distance (so an invalid guard cannot block an otherwise valid lock).
+Nonpositive quotes refuse candidates on both sides. An unavailable or
+invalid lock may be retried while armed. Existing exit-door order and
+journal/panel wording are unchanged. The off-side TP finding remains out
+of scope, pending a separate ruling.
+
+The decision sim mirrors these rules with a modeled quote and configurable
+stop distance; S67 covers threshold, actual-fill lock, buy/sell, pullback,
+restore, delayed fill, invalid candidates, minimum distance and trail OFF.
+Decision sim 313/313, hunt ALL PASS, Decision and Hands tree-sitter C++
+grammar 0 errors, ASCII/LF, diff check clean. AUTOBOT.mq5 has the same five
+pre-existing tree-sitter errors for MQL input syntax; this is not an MQL
+compiler. Sim is not a broker execution test. MetaEditor F7 and a terminal
+restart after merge remain required; no live result is claimed. Broker
+rejections, freeze rules, spreads, fees and slippage can defeat a desired
+break-even result. AB_VER is not changed.
+
+---
+
+## FIX-P23 (user-ordered, 2026-12-07): NEW-ORDER FILTERS
+
+Two inputs: timeframe dropdown None (default), M5, M15, M30; and score
+threshold dropdown 1..5 (default 1). The hands refuse new market and
+pending orders if the slot matches the timeframe or the declaration's
+votes are <= the threshold. Forecasts are still produced. The existing
+forecast gate already refuses below 2/5, so default 1 adds no effective
+score restriction. Each blocked forecast/reason is journaled once while
+running, without spending a broker order attempt.
+
+On either filter change, all AUTOBOT pending orders for this account,
+symbol and the three configured magic numbers are cancelled, not manual or
+other-symbol orders. Existing positions are not cancelled by the filter;
+they continue on the normal forecast management path. A deleted pending's
+forecast birth is persisted as suppressed, so it cannot be re-placed. The
+change/cancel marker survives restarts, retries failures, checks server
+retcode and order disappearance, and blocks new orders while unresolved.
+It handles tracked full/partial fill races by position identifier and
+continues to manage a found position. An unfilled forecast is paused while
+cancellation is unresolved; a tracked position continues normal lifecycle
+management. Parameter-change deinitialization persists forecasts and
+tickets before reinitialization. Initial setup assumes the earlier defaults
+None/1; invalid score or unavailable filter memory fails initialization.
+
+Gates: independent filter behavior model 73/73, decision mirror 313/313,
+hunt ALL PASS, diff check clean. C++ tree-sitter reports 0 errors on changed
+MQL modules and on the main file after stripping MQL's input keyword; this
+is not MetaEditor. No MT5 compiler or broker integration was available.
+Cancellation can fail, or a pending can fill during cancellation; a live
+terminal test is required. The earlier two TrailStop findings (historic
+forming-bar extreme after SL walk; PositionModify retcode handling) remain
+unfixed and PR #46 must not be treated as merge-ready on these gates.
+
+---
+
+## FIX-P24 (user-ordered, 2026-12-07): SECONDARY TRADING HISTORY
+
+At the bottom of the secondary panel add Today and All rows: S, T, W, L,
+BE and P/L in the account's currency. S counts declared M5/M15/M30 signals
+in the existing symbol journal. The journal is shared across accounts and
+installations, not account-tagged: a note identifies this limitation. No
+journal -> S:--, not a fabricated zero. Historical journal PC dates are
+those actually recorded, including any old PC time-zone settings.
+
+T/W/L/BE/P/L use the currently logged-in account's available MT5 history,
+for this symbol and the configured three entry magic numbers. Group entry
+and exit deals by position ID, including manual exits whose deal magic can
+be zero. A position counts once only when fully closed; partial closes of
+an open position are excluded. P/L includes available deal profit, swap,
+commission and fee attached to the position; account-level unassociated
+charges and archived/missing trades are not invented. Result classification
+uses account-currency precision; T=W+L+BE. Today attributes an entire
+position to its final close date, so a cross-day partial close can differ
+from an app which counts closing fills separately. All means available
+history, not guaranteed complete historical data.
+
+The user checked the mobile app and requested the MT5 PC's local calendar
+for Today, without a separate time-zone input. Journal signals use pc_time.
+MT5 trade-deal timestamps are server time: MarketClock derives a local-day
+window from TimeLocal and estimated TimeTradeServer. No connected clock ->
+Today trade fields show --. DST changes within the day, a wrong PC clock,
+a VPS in another zone, or mobile-specific display settings may differ. The
+mobile app's exact aggregation and timezone boundary were not verified;
+no exact Exness-match claim is made. The cache refreshes at most every ten
+seconds (and on day or connectivity change); the history is read-only and
+not used to make trading decisions. Secondary panel body rows remain dim.
+
+Gates: history model 19/19, filter model 73/73, decision mirror 313/313,
+hunt ALL PASS; grammar gate is not an MQL compiler. Live MetaEditor F7 and
+terminal/mobile comparison remain required. The two previously identified
+TrailStop blockers and separate TP-side issue remain unresolved. PR #46 is
+not merge-ready and no merge is authorized by this request.
+
+---
+
+## FIX-P25 (user-approved, 2026-12-07): STRUCTURED SYMBOL JOURNAL — PROVISIONAL
+
+New Common Files path: `AUTOBOT/Autobot <symbol>.csv`, one 69-column CSV
+for the three timeframes. Legacy event/what/why records remain, with extra
+structured records: forecast/settings, per-closed-bar observations, health
+components and TP proposals, SL proposals/refusals, order attempts and
+pending/position modifications with broker retcodes and readback, candidate
+position links, executable-quote observations, and available position deals
+and summaries. Record timestamps differ from the broker deal time. Blank
+means not recorded/unknown; quote ranges are observations while running,
+not a tick-complete high/low. File header mismatches are not overwritten;
+no old CSV is deleted. The user controls when to clear old files.
+
+Panel scope supersedes P24: account login AND server, chart symbol, M5/M15/
+M30, forecasts in the new CSV and positions whose linked forecast and
+recorded order match an entry deal. Orphan/re-adopted candidates without
+that proof are excluded. A saved pending may be recovered as a candidate
+from broker history on restart; its association must still pass the same
+order/entry test. All means available linked history, not all broker or
+manual trades. Each fully closed position is counted once; ambiguous
+reversals and currently open/partial positions are excluded. The local-day,
+DST, broker archival, cost association and mobile aggregation limitations
+in P24 still apply. Older unlinked positions are intentionally excluded.
+
+Important limitations: this is not a lossless event store. The retry queue
+is in RAM (512 rows), so a crash, full queue, or shutdown with unwritten
+rows can lose records. Short writes and incomplete tails stop further
+writing rather than blindly retrying; a corrupted file needs manual review.
+A crash exactly after an embedded newline may evade the tail check. Disk
+flush durability cannot be guaranteed. An unavailable/contended ID lock,
+expired/reset terminal globals, cloned terminal identity, or reused birth
+times can prevent or undermine uniqueness; unknown IDs make history show
+unavailable. Same-symbol instances must be tested for locking and ordering.
+The file is rescanned periodically; large histories may affect performance.
+Deals that appear late, missing/archived entry deals, a fill and close before
+the order or position was saved, partial fills and restart races can leave
+links or summaries missing. Actual commissions or fees without position IDs
+are not invented. Recovery can produce duplicate deal/summary rows; event
+keys permit downstream deduplication. Stop request acceptance is not the
+same as confirmed broker values; compare confirmation and actual fields.
+
+Gates at this revision: journal model/static checks 33/33, history model
+21/21, filter 73/73, decision 313/313, hunt ALL PASS; C++ grammar parsing
+reported no errors after preprocessing MQL input declarations. These are
+not MetaEditor compilation or broker/MT5 integration. Test file sharing,
+encoding and quote/newline handling, fills/partial fills, offline closes,
+restarts, broker rejection/readback, panel totals and long histories in a
+terminal. The previously reproduced forming-bar false stop, unchecked
+CTrade stop-sync behavior and separate TP-side issue remain unfixed. This
+is not a merge-ready or live-trading verification.
+
+### P25 recheck (still provisional)
+
+The swap journal instrumentation had added an unconditional legacy CLOSED
+message on the CTrade Boolean, even when the broker had not confirmed a
+close. It now records available structured deals and observations without
+adding that unsupported close claim; this does not change the existing swap
+execution behavior. The file writer now distinguishes an unavailable tail
+check from a genuinely incomplete tail and checks seek results; history
+also rejects an incomplete tail. Bar guards include the forecast sequence,
+bar calculations are labeled as pre-exit rather than confirmed changes,
+missing quotes are blank and the one-point ATR fallback is identified.
+Unused helper parameters were removed.
+
+Recheck: journal static/model 41/41, history 21/21, filter 73/73, decision
+313/313, hunt ALL PASS. A C++ shim compiled the journal/history with
+stubbed MQL APIs and checked scope/types; selected actual CSV function bodies
+also passed 2,000 ASCII roundtrips and malformed-record tests under a mocked
+file API. Grammar parsing was also rerun. These checks are not a MetaEditor
+compile and do not run real MQL APIs or broker behavior. F7 output and
+demo/terminal checks are still required; the prior limitations and blockers
+remain, and no merge is authorized.

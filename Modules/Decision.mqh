@@ -48,7 +48,7 @@
 #define DC_ER_LVL   0.30    // cleanliness vote threshold
 #define DC_TRLBUF   0.30    // the breath beyond the chandelier line (trail-follow; the SL-buffer philosophy)
 #define DC_MINAGE   3       // the swap door: ages 1-2 are protected; first swap at bar 3's close
-#define DC_RAT_AT   1.0     // the profit ratchet arms at +1R (the user's law)
+#define DC_RAT_AT   0.5     // scaled runner arms at a closed +0.5R
 #define DC_RAT_K    1.0     // the ratchet wall: 1.0 x ATR behind the best price seen
 #define DC_WH_RAIL  0.3     // the health slider's floor: 0.3 x ATR beyond the water mark
 
@@ -62,6 +62,7 @@ struct SForecast
    double   entry, sl, tp, lots, riskDist, oneRmoney, tpMoney;
    double   death;        // the story-death line (the falsifier)
    datetime born;
+   long     journalSeq;    // durable ID; 0 means no reliable journal link
    int      durBars;
    bool     trigged;      // ALT: the pending has been touched
    double   birthTp;      // v5.13: the target the forecast declared (the slider's ceiling)
@@ -84,7 +85,12 @@ public:
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
+   datetime historyBar, historyBorn; // last structured bar snapshot in this run
+   long historySeq;
+   datetime rejectedBar, rejectedBorn; // one off-side observation per bar
+   long rejectedSeq;
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
+   double   lockEntry;    // matched broker fill, or forecast entry in advisor mode; 0 = unavailable
    bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
@@ -94,8 +100,11 @@ public:
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
       healthOn = a_health;
+      lockEntry = 0;
       lastEyeDir = 0;
       lastWitBar = 0;
+      historyBar = 0; historyBorn = 0; historySeq = 0;
+      rejectedBar = 0; rejectedBorn = 0; rejectedSeq = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -109,7 +118,7 @@ public:
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
       f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
-      f.birthTp = 0; f.waterMark = 0; f.ratchetOn = false;
+      f.birthTp = 0; f.waterMark = 0; f.ratchetOn = false; f.journalSeq = 0;
       f.birthConf = 2; f.birthHealth = 1;
      }
 
@@ -404,7 +413,68 @@ public:
       f.waterMark = (dirn > 0 ? eye.r[1].high : eye.r[1].low);
       f.ratchetOn = false;
       hunt.NoteForecast(hunt.fireLvl, dur);
+      f.journalSeq=Journal_NextForecastSeq(tfName);
+      JournalForecastData();
       return(true);
+     }
+
+   // Structured records are observational only; they never select trades.
+   void JournalForecastData()
+     {
+      string r[]; string id=Journal_ForecastId(tfName,f.born,f.journalSeq);
+      Journal_New(r,"FORECAST_DATA",tfName,id);
+      r[J_EVENT_KEY]="FORECAST:"+id; r[J_SETTINGS]=g_journalSettings;
+      r[J_DIRECTION]=(f.dirn>0 ? "BUY" : "SELL"); r[J_BRANCH]=f.branch;
+      r[J_VOTES]=IntegerToString(f.votes); r[J_ENTRY]=DoubleToString(f.entry,_Digits);
+      r[J_LOTS]=DoubleToString(f.lots,8); r[J_BIRTH_SL]=DoubleToString(f.sl,_Digits);
+      r[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits); r[J_RISK]=DoubleToString(f.riskDist,_Digits);
+      r[J_DURATION]=IntegerToString(f.durBars); r[J_EXTRA]=f.voteTxt+" | "+f.gateTxt;
+      r[J_HEALTH_ON]=(healthOn ? "1":"0"); r[J_TRAIL_ON]=(trailOn ? "1":"0");
+      Journal_Emit(r);
+     }
+
+   void JournalBarData(CPerception &eye, int age, double atr, double c1)
+     {
+      if(f.born==historyBorn && f.journalSeq==historySeq && eye.r[1].time==historyBar) return;
+      historyBorn=f.born; historySeq=f.journalSeq; historyBar=eye.r[1].time;
+      string id=Journal_ForecastId(tfName,f.born,f.journalSeq);
+      string r[]; Journal_New(r,"BAR_SNAPSHOT",tfName,id);
+      r[J_EVENT_KEY]="BAR:"+id+":"+IntegerToString((long)eye.r[1].time);
+      r[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+      r[J_CLOSE]=DoubleToString(c1,_Digits); r[J_HIGH]=DoubleToString(eye.r[1].high,_Digits);
+      r[J_LOW]=DoubleToString(eye.r[1].low,_Digits); r[J_ATR]=DoubleToString(atr,_Digits);
+      r[J_WATER]=DoubleToString(f.waterMark,_Digits); r[J_OLD_SL]=DoubleToString(f.sl,_Digits);
+      r[J_OLD_TP]=DoubleToString(f.tp,_Digits); r[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits);
+      r[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+      r[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
+      double ch=Chandelier(eye,f.dirn);
+      r[J_CHANDELIER]=DoubleToString(ch,_Digits);
+      r[J_STOP_CANDIDATE]=DoubleToString(f.dirn>0 ? ch-DC_TRLBUF*atr : ch+DC_TRLBUF*atr,_Digits);
+      if(f.ratchetOn && f.waterMark>0)
+         r[J_RATCHET]=DoubleToString(f.dirn>0 ? f.waterMark-DC_RAT_K*atr : f.waterMark+DC_RAT_K*atr,_Digits);
+      r[J_AGE]=IntegerToString(age); r[J_DURATION]=IntegerToString(f.durBars);
+      r[J_HEALTH_ON]=(healthOn ? "1":"0"); r[J_TRAIL_ON]=(trailOn ? "1":"0");
+      r[J_TRIGGERED]=(f.trigged ? "1":"0");
+      r[J_PHASE]="bar observation before exit checks; calculated TP may not be applied";
+      if(eye.atr[1]<=0) r[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
+      if(healthOn && f.trigged && f.birthTp>0 && f.waterMark>0)
+        {
+         int ageL=(age<f.durBars ? age:f.durBars);
+         double conf=(eye.v.conf==2 ? 100.0 : (eye.v.conf==1 ? 50.0:0.0));
+         double health=(eye.v.health==0 ? 100.0 : (eye.v.health==1 ? 50.0:0.0));
+         double intact=(eye.v.intact ? 100.0:0.0);
+         double agePart=100.0*(1.0-(double)ageL/(double)MathMax(f.durBars,1));
+         double score=(conf+health+intact+agePart)/4.0;
+         double floorPx=f.waterMark+f.dirn*DC_WH_RAIL*atr;
+         double want=floorPx+(f.birthTp-floorPx)*score/100.0;
+         if(f.dirn>0) want=MathMin(MathMax(want,floorPx),f.birthTp);
+         else want=MathMax(MathMin(want,floorPx),f.birthTp);
+         r[J_CONF_PART]=DoubleToString(conf,2); r[J_HEALTH_PART]=DoubleToString(health,2);
+         r[J_INTACT_PART]=DoubleToString(intact,2); r[J_AGE_PART]=DoubleToString(agePart,2);
+         r[J_HEALTH_SCORE]=DoubleToString(score,2); r[J_TP_FLOOR]=DoubleToString(floorPx,_Digits);
+         r[J_WANT_TP]=DoubleToString(NormalizeDouble(want,_Digits),_Digits);
+        }
+      Journal_Emit(r);
      }
 
    string SR(double v)   // the honest R sign: "+0.87R", "-0.50R", "0.00R" - never "+-0.00R"
@@ -441,6 +511,8 @@ public:
          else
            { if(f.waterMark <= 0 || eye.r[1].low < f.waterMark) f.waterMark = eye.r[1].low; }
         }
+
+      JournalBarData(eye,age,atr,c1);
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
@@ -546,28 +618,72 @@ public:
       if(trailOn)
         {
          double cand = (f.dirn > 0 ? ch - DC_TRLBUF*atr : ch + DC_TRLBUF*atr);
-         //--- THE PROFIT RATCHET (v5.13, the user's law): past +1R the
-         //    wall follows the best price seen (1.0 x ATR room) - the
-         //    chandelier's 2.5 ATR lag plus its pre-entry window cannot
-         //    protect a winner the user's size. The better wall wins;
-         //    never-behind stays the law of both stages.
-         if(f.trigged && curR >= DC_RAT_AT && f.waterMark > 0)
+         //--- SCALED RUNNER: arm on a closed +0.5R, then stay armed
+         //    through pullbacks and restarts. The watermark is the best
+         //    favorable extreme of closed bars, not the best close.
+         if(f.trigged && !f.ratchetOn && curR >= DC_RAT_AT && f.waterMark > 0)
            {
-            if(!f.ratchetOn)
-              {
-               f.ratchetOn = true;
-               Journal_Log("SYSTEM", tfName + " RATCHET armed at " + SR(curR) +
-                           "R - the wall follows the best price (1.0 x ATR room)",
-                           "the profit ratchet (v5.13): much closer, locks much more");
-              }
+            f.ratchetOn = true;
+            Journal_Log("SYSTEM", tfName + " RATCHET armed at " + SR(curR) +
+                        "R - the wall follows the best price (1.0 x ATR room)",
+                        "the profit ratchet (v5.13): much closer, locks much more");
+           }
+         if(f.trigged && f.ratchetOn && f.waterMark > 0)
+           {
             double candR = (f.dirn > 0 ? f.waterMark - DC_RAT_K*atr
                                        : f.waterMark + DC_RAT_K*atr);
             if(f.dirn > 0 && candR > cand) cand = candR;
             if(f.dirn < 0 && candR < cand) cand = candR;
            }
-         if((f.dirn > 0 && cand > f.sl) || (f.dirn < 0 && cand < f.sl))
+         //--- THE OFF-SIDE RAIL (v5.14, the user's law): a candidate wall
+         //    that would sit off the trade's side of price (or closer than
+         //    the broker's minimum stop distance) is REFUSED - never
+         //    adopted, never shown on the forecast row, never handed to the
+         //    wire. The resting broker wall is the truth; the touch door
+         //    exits at the wall that actually exists. Never-behind is not
+         //    violated by refusing: the old wall stands.
+         double pxSide = (f.dirn > 0 ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                     : SymbolInfoDouble(_Symbol, SYMBOL_ASK));
+         long   minD   = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+         if(minD < 0) minD = 0;
+         double rail   = (double)minD * _Point;
+         bool offSide  = (pxSide <= 0 || (f.dirn > 0 ? (cand >= pxSide - rail)
+                                                      : (cand <= pxSide + rail)));
+         if(offSide && ((f.dirn>0 && cand>f.sl) || (f.dirn<0 && cand<f.sl)) &&
+            (rejectedBorn!=f.born || rejectedSeq!=f.journalSeq || rejectedBar!=eye.r[1].time))
            {
-            f.sl = cand;
+            rejectedBorn=f.born; rejectedSeq=f.journalSeq; rejectedBar=eye.r[1].time;
+            string no[]; Journal_New(no,"SL_REFUSED",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            no[J_OLD_SL]=DoubleToString(f.sl,_Digits); no[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits);
+            no[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            no[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
+            no[J_EXTRA]="off-side or inside broker minimum distance";
+            no[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+            Journal_Emit(no);
+           }
+         double best = f.sl;
+         if(!offSide && ((f.dirn > 0 && cand > best) || (f.dirn < 0 && cand < best)))
+            best = cand;
+         // A guard can be off-side after a fast pullback while entry is
+         // still valid. Check the lock separately; never loosen the wall.
+         if(f.trigged && f.ratchetOn && lockEntry > 0)
+           {
+            bool lockOffSide = (pxSide <= 0 || (f.dirn > 0 ? lockEntry >= pxSide - rail
+                                                            : lockEntry <= pxSide + rail));
+            if(!lockOffSide && ((f.dirn > 0 && lockEntry > best) ||
+                                (f.dirn < 0 && lockEntry < best)))
+               best = lockEntry;
+           }
+         if(best != f.sl)
+           {
+            string jr[]; Journal_New(jr,"SL_PROPOSAL",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            jr[J_OLD_SL]=DoubleToString(f.sl,_Digits); jr[J_WANT_SL]=DoubleToString(best,_Digits);
+            jr[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits); jr[J_ATR]=DoubleToString(atr,_Digits);
+            if(eye.atr[1]<=0) jr[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
+            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            jr[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
+            jr[J_PHASE]="forecast adopted; broker not yet confirmed"; Journal_Emit(jr);
+            f.sl = best;
             ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
            }
         }
@@ -600,6 +716,18 @@ public:
          if(MathAbs(want - f.tp) > _Point/2)
            {
             string was = DoubleToString(f.tp, _Digits);
+            string jr[]; Journal_New(jr,"HEALTH_TP",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            jr[J_HEALTH_SCORE]=DoubleToString(score,2); jr[J_CONF_PART]=DoubleToString(confT,2);
+            jr[J_HEALTH_PART]=DoubleToString(healthT,2); jr[J_INTACT_PART]=DoubleToString(intactT,2);
+            jr[J_AGE_PART]=DoubleToString(ageT,2); jr[J_ATR]=DoubleToString(atr,_Digits);
+            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_TP_FLOOR]=DoubleToString(floorPx,_Digits);
+            jr[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits); jr[J_OLD_TP]=was;
+            jr[J_WANT_TP]=DoubleToString(want,_Digits); jr[J_PHASE]="forecast proposal";
+            if(eye.atr[1]<=0) jr[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
+            jr[J_HEALTH_ON]="1"; jr[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+            jr[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            jr[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
+            Journal_Emit(jr);
             f.tp = want;
             double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
             double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
@@ -618,6 +746,10 @@ public:
          ((f.dirn < 0 && eye.r[0].low <= f.entry) || (f.dirn > 0 && eye.r[0].high >= f.entry)))
         {
          f.trigged = true;
+         //--- the water mark starts at the TRIGGER, not at the fire bar
+         //    (v5.14, the v5.13 law as written): a resting pending's paper
+         //    extremes are not the trade's life; R is measured from entry.
+         f.waterMark = f.entry;
          f.lastEvent = "TRIGGERED at pending - contract live";
          return;
         }
@@ -685,6 +817,7 @@ public:
       GlobalVariableSet(GVK("tpM"), f.tpMoney);
       GlobalVariableSet(GVK("death"), f.death);
       GlobalVariableSet(GVK("born"), (double)f.born);
+      GlobalVariableSet(GVK("jseq"), (double)f.journalSeq);
       GlobalVariableSet(GVK("dur"), f.durBars);
       GlobalVariableSet(GVK("trg"), (f.trigged ? 1 : 0));
       GlobalVariableSet(GVK("conf"), f.birthConf);
@@ -728,6 +861,7 @@ public:
       f.tpMoney  = GlobalVariableGet(GVK("tpM"));
       f.death    = GlobalVariableGet(GVK("death"));
       f.born     = (datetime)GlobalVariableGet(GVK("born"));
+      f.journalSeq = (GlobalVariableCheck(GVK("jseq")) ? (long)GlobalVariableGet(GVK("jseq")) : 0);
       f.durBars  = (int)GlobalVariableGet(GVK("dur"));
       f.trigged  = (GlobalVariableGet(GVK("trg")) > 0.5);
       f.birthConf= (int)GlobalVariableGet(GVK("conf"));
@@ -763,6 +897,7 @@ public:
          anyOut = true;
         }
       if(!anyOut) return(false);
+      Journal_PositionDeals(tfName,f.born,f.journalSeq,pid);
       Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
                   (profit >= 0 ? "+" : "") + DoubleToString(profit, 2) +
                   " (real) - closed while the terminal was off",

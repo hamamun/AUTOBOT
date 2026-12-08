@@ -49,7 +49,16 @@ public:
    int      tries;          // attempts spent on the current forecast
    datetime lastTryBar;     // one attempt per closed bar
    datetime bornAt;         // v5.13: the birth bar the tracked order belongs to
+   datetime positionBorn;   // birth of tracked position, kept through retirement
+   long positionSeq;        // structured forecast sequence for this position
+   double observedBest, observedWorst; // executable quotes observed while online
+   long observedPid;
+   bool observedGap;
 
+   int      blockTF, blockScore;
+   datetime blockedNoticeBorn;
+   string   blockedNoticeReason;
+   ulong    lastCancelAttempt;
    CTrade   trade;
 
    void Configure(int a_slot, string a_name, long a_magic, bool a_enabled)
@@ -57,7 +66,10 @@ public:
       slot = a_slot; tfName = a_name; magic = a_magic; enabled = a_enabled;
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
-      prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0;
+      prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0; positionBorn = 0; positionSeq = 0;
+      observedBest=0; observedWorst=0; observedPid=0; observedGap=false;
+      blockTF = 0; blockScore = 1; blockedNoticeBorn = 0;
+      blockedNoticeReason = ""; lastCancelAttempt = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -69,11 +81,283 @@ public:
                  == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
      }
 
+   // These keys are per account, symbol and magic/TF, separate from the
+   // forecast persistence keys. The pending cancellation marker survives a
+   // reinitialization or crash until all owned pending orders are gone.
+   string FilterKey(string suffix)
+     {
+      return("AF_" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_" +
+             _Symbol + "_" + IntegerToString(magic) + "_" + suffix);
+     }
+
+   bool ConfigureFilters(int tfBlock, int scoreBlock, CDecision &dec)
+     {
+      blockTF = tfBlock; blockScore = scoreBlock;
+      string tfKey = FilterKey("tf"), scoreKey = FilterKey("score");
+      if(StringLen(FilterKey("cancel")) > 63 || StringLen(FilterKey("score")) > 63)
+        { Print("AUTOBOT: filter memory key too long; refusing initialization"); return(false); }
+      // Before these inputs existed, the effective defaults were none/1.
+      int oldTF = (GlobalVariableCheck(tfKey) ? (int)GlobalVariableGet(tfKey) : 0);
+      int oldScore = (GlobalVariableCheck(scoreKey) ? (int)GlobalVariableGet(scoreKey) : 1);
+      if(oldTF != blockTF || oldScore != blockScore)
+         if(GlobalVariableSet(FilterKey("cancel"), 1) == 0) return(false);
+      if(GlobalVariableSet(tfKey, blockTF) == 0 || GlobalVariableSet(scoreKey, blockScore) == 0)
+         return(false);
+      GlobalVariablesFlush();
+      CancelFilterPendings(dec);
+      return(true);
+     }
+
+   bool AdoptFilterFill(CDecision &dec, long filledId)
+     {
+      if(filledId <= 0) return(false);
+      for(int j=PositionsTotal()-1; j>=0; j--)
+        {
+         ulong pt = PositionGetTicket(j);
+         if(pt == 0 || PositionGetInteger(POSITION_IDENTIFIER) != filledId ||
+            PositionGetString(POSITION_SYMBOL) != _Symbol ||
+            PositionGetInteger(POSITION_MAGIC) != magic) continue;
+         bool newlyAdopted = (ticket != pt);
+         ticket = pt; posId = filledId;
+         if(newlyAdopted) JournalPositionLink(dec,pt);
+         if(newlyAdopted)
+           {
+            lastEvent = "trade: pending filled during filter change";
+            Journal_Log("TRADE", tfName + " pending filled during filter change",
+                        "the position continues under forecast management");
+           }
+         if(dec.f.live && dec.f.branch == "ALT" && !dec.f.trigged)
+           {
+            dec.f.trigged = true;
+            dec.f.waterMark = dec.f.entry;
+            dec.f.lastEvent = "TRIGGERED at pending - contract live";
+           }
+         return(true);
+        }
+      return(false);
+     }
+
+   // Returns false while cancellation is outstanding. Positions are never
+   // deleted here. Retries also run with auto-trading disabled or closed.
+   bool CancelFilterPendings(CDecision &dec)
+     {
+      string cancelKey = FilterKey("cancel");
+      if(!GlobalVariableCheck(cancelKey)) return(true);
+      ulong now = GetTickCount64();
+      if(lastCancelAttempt > 0 && now - lastCancelAttempt < 1000) return(false);
+      lastCancelAttempt = now;
+      bool waiting = false;
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong t = OrderGetTicket(i);
+         if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+            OrderGetInteger(ORDER_MAGIC) != magic) continue;
+         // A partially filled pending may already have an open position.
+         if(t == pendTicket)
+            AdoptFilterFill(dec, OrderGetInteger(ORDER_POSITION_ID));
+         // Persist before sending the delete: a crash must not re-place it.
+         if(dec.f.live && dec.f.branch == "ALT")
+           {
+            if(GlobalVariableSet(FilterKey("skip"), (double)dec.f.born) == 0) return(false);
+            GlobalVariablesFlush();
+           }
+         bool sent = trade.OrderDelete(t);
+         uint ret = trade.ResultRetcode();
+         if(sent && ret == TRADE_RETCODE_DONE && !OrderSelect(t))
+           {
+            // Keep the tracked ticket until history confirms whether any
+            // volume filled before deletion (including a partial fill).
+            lastEvent = "trade: pending canceled (filter changed)";
+            Journal_Log("TRADE", tfName + " pending canceled: filter changed",
+                        "the filter change cancels pending orders");
+           }
+         else
+           {
+            waiting = true;
+            lastEvent = "trade: filter cancel FAILED " + IntegerToString((int)ret) + " (retry)";
+            Journal_Log("TRADE", tfName + " filter cancel failed: " + IntegerToString((int)ret),
+                        "pending cancellation retries; it can still fill");
+           }
+        }
+      // A tracked order may have filled during cancellation or while the
+      // EA was restarting. Do not treat a vanished pending as a new signal.
+      if(pendTicket > 0 && !OrderSelect(pendTicket))
+        {
+         ulong old = pendTicket;
+         if(!HistoryOrderSelect(old)) return(false);
+         ENUM_ORDER_STATE st = (ENUM_ORDER_STATE)HistoryOrderGetInteger(old, ORDER_STATE);
+         long filledId = HistoryOrderGetInteger(old, ORDER_POSITION_ID);
+         bool anyFill = (st == ORDER_STATE_FILLED || st == ORDER_STATE_PARTIAL || filledId > 0);
+         if(anyFill)
+           {
+            // Find the position created by this order, not another position
+            // that happens to have the same magic number.
+            if(filledId <= 0) return(false);
+            bool found = AdoptFilterFill(dec, filledId);
+            if(!found)
+              {
+               // It may already have opened and closed before we saw it.
+               // A closing deal is proof; otherwise wait for visibility.
+               bool closed = false;
+               if(HistorySelectByPosition((ulong)filledId))
+                  for(int j=HistoryDealsTotal()-1; j>=0; j--)
+                    {
+                     ulong deal = HistoryDealGetTicket(j);
+                     if(deal == 0) continue;
+                     ENUM_DEAL_ENTRY ent = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal, DEAL_ENTRY);
+                     if(ent == DEAL_ENTRY_OUT || ent == DEAL_ENTRY_OUT_BY)
+                       { closed = true; break; }
+                    }
+               if(!closed) return(false);
+               JournalPendingRecovery(dec,old);
+               JournalClosed(filledId, "filter change");
+               if(dec.f.live) dec.ForceRetire("the filled pending already closed - the story follows its order");
+              }
+           }
+         else if(st != ORDER_STATE_CANCELED && st != ORDER_STATE_EXPIRED &&
+                 st != ORDER_STATE_REJECTED)
+            return(false);
+         if(dec.f.live && dec.f.branch == "ALT")
+           {
+            if(GlobalVariableSet(FilterKey("skip"), (double)dec.f.born) == 0) return(false);
+            GlobalVariablesFlush();
+           }
+         pendTicket = 0;
+        }
+      if(waiting) return(false);
+      GlobalVariableDel(cancelKey);
+      GlobalVariablesFlush();
+      return(true);
+     }
+
+   bool FilterAllows(CDecision &dec)
+     {
+      string why = "";
+      if(blockTF == slot+1) why = tfName + " filter";
+      else if(dec.f.votes <= blockScore)
+         why = "score " + IntegerToString(dec.f.votes) + "/5 (blocked through " +
+               IntegerToString(blockScore) + "/5)";
+      else if(GlobalVariableCheck(FilterKey("skip")) &&
+              (datetime)GlobalVariableGet(FilterKey("skip")) == dec.f.born)
+         why = "pending canceled after filter change";
+      if(why == "") return(true);
+      lastEvent = "trade blocked: " + why;
+      if(blockedNoticeBorn != dec.f.born || blockedNoticeReason != why)
+        {
+         Journal_Log("TRADE", tfName + " trade blocked: " + why,
+                     "filters prevent a new order, not forecast management");
+         blockedNoticeBorn = dec.f.born; blockedNoticeReason = why;
+        }
+      return(false);
+     }
+
+   void ObservePosition()
+     {
+      if(ticket==0 || !PositionSelectByTicket(ticket)) return;
+      long pid=PositionGetInteger(POSITION_IDENTIFIER);
+      ENUM_POSITION_TYPE dir=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      double px=SymbolInfoDouble(_Symbol,dir==POSITION_TYPE_BUY ? SYMBOL_BID : SYMBOL_ASK);
+      if(px<=0) return;
+      if(observedPid!=pid || observedBest<=0 || observedWorst<=0)
+        { observedPid=pid; observedBest=px; observedWorst=px; }
+      else if(dir==POSITION_TYPE_BUY)
+        { if(px>observedBest) observedBest=px; if(px<observedWorst) observedWorst=px; }
+      else
+        { if(px<observedBest) observedBest=px; if(px>observedWorst) observedWorst=px; }
+     }
+
+   void JournalObserved(long pid)
+     {
+      string r[]; Journal_New(r,"OBSERVED_RANGE",tfName,Journal_ForecastId(tfName,positionBorn,positionSeq));
+      r[J_POSITION]=IntegerToString(pid);
+      if(observedPid==pid && observedBest>0 && observedWorst>0)
+        { r[J_BEST]=DoubleToString(observedBest,_Digits); r[J_WORST]=DoubleToString(observedWorst,_Digits); }
+      r[J_PHASE]=(observedGap ? "observed quotes; restart gap possible" : "observed quotes only");
+      Journal_Emit(r);
+     }
+
+   void JournalPositionLink(CDecision &dec, ulong t)
+     {
+      if(!PositionSelectByTicket(t)) return;
+      long pid=PositionGetInteger(POSITION_IDENTIFIER);
+      if(observedPid!=pid) { observedPid=pid; observedBest=0; observedWorst=0; observedGap=false; }
+      positionBorn=dec.f.born; positionSeq=dec.f.journalSeq;
+      string id=Journal_ForecastId(tfName,positionBorn,positionSeq);
+      string r[]; Journal_New(r,"POSITION_LINK",tfName,id);
+      r[J_POSITION]=IntegerToString(pid); r[J_TICKET]=IntegerToString((long)t);
+      r[J_EVENT_KEY]="LINK:"+id+":"+r[J_POSITION];
+      r[J_CONFIRM]="candidate; verify entry deal order against forecast request";
+      r[J_FILL]=DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN),_Digits);
+      r[J_LOTS]=DoubleToString(PositionGetDouble(POSITION_VOLUME),8);
+      r[J_ACTUAL_SL]=DoubleToString(PositionGetDouble(POSITION_SL),_Digits);
+      r[J_ACTUAL_TP]=DoubleToString(PositionGetDouble(POSITION_TP),_Digits);
+      Journal_Emit(r);
+     }
+
+   // A pending can fill and close while the EA is offline. Recover only a
+   // candidate from the saved broker order; the history panel independently
+   // requires a matching recorded forecast request and entry deal.
+   void JournalPendingRecovery(CDecision &dec, ulong order)
+     {
+      if(order==0 || !HistoryOrderSelect(order)) return;
+      if(HistoryOrderGetString(order,ORDER_SYMBOL)!=_Symbol ||
+         HistoryOrderGetInteger(order,ORDER_MAGIC)!=magic) return;
+      long pid=HistoryOrderGetInteger(order,ORDER_POSITION_ID);
+      if(pid<=0) return;
+      string id=Journal_ForecastId(tfName,dec.f.born,dec.f.journalSeq);
+      string r[]; Journal_New(r,"POSITION_LINK",tfName,id);
+      r[J_POSITION]=IntegerToString(pid); r[J_ORDER]=IntegerToString((long)order);
+      r[J_EVENT_KEY]="LINK:"+id+":"+r[J_POSITION];
+      r[J_CONFIRM]="recovered candidate; verify entry deal order against forecast request";
+      Journal_Emit(r);
+      Journal_PositionDeals(tfName,dec.f.born,dec.f.journalSeq,pid,true);
+     }
+
+   void JournalModify(double oldSl, double oldTp, double wantSl,
+                      double wantTp, bool sent, uint ret)
+     {
+      string r[]; Journal_New(r,"STOP_MODIFY",tfName,Journal_ForecastId(tfName,positionBorn,positionSeq));
+      r[J_POSITION]=IntegerToString(posId); r[J_TICKET]=IntegerToString((long)ticket);
+      r[J_OLD_SL]=DoubleToString(oldSl,_Digits); r[J_OLD_TP]=DoubleToString(oldTp,_Digits);
+      r[J_WANT_SL]=DoubleToString(wantSl,_Digits); r[J_WANT_TP]=DoubleToString(wantTp,_Digits);
+      r[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+      r[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
+      r[J_RETCODE]=IntegerToString((int)ret);
+      r[J_CONFIRM]=(sent && ret==TRADE_RETCODE_DONE ? "accepted; broker values unverified" : "not confirmed");
+      if(PositionSelectByTicket(ticket))
+        {
+         double sl=PositionGetDouble(POSITION_SL), tp=PositionGetDouble(POSITION_TP);
+         r[J_ACTUAL_SL]=DoubleToString(sl,_Digits); r[J_ACTUAL_TP]=DoubleToString(tp,_Digits);
+         if(sent && ret==TRADE_RETCODE_DONE && MathAbs(sl-wantSl)<_Point/2 && MathAbs(tp-wantTp)<_Point/2)
+            r[J_CONFIRM]="confirmed by position";
+        }
+      Journal_Emit(r);
+     }
+
+   // Only a tracked position belonging to this forecast may supply the
+   // lock price. No order in auto mode means no assumed broker fill.
+   double LockEntry(CDecision &dec)
+     {
+      if(!dec.f.live) return(0);
+      if(ticket == 0) return(enabled ? 0 : dec.f.entry);  // advisor-only forecast
+      if(bornAt != dec.f.born || !PositionSelectByTicket(ticket)) return(0);
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         PositionGetInteger(POSITION_MAGIC) != magic) return(0);
+      ENUM_POSITION_TYPE kind = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
+      if((dec.f.dirn > 0 && kind != POSITION_TYPE_BUY) ||
+         (dec.f.dirn < 0 && kind != POSITION_TYPE_SELL)) return(0);
+      return(PositionGetDouble(POSITION_PRICE_OPEN));
+     }
+
    //----------------------------------------------------------------
    // THE UPDATE - the coupling law, every tick and every heartbeat
    //----------------------------------------------------------------
    void Update(CDecision &dec, EClockState clk)
      {
+      // A tracked open position remains on the normal management path
+      // while an unrelated pending is being cancelled. Without a tracked
+      // position, wait: the pending may have just filled.
+      if(!CancelFilterPendings(dec) && ticket == 0) return;
       //--- life-sign detection FIRST (works even while disabled, so a
       //    mid-flight enable never opens an old forecast by surprise)
       bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
@@ -129,6 +413,11 @@ public:
                      lastEvent = "trade: swapped out - the fresh story takes the wheel";
                      Journal_Log("TRADE", tfName + " swapped out: the fresh story replaces it",
                                  "the swap door (v5.13): one story, one order");
+                     // A true CTrade return does not prove the position closed.
+                     // Record only broker history actually available; the
+                     // structured summary checks the position is no longer live.
+                     Journal_PositionDeals(tfName,positionBorn,positionSeq,posId);
+                     JournalObserved(posId);
                      ticket = 0; posId = 0;
                     }
                   else
@@ -227,6 +516,7 @@ public:
             OnPositionGone(dec);
         }
 
+      ObservePosition();
       Compose(dec);
      }
 
@@ -247,7 +537,23 @@ public:
       double oTp = OrderGetDouble(ORDER_TP);
       if(MathAbs(wantPx - oPx) < _Point/2 && MathAbs(wantSl - oSl) < _Point/2 &&
          MathAbs(wantTp - oTp) < _Point/2) return;
-      if(trade.OrderModify(pendTicket, wantPx, wantSl, wantTp, ORDER_TIME_GTC, 0))
+      bool sent=trade.OrderModify(pendTicket,wantPx,wantSl,wantTp,ORDER_TIME_GTC,0);
+      uint ret=trade.ResultRetcode();
+      string jr[]; Journal_New(jr,"PENDING_MODIFY",tfName,Journal_ForecastId(tfName,dec.f.born,dec.f.journalSeq));
+      jr[J_ORDER]=IntegerToString((long)pendTicket); jr[J_ENTRY]=DoubleToString(wantPx,_Digits);
+      jr[J_OLD_SL]=DoubleToString(oSl,_Digits); jr[J_OLD_TP]=DoubleToString(oTp,_Digits);
+      jr[J_WANT_SL]=DoubleToString(wantSl,_Digits); jr[J_WANT_TP]=DoubleToString(wantTp,_Digits);
+      jr[J_RETCODE]=IntegerToString((int)ret); jr[J_CONFIRM]="not confirmed";
+      if(OrderSelect(pendTicket))
+        {
+         double actualPx=OrderGetDouble(ORDER_PRICE_OPEN), actualSl=OrderGetDouble(ORDER_SL), actualTp=OrderGetDouble(ORDER_TP);
+         jr[J_ACTUAL_SL]=DoubleToString(actualSl,_Digits); jr[J_ACTUAL_TP]=DoubleToString(actualTp,_Digits);
+         if(sent && ret==TRADE_RETCODE_DONE && MathAbs(actualPx-wantPx)<_Point/2 &&
+            MathAbs(actualSl-wantSl)<_Point/2 && MathAbs(actualTp-wantTp)<_Point/2)
+            jr[J_CONFIRM]="confirmed by order";
+        }
+      Journal_Emit(jr);
+      if(sent)
         {
          lastEvent = "trade: stops synced (pending) (entry " + DoubleToString(wantPx, _Digits) +
                      " SL " + DoubleToString(wantSl, _Digits) +
@@ -278,6 +584,14 @@ public:
       if(ticket > 0)
         { GlobalVariableSet(p + "tk", (double)ticket); GlobalVariableSet(p + "pid", (double)posId); }
       else { GlobalVariableDel(p + "tk"); GlobalVariableDel(p + "pid"); }
+      if(ticket>0 && observedPid==posId && posId<=9007199254740991 && observedBest>0 && observedWorst>0)
+        {
+         GlobalVariableSet(FilterKey("obsPid"),(double)posId);
+         GlobalVariableSet(FilterKey("obsBorn"),(double)positionBorn);
+         GlobalVariableSet(FilterKey("obsSeq"),(double)positionSeq);
+         GlobalVariableSet(FilterKey("obsBest"),observedBest);
+         GlobalVariableSet(FilterKey("obsWorst"),observedWorst);
+        }
       if(pendTicket > 0) GlobalVariableSet(p + "ptk", (double)pendTicket);
       else               GlobalVariableDel(p + "ptk");
      }
@@ -288,6 +602,14 @@ public:
       ticket = t;
       posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
       prevLive = true; bornAt = dec.f.born; tries = 0;
+      JournalPositionLink(dec,t);
+      if(posId<=9007199254740991 && GlobalVariableCheck(FilterKey("obsPid")) &&
+         (long)GlobalVariableGet(FilterKey("obsPid"))==posId && GlobalVariableCheck(FilterKey("obsBorn")) &&
+         (datetime)GlobalVariableGet(FilterKey("obsBorn"))==dec.f.born &&
+         GlobalVariableCheck(FilterKey("obsSeq")) && (long)GlobalVariableGet(FilterKey("obsSeq"))==dec.f.journalSeq &&
+         GlobalVariableCheck(FilterKey("obsBest")) && GlobalVariableCheck(FilterKey("obsWorst")))
+        { observedBest=GlobalVariableGet(FilterKey("obsBest")); observedWorst=GlobalVariableGet(FilterKey("obsWorst")); }
+      observedGap=true;
       lastEvent = "trade: restored with order (re-adopted, never re-opened)";
       dec.f.lastEvent = "(restored with order) - the doors judge on the first closed bar";
       Journal_Log("TRADE", tfName + " restored: re-adopted ticket " +
@@ -315,6 +637,8 @@ public:
    //----------------------------------------------------------------
    void OpenFor(CDecision &dec)
      {
+      if(GlobalVariableCheck(FilterKey("cancel"))) return;
+      if(!FilterAllows(dec)) return;
       //--- close-only symbols: never open, still able to close
       if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE)
          != SYMBOL_TRADE_MODE_FULL)
@@ -364,6 +688,14 @@ public:
          else               ok = trade.Sell(lots, _Symbol, 0, sl, tp, cmt);
         }
 
+      string req[]; Journal_New(req,"ORDER_ATTEMPT",tfName,Journal_ForecastId(tfName,dec.f.born,dec.f.journalSeq));
+      req[J_DIRECTION]=(dec.f.dirn>0 ? "BUY":"SELL"); req[J_BRANCH]=dec.f.branch;
+      req[J_LOTS]=DoubleToString(lots,8); req[J_ENTRY]=DoubleToString(px,_Digits);
+      req[J_WANT_SL]=DoubleToString(sl,_Digits); req[J_WANT_TP]=DoubleToString(tp,_Digits);
+      req[J_ORDER]=IntegerToString((long)trade.ResultOrder()); req[J_RETCODE]=IntegerToString((int)trade.ResultRetcode());
+      req[J_PHASE]=(pending ? "ALT order request":"market order request");
+      req[J_CONFIRM]=(ok ? "request returned true; verify broker" : "request returned false");
+      Journal_Emit(req);
       if(ok)
         {
          if(pending)
@@ -405,6 +737,7 @@ public:
          if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
          ticket = t;
          posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
+         JournalPositionLink(dec,t);
          lastEvent = "trade: " + how + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
                      " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits);
          Journal_Log("TRADE", tfName + " " + how + " lots " +
@@ -431,7 +764,10 @@ public:
       double pTp = PositionGetDouble(POSITION_TP);
       double pSl = PositionGetDouble(POSITION_SL);
       if(MathAbs(wantTp - pTp) < _Point/2 && MathAbs(wantSl - pSl) < _Point/2) return;
-      if(trade.PositionModify(ticket, wantSl, wantTp))
+      bool sent=trade.PositionModify(ticket, wantSl, wantTp);
+      uint ret=trade.ResultRetcode();
+      JournalModify(pSl,pTp,wantSl,wantTp,sent,ret);
+      if(sent)
         {
          lastEvent = "trade: stops synced (SL " +
                      DoubleToString(wantSl, _Digits) + " TP " + DoubleToString(wantTp, _Digits) + ")";
@@ -455,6 +791,8 @@ public:
    void OnPositionGone(CDecision &dec)
      {
       long pid = posId;
+      Journal_PositionDeals(tfName,positionBorn,positionSeq,pid);
+      JournalObserved(pid);
       ticket = 0; posId = 0;
       double profit = 0; string rTxt = "unknown";   // BEFORE the block: used after it
                                                     // (the v5.09 door read it out of scope
@@ -489,6 +827,8 @@ public:
    //----------------------------------------------------------------
    void JournalClosed(long pid, string why)
      {
+      Journal_PositionDeals(tfName,(pid==posId ? positionBorn : 0),(pid==posId ? positionSeq : 0),pid);
+      if(pid==posId) JournalObserved(pid);
       double profit = 0; string rTxt = "unknown";
       if(HistorySelectByPosition(pid))
         {

@@ -32,6 +32,27 @@
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
+#include "Modules/TradeHistory.mqh" // read-only secondary-panel history
+
+enum ENUM_BLOCK_TF
+  {
+   BLOCK_NONE = 0,  // None
+   BLOCK_M5   = 1,  // M5
+   BLOCK_M15  = 2,  // M15
+   BLOCK_M30  = 3   // M30
+  };
+
+enum ENUM_BLOCK_SCORE
+  {
+   BLOCK_SCORE_1 = 1, // 1/5 and below
+   BLOCK_SCORE_2 = 2, // 2/5 and below
+   BLOCK_SCORE_3 = 3, // 3/5 and below
+   BLOCK_SCORE_4 = 4, // 4/5 and below
+   BLOCK_SCORE_5 = 5  // 5/5 and below
+  };
+
+input ENUM_BLOCK_TF InpBlockTF = BLOCK_NONE;       // Do not allow trade: timeframe
+input ENUM_BLOCK_SCORE InpBlockScore = BLOCK_SCORE_1; // Do not allow trade: score and below
 
 input bool InpSecondaryPanel = false;   // Show Secondary Panel
 input bool InpBypassRisk     = false;   // Bypass Risk Enable:
@@ -131,6 +152,15 @@ void UpdateSecondary()
    int n2 = Hunt_SecondaryRows(g_hunt[0], g_hunt[1], g_hunt[2], r2, c2);
    // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
    rows2hdr(r2, c2, n2);
+   if(n2 <= P_MAXROWS-5)
+     {
+      History_Refresh();
+      r2[n2] = "---"; c2[n2] = CLR_DIM; n2++;
+      r2[n2] = "S/trades: linked new records and available history"; c2[n2] = CLR_DIM; n2++;
+      r2[n2] = "T R A D I N G  H I S T O R Y"; c2[n2] = CLR_HEAD; n2++;
+      r2[n2] = History_Row("Today",g_signalToday,g_signalOK,g_histToday,g_tradeOK && g_todayOK); c2[n2] = CLR_DIM; n2++;
+      r2[n2] = History_Row("All",g_signalAll,g_signalOK,g_histAll,g_tradeOK); c2[n2] = CLR_DIM; n2++;
+     }
    if(n2 > P_MAXROWS) n2 = P_MAXROWS;
    //--- P-4 (the user's color law): every NON-header row on the
    //    secondary panel is dim - the hunt's own palette retires to dim
@@ -311,6 +341,12 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
+   if(InpBlockScore < 1 || InpBlockScore > 5) return(INIT_PARAMETERS_INCORRECT);
+   g_journalSettings="build=structured-journal-v1;auto="+(InpAutoTrade ? "1":"0")+";trail="+(InpTrailFollow ? "1":"0")+
+      ";health="+(InpHealthMonitor ? "1":"0")+";secondary="+(InpSecondaryPanel ? "1":"0")+";bypass="+(InpBypassRisk ? "1":"0")+
+      ";block_tf="+IntegerToString((int)InpBlockTF)+";block_score="+IntegerToString((int)InpBlockScore)+
+      ";magic="+IntegerToString(InpMagicBase);
+
    // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
    // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
    // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
@@ -371,6 +407,16 @@ int OnInit()
             if(OrderGetInteger(ORDER_MAGIC) != InpMagicBase + i) continue;
             pendT = t;
            }
+         if(posT==0 && pendT==0)
+           {
+            string pendingKey="AB_"+_Symbol+"_"+g_dec[i].tfName+"_ptk";
+            if(GlobalVariableCheck(pendingKey))
+              {
+               double saved=GlobalVariableGet(pendingKey);
+               if(saved>0 && saved<=9007199254740991.0)
+                  g_hands[i].JournalPendingRecovery(g_dec[i],(ulong)saved);
+              }
+           }
          if(posT > 0)
            {
             g_hands[i].RestoreAdoptPosition(posT, g_dec[i]);
@@ -424,6 +470,12 @@ int OnInit()
                   "the persistence law: the eye never leaves the chart");
      }
 
+   // Configure each slot after restore, before any new order can be sent.
+   // A filter change marks cancellation work durably, even across restart.
+   for(int i=0; i<3; i++)
+      if(!g_hands[i].ConfigureFilters((int)InpBlockTF, (int)InpBlockScore, g_dec[i]))
+         return(INIT_FAILED);
+
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
 
@@ -453,9 +505,19 @@ int OnInit()
 
 void OnDeinit(const int reason)
   {
+   if(reason == REASON_PARAMETERS)
+     {
+      // MT5 reinitializes on input changes: snapshot live forecasts and
+      // tickets before the new filter settings decide pending cancellation.
+      for(int i=0; i<3; i++)
+        { g_dec[i].Persist(); g_hands[i].PersistTicket(); }
+      GlobalVariablesFlush();
+     }
    g_lastDeinit = reason;               // a chart switch comes back through OnInit
    g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
    EventKillTimer();
+   Journal_Flush();
+   if(ArraySize(g_journalQueue)>0) Print("AUTOBOT: unsaved structured journal records at stop: ",ArraySize(g_journalQueue));
    Panel_Wipe();
    Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
   }
@@ -463,6 +525,7 @@ void OnDeinit(const int reason)
 void OnTimer()                         // 1-second heartbeat: clock + hands + face
   {
    JournalIdentityDaily();
+   Journal_Flush();
    Clock_Update();
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
@@ -486,10 +549,15 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
-   // Ch5: the decision turns fires into validated forecasts (advisor only)
-   g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
-   g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);
-   g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState);
+   // Supply only the fill of the position coupled to this forecast.
+   for(int i=0; i<3; i++) g_dec[i].lockEntry = g_hands[i].LockEntry(g_dec[i]);
+   // Cancel filter-change pendings before judging their forecasts. A
+   // refused cancellation pauses an unfilled slot until it is resolved;
+   // an already-open position continues through the normal decision path.
+   for(int i=0; i<3; i++)
+      if(g_hands[i].CancelFilterPendings(g_dec[i]) ||
+         (g_hands[i].ticket > 0 && PositionSelectByTicket(g_hands[i].ticket)))
+         g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);
    // Ch5.7: the hands act ONLY on the live declared forecasts above
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
