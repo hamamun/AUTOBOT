@@ -79,6 +79,8 @@ int History_ReadRecord(int f, string &fields[])
       else
         { if(state==3) return(-1); field+=ShortToString(c); state=1; }
      }
+   // MetaEditor requires an explicit return after the loop.
+   return(-1);
   }
 
 // Count only this account's new structured forecast IDs and links. Older
