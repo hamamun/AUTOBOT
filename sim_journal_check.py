@@ -23,6 +23,8 @@ check('old five columns retained unchanged', header[:5], ['pc_time','sv_time','e
 check('server is part of account and forecast identity', all(x in src for x in ('J_SERVER','ACCOUNT_SERVER')) and 'fields[J_SERVER]!=AccountInfoString(ACCOUNT_SERVER)' in hist, True)
 check('journal detects short writes and refuses incomplete tail', all(x in src for x in ('Journal_ExpectedBytes','actual!=(uint)expected','Journal_CompleteTail','g_journalFault=true')), True)
 check('history parser handles quoted text explicitly', 'int History_ReadRecord' in hist and 'if(state==2)' in hist and 'if(status<0)' in hist, True)
+parser_body = hist.split('int History_ReadRecord(', 1)[1].split('// Count only this account', 1)[0]
+check('history parser has explicit final return for MetaEditor', bool(re.search(r'\}\s*(?://[^\n]*\n\s*)?return\(-1\);\s*\}', parser_body)), True)
 check('link requires matching broker entry order and forecast', all(x in hist for x in ('HistorySelectByPosition((ulong)positions[i])','orderIds[k]==order && orderForecast[k]==linkForecast[i]')), True)
 check('filename uses requested prefix and symbol', '"\\\\Autobot " + _Symbol + ".csv"' in src, True)
 check('invalid existing header refuses append', 'existing != Journal_Header()' in src, True)

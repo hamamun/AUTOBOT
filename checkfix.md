@@ -813,3 +813,21 @@ file API. Grammar parsing was also rerun. These checks are not a MetaEditor
 compile and do not run real MQL APIs or broker behavior. F7 output and
 demo/terminal checks are still required; the prior limitations and blockers
 remain, and no merge is authorized.
+
+---
+
+## FIX-P26 (2026-12-07): METAEDITOR HISTORY PARSER RETURN
+
+The user supplied the MetaEditor diagnostic: `'}' - not all control paths
+return a value`, `TradeHistory.mqh`, line 82 (1 error, 0 warnings). The
+CSV parser's `while(true)` already returns from its record/EOF/error paths,
+but MetaEditor requires an explicit return after the loop. Added a final
+`return(-1)` so that any fall-through fails closed. No trading logic or
+panel wording changed.
+
+Recheck: journal model/static checks 42/42, history 21/21, filter 73/73,
+decision 313/313, hunt ALL PASS; stubbed C++ scope/type check and 2,000
+source-function ASCII CSV roundtrips passed. C++ grammar parsing reported
+zero errors on TradeHistory. None is MetaEditor: the user must rerun F7
+and supply its output to confirm the compiler error is gone. The earlier
+TrailStop and TP-side blockers remain unresolved.
