@@ -156,7 +156,7 @@ void UpdateSecondary()
      {
       History_Refresh(InpMagicBase);
       r2[n2] = "---"; c2[n2] = CLR_DIM; n2++;
-      r2[n2] = "S: shared symbol journal | trades: available history"; c2[n2] = CLR_DIM; n2++;
+      r2[n2] = "S/trades: linked new records and available history"; c2[n2] = CLR_DIM; n2++;
       r2[n2] = "T R A D I N G  H I S T O R Y"; c2[n2] = CLR_HEAD; n2++;
       r2[n2] = History_Row("Today",g_signalToday,g_signalOK,g_histToday,g_tradeOK && g_todayOK); c2[n2] = CLR_DIM; n2++;
       r2[n2] = History_Row("All",g_signalAll,g_signalOK,g_histAll,g_tradeOK); c2[n2] = CLR_DIM; n2++;
@@ -342,6 +342,11 @@ void JournalIdentityDaily()
 int OnInit()
   {
    if(InpBlockScore < 1 || InpBlockScore > 5) return(INIT_PARAMETERS_INCORRECT);
+   g_journalSettings="build=structured-journal-v1;auto="+(InpAutoTrade ? "1":"0")+";trail="+(InpTrailFollow ? "1":"0")+
+      ";health="+(InpHealthMonitor ? "1":"0")+";secondary="+(InpSecondaryPanel ? "1":"0")+";bypass="+(InpBypassRisk ? "1":"0")+
+      ";block_tf="+IntegerToString((int)InpBlockTF)+";block_score="+IntegerToString((int)InpBlockScore)+
+      ";magic="+IntegerToString(InpMagicBase);
+
    // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
    // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
    // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
@@ -401,6 +406,16 @@ int OnInit()
             if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
             if(OrderGetInteger(ORDER_MAGIC) != InpMagicBase + i) continue;
             pendT = t;
+           }
+         if(posT==0 && pendT==0)
+           {
+            string pendingKey="AB_"+_Symbol+"_"+g_dec[i].tfName+"_ptk";
+            if(GlobalVariableCheck(pendingKey))
+              {
+               double saved=GlobalVariableGet(pendingKey);
+               if(saved>0 && saved<=9007199254740991.0)
+                  g_hands[i].JournalPendingRecovery(g_dec[i],(ulong)saved);
+              }
            }
          if(posT > 0)
            {
@@ -501,6 +516,8 @@ void OnDeinit(const int reason)
    g_lastDeinit = reason;               // a chart switch comes back through OnInit
    g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
    EventKillTimer();
+   Journal_Flush();
+   if(ArraySize(g_journalQueue)>0) Print("AUTOBOT: unsaved structured journal records at stop: ",ArraySize(g_journalQueue));
    Panel_Wipe();
    Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
   }
@@ -508,6 +525,7 @@ void OnDeinit(const int reason)
 void OnTimer()                         // 1-second heartbeat: clock + hands + face
   {
    JournalIdentityDaily();
+   Journal_Flush();
    Clock_Update();
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);

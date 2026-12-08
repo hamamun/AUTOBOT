@@ -738,3 +738,56 @@ hunt ALL PASS; grammar gate is not an MQL compiler. Live MetaEditor F7 and
 terminal/mobile comparison remain required. The two previously identified
 TrailStop blockers and separate TP-side issue remain unresolved. PR #46 is
 not merge-ready and no merge is authorized by this request.
+
+---
+
+## FIX-P25 (user-approved, 2026-12-07): STRUCTURED SYMBOL JOURNAL — PROVISIONAL
+
+New Common Files path: `AUTOBOT/Autobot <symbol>.csv`, one 69-column CSV
+for the three timeframes. Legacy event/what/why records remain, with extra
+structured records: forecast/settings, per-closed-bar observations, health
+components and TP proposals, SL proposals/refusals, order attempts and
+pending/position modifications with broker retcodes and readback, candidate
+position links, executable-quote observations, and available position deals
+and summaries. Record timestamps differ from the broker deal time. Blank
+means not recorded/unknown; quote ranges are observations while running,
+not a tick-complete high/low. File header mismatches are not overwritten;
+no old CSV is deleted. The user controls when to clear old files.
+
+Panel scope supersedes P24: account login AND server, chart symbol, M5/M15/
+M30, forecasts in the new CSV and positions whose linked forecast and
+recorded order match an entry deal. Orphan/re-adopted candidates without
+that proof are excluded. A saved pending may be recovered as a candidate
+from broker history on restart; its association must still pass the same
+order/entry test. All means available linked history, not all broker or
+manual trades. Each fully closed position is counted once; ambiguous
+reversals and currently open/partial positions are excluded. The local-day,
+DST, broker archival, cost association and mobile aggregation limitations
+in P24 still apply. Older unlinked positions are intentionally excluded.
+
+Important limitations: this is not a lossless event store. The retry queue
+is in RAM (512 rows), so a crash, full queue, or shutdown with unwritten
+rows can lose records. Short writes and incomplete tails stop further
+writing rather than blindly retrying; a corrupted file needs manual review.
+A crash exactly after an embedded newline may evade the tail check. Disk
+flush durability cannot be guaranteed. An unavailable/contended ID lock,
+expired/reset terminal globals, cloned terminal identity, or reused birth
+times can prevent or undermine uniqueness; unknown IDs make history show
+unavailable. Same-symbol instances must be tested for locking and ordering.
+The file is rescanned periodically; large histories may affect performance.
+Deals that appear late, missing/archived entry deals, a fill and close before
+the order or position was saved, partial fills and restart races can leave
+links or summaries missing. Actual commissions or fees without position IDs
+are not invented. Recovery can produce duplicate deal/summary rows; event
+keys permit downstream deduplication. Stop request acceptance is not the
+same as confirmed broker values; compare confirmation and actual fields.
+
+Gates at this revision: journal model/static checks 33/33, history model
+21/21, filter 73/73, decision 313/313, hunt ALL PASS; C++ grammar parsing
+reported no errors after preprocessing MQL input declarations. These are
+not MetaEditor compilation or broker/MT5 integration. Test file sharing,
+encoding and quote/newline handling, fills/partial fills, offline closes,
+restarts, broker rejection/readback, panel totals and long histories in a
+terminal. The previously reproduced forming-bar false stop, unchecked
+CTrade stop-sync behavior and separate TP-side issue remain unfixed. This
+is not a merge-ready or live-trading verification.

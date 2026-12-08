@@ -62,6 +62,7 @@ struct SForecast
    double   entry, sl, tp, lots, riskDist, oneRmoney, tpMoney;
    double   death;        // the story-death line (the falsifier)
    datetime born;
+   long     journalSeq;    // durable ID; 0 means no reliable journal link
    int      durBars;
    bool     trigged;      // ALT: the pending has been touched
    double   birthTp;      // v5.13: the target the forecast declared (the slider's ceiling)
@@ -84,6 +85,8 @@ public:
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
+   datetime historyBar, historyBorn; // last structured bar snapshot in this run
+   datetime rejectedBar, rejectedBorn; // one off-side observation per bar
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
    double   lockEntry;    // matched broker fill, or forecast entry in advisor mode; 0 = unavailable
    bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
@@ -98,6 +101,7 @@ public:
       lockEntry = 0;
       lastEyeDir = 0;
       lastWitBar = 0;
+      historyBar = 0; historyBorn = 0; rejectedBar = 0; rejectedBorn = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -111,7 +115,7 @@ public:
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
       f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
-      f.birthTp = 0; f.waterMark = 0; f.ratchetOn = false;
+      f.birthTp = 0; f.waterMark = 0; f.ratchetOn = false; f.journalSeq = 0;
       f.birthConf = 2; f.birthHealth = 1;
      }
 
@@ -406,7 +410,66 @@ public:
       f.waterMark = (dirn > 0 ? eye.r[1].high : eye.r[1].low);
       f.ratchetOn = false;
       hunt.NoteForecast(hunt.fireLvl, dur);
+      f.journalSeq=Journal_NextForecastSeq(tfName);
+      JournalForecastData();
       return(true);
+     }
+
+   // Structured records are observational only; they never select trades.
+   void JournalForecastData()
+     {
+      string r[]; string id=Journal_ForecastId(tfName,f.born,f.journalSeq);
+      Journal_New(r,"FORECAST_DATA",tfName,id);
+      r[J_EVENT_KEY]="FORECAST:"+id; r[J_SETTINGS]=g_journalSettings;
+      r[J_DIRECTION]=(f.dirn>0 ? "BUY" : "SELL"); r[J_BRANCH]=f.branch;
+      r[J_VOTES]=IntegerToString(f.votes); r[J_ENTRY]=DoubleToString(f.entry,_Digits);
+      r[J_LOTS]=DoubleToString(f.lots,8); r[J_BIRTH_SL]=DoubleToString(f.sl,_Digits);
+      r[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits); r[J_RISK]=DoubleToString(f.riskDist,_Digits);
+      r[J_DURATION]=IntegerToString(f.durBars); r[J_EXTRA]=f.voteTxt+" | "+f.gateTxt;
+      r[J_HEALTH_ON]=(healthOn ? "1":"0"); r[J_TRAIL_ON]=(trailOn ? "1":"0");
+      Journal_Emit(r);
+     }
+
+   void JournalBarData(CPerception &eye, int age, double atr, double c1)
+     {
+      if(f.born==historyBorn && eye.r[1].time==historyBar) return;
+      historyBorn=f.born; historyBar=eye.r[1].time;
+      string id=Journal_ForecastId(tfName,f.born,f.journalSeq);
+      string r[]; Journal_New(r,"BAR_SNAPSHOT",tfName,id);
+      r[J_EVENT_KEY]="BAR:"+id+":"+IntegerToString((long)eye.r[1].time);
+      r[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+      r[J_CLOSE]=DoubleToString(c1,_Digits); r[J_HIGH]=DoubleToString(eye.r[1].high,_Digits);
+      r[J_LOW]=DoubleToString(eye.r[1].low,_Digits); r[J_ATR]=DoubleToString(atr,_Digits);
+      r[J_WATER]=DoubleToString(f.waterMark,_Digits); r[J_OLD_SL]=DoubleToString(f.sl,_Digits);
+      r[J_OLD_TP]=DoubleToString(f.tp,_Digits); r[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits);
+      r[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
+      r[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+      double ch=Chandelier(eye,f.dirn);
+      r[J_CHANDELIER]=DoubleToString(ch,_Digits);
+      r[J_STOP_CANDIDATE]=DoubleToString(f.dirn>0 ? ch-DC_TRLBUF*atr : ch+DC_TRLBUF*atr,_Digits);
+      if(f.ratchetOn && f.waterMark>0)
+         r[J_RATCHET]=DoubleToString(f.dirn>0 ? f.waterMark-DC_RAT_K*atr : f.waterMark+DC_RAT_K*atr,_Digits);
+      r[J_AGE]=IntegerToString(age); r[J_DURATION]=IntegerToString(f.durBars);
+      r[J_HEALTH_ON]=(healthOn ? "1":"0"); r[J_TRAIL_ON]=(trailOn ? "1":"0");
+      r[J_TRIGGERED]=(f.trigged ? "1":"0");
+      if(healthOn && f.trigged && f.birthTp>0 && f.waterMark>0)
+        {
+         int ageL=(age<f.durBars ? age:f.durBars);
+         double conf=(eye.v.conf==2 ? 100.0 : (eye.v.conf==1 ? 50.0:0.0));
+         double health=(eye.v.health==0 ? 100.0 : (eye.v.health==1 ? 50.0:0.0));
+         double intact=(eye.v.intact ? 100.0:0.0);
+         double agePart=100.0*(1.0-(double)ageL/(double)MathMax(f.durBars,1));
+         double score=(conf+health+intact+agePart)/4.0;
+         double floorPx=f.waterMark+f.dirn*DC_WH_RAIL*atr;
+         double want=floorPx+(f.birthTp-floorPx)*score/100.0;
+         if(f.dirn>0) want=MathMin(MathMax(want,floorPx),f.birthTp);
+         else want=MathMax(MathMin(want,floorPx),f.birthTp);
+         r[J_CONF_PART]=DoubleToString(conf,2); r[J_HEALTH_PART]=DoubleToString(health,2);
+         r[J_INTACT_PART]=DoubleToString(intact,2); r[J_AGE_PART]=DoubleToString(agePart,2);
+         r[J_HEALTH_SCORE]=DoubleToString(score,2); r[J_TP_FLOOR]=DoubleToString(floorPx,_Digits);
+         r[J_WANT_TP]=DoubleToString(NormalizeDouble(want,_Digits),_Digits);
+        }
+      Journal_Emit(r);
      }
 
    string SR(double v)   // the honest R sign: "+0.87R", "-0.50R", "0.00R" - never "+-0.00R"
@@ -443,6 +506,8 @@ public:
          else
            { if(f.waterMark <= 0 || eye.r[1].low < f.waterMark) f.waterMark = eye.r[1].low; }
         }
+
+      JournalBarData(eye,age,atr,c1);
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
       if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
@@ -579,6 +644,18 @@ public:
          double rail   = (double)minD * _Point;
          bool offSide  = (pxSide <= 0 || (f.dirn > 0 ? (cand >= pxSide - rail)
                                                       : (cand <= pxSide + rail)));
+         if(offSide && ((f.dirn>0 && cand>f.sl) || (f.dirn<0 && cand<f.sl)) &&
+            (rejectedBorn!=f.born || rejectedBar!=eye.r[1].time))
+           {
+            rejectedBorn=f.born; rejectedBar=eye.r[1].time;
+            string no[]; Journal_New(no,"SL_REFUSED",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            no[J_OLD_SL]=DoubleToString(f.sl,_Digits); no[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits);
+            no[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
+            no[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            no[J_EXTRA]="off-side or inside broker minimum distance";
+            no[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+            Journal_Emit(no);
+           }
          double best = f.sl;
          if(!offSide && ((f.dirn > 0 && cand > best) || (f.dirn < 0 && cand < best)))
             best = cand;
@@ -594,6 +671,12 @@ public:
            }
          if(best != f.sl)
            {
+            string jr[]; Journal_New(jr,"SL_PROPOSAL",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            jr[J_OLD_SL]=DoubleToString(f.sl,_Digits); jr[J_WANT_SL]=DoubleToString(best,_Digits);
+            jr[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits); jr[J_ATR]=DoubleToString(atr,_Digits);
+            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
+            jr[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            jr[J_PHASE]="forecast adopted; broker not yet confirmed"; Journal_Emit(jr);
             f.sl = best;
             ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
            }
@@ -627,6 +710,17 @@ public:
          if(MathAbs(want - f.tp) > _Point/2)
            {
             string was = DoubleToString(f.tp, _Digits);
+            string jr[]; Journal_New(jr,"HEALTH_TP",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
+            jr[J_HEALTH_SCORE]=DoubleToString(score,2); jr[J_CONF_PART]=DoubleToString(confT,2);
+            jr[J_HEALTH_PART]=DoubleToString(healthT,2); jr[J_INTACT_PART]=DoubleToString(intactT,2);
+            jr[J_AGE_PART]=DoubleToString(ageT,2); jr[J_ATR]=DoubleToString(atr,_Digits);
+            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_TP_FLOOR]=DoubleToString(floorPx,_Digits);
+            jr[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits); jr[J_OLD_TP]=was;
+            jr[J_WANT_TP]=DoubleToString(want,_Digits); jr[J_PHASE]="forecast proposal";
+            jr[J_HEALTH_ON]="1"; jr[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
+            jr[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
+            jr[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            Journal_Emit(jr);
             f.tp = want;
             double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
             double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
@@ -716,6 +810,7 @@ public:
       GlobalVariableSet(GVK("tpM"), f.tpMoney);
       GlobalVariableSet(GVK("death"), f.death);
       GlobalVariableSet(GVK("born"), (double)f.born);
+      GlobalVariableSet(GVK("jseq"), (double)f.journalSeq);
       GlobalVariableSet(GVK("dur"), f.durBars);
       GlobalVariableSet(GVK("trg"), (f.trigged ? 1 : 0));
       GlobalVariableSet(GVK("conf"), f.birthConf);
@@ -759,6 +854,7 @@ public:
       f.tpMoney  = GlobalVariableGet(GVK("tpM"));
       f.death    = GlobalVariableGet(GVK("death"));
       f.born     = (datetime)GlobalVariableGet(GVK("born"));
+      f.journalSeq = (GlobalVariableCheck(GVK("jseq")) ? (long)GlobalVariableGet(GVK("jseq")) : 0);
       f.durBars  = (int)GlobalVariableGet(GVK("dur"));
       f.trigged  = (GlobalVariableGet(GVK("trg")) > 0.5);
       f.birthConf= (int)GlobalVariableGet(GVK("conf"));
@@ -794,6 +890,7 @@ public:
          anyOut = true;
         }
       if(!anyOut) return(false);
+      Journal_PositionDeals(tfName,f.born,f.journalSeq,pid);
       Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
                   (profit >= 0 ? "+" : "") + DoubleToString(profit, 2) +
                   " (real) - closed while the terminal was off",

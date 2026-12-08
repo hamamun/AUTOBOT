@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //| TradeHistory.mqh - secondary panel, read-only history summary    |
-//| Signals: the shared symbol journal, not account-separated.       |
-//| Trades: available MT5 deals attributed by entry position ID.    |
+//| Signals and linked positions from the new structured journal.  |
+//| Trades are reconciled with available MT5 deals.                 |
 //+------------------------------------------------------------------+
 #ifndef TRADEHISTORY_MQH
 #define TRADEHISTORY_MQH
@@ -35,29 +35,125 @@ void History_Add(SHistoryCounts &c, double net)
    else c.be++;
   }
 
-// Journal is shared by symbol in Common Files and may include other accounts
-// or installations. Count declarations, not orders or refused forecasts.
-bool History_Signals(string pcDate, int &today, int &all)
+// Read RFC-style quoted fields ourselves: FileReadString in CSV mode is
+// documented to stop at delimiters, including those in readable text.
+// TXT mode supplies physical lines; quoted newlines are joined until closed.
+// Return 1 for a record, 0 for EOF, -1 for malformed/truncated data.
+int History_ReadRecord(int f, string &fields[])
   {
-   today=0; all=0;
-   int f = FileOpen(J_DIR + "\\" + _Symbol + ".csv",
-                    FILE_READ|FILE_CSV|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ|FILE_SHARE_WRITE, ',');
-   if(f == INVALID_HANDLE) return(false);
-   while(!FileIsEnding(f))
+   if(FileIsEnding(f)) return(0);
+   string line=FileReadString(f), field="";
+   int col=0, state=0; // 0=start, 1=unquoted, 2=quoted, 3=after quote
+   ArrayResize(fields,J_N);
+   for(int i=0;i<J_N;i++) fields[i]="";
+   int p=0;
+   while(true)
      {
-      string pc = FileReadString(f);
-      string sv = FileReadString(f);
-      string ev = FileReadString(f);
-      string what = FileReadString(f);
-      string why = FileReadString(f);
-      if(ev != "FORECAST") continue;
-      if(StringFind(what,"M5 declared:") != 0 &&
-         StringFind(what,"M15 declared:") != 0 &&
-         StringFind(what,"M30 declared:") != 0) continue;
-      all++;
-      if(StringSubstr(pc,0,10) == pcDate) today++;
+      if(p>=StringLen(line))
+        {
+         if(state==2)
+           {
+            if(FileIsEnding(f)) return(-1);
+            field+="\n"; line=FileReadString(f); p=0; continue;
+           }
+         if(col!=J_N-1) return(-1);
+         fields[col]=field; return(1);
+        }
+      ushort c=StringGetCharacter(line,p++);
+      if(state==2)
+        {
+         if(c=='"')
+           {
+            if(p<StringLen(line) && StringGetCharacter(line,p)=='"') { field+="\""; p++; }
+            else state=3;
+           }
+         else field+=ShortToString(c);
+        }
+      else if(c==',')
+        {
+         if(col>=J_N-1) return(-1);
+         fields[col++]=field; field=""; state=0;
+        }
+      else if(c=='"')
+        { if(state!=0) return(-1); state=2; }
+      else
+        { if(state==3) return(-1); field+=ShortToString(c); state=1; }
+     }
+  }
+
+// Count only this account's new structured forecast IDs and links. Older
+// entries and positions with no matching forecast are deliberately excluded.
+bool History_Signals(string pcDate, int &today, int &all, long &linked[])
+  {
+   today=0; all=0; ArrayResize(linked,0);
+   if(g_journalFault || ArraySize(g_journalQueue)>0) return(false); // never show stale counts while writes are pending
+   // Do not share with a writer: a snapshot must not see a partial row.
+   int f=FileOpen(Journal_Path(),FILE_READ|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
+   if(f==INVALID_HANDLE) return(false);
+   string fields[];
+   if(FileIsEnding(f) || FileReadString(f)!=Journal_Header())
+     { FileClose(f); return(false); }
+   string forecasts[], linkForecast[], orderForecast[]; long positions[], orderIds[];
+   string account=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   while(true)
+     {
+      int status=History_ReadRecord(f,fields);
+      if(status==0) break;
+      if(status<0) { FileClose(f); return(false); }
+      if(fields[J_ACCOUNT]!=account || fields[J_SERVER]!=AccountInfoString(ACCOUNT_SERVER) ||
+         fields[J_SYMBOL]!=_Symbol) continue;
+      if(fields[J_EVENT]=="FORECAST_DATA" && fields[J_FORECAST]=="") { FileClose(f); return(false); }
+      if(fields[J_FORECAST]=="") continue;
+      if(fields[J_TF]!="M5" && fields[J_TF]!="M15" && fields[J_TF]!="M30") continue;
+      if(fields[J_EVENT]=="FORECAST_DATA")
+        {
+         bool found=false;
+         for(int i=0;i<ArraySize(forecasts);i++) if(forecasts[i]==fields[J_FORECAST]) { found=true; break; }
+         if(found) continue;
+         int n=ArraySize(forecasts); if(ArrayResize(forecasts,n+1,128)!=n+1) { FileClose(f); return(false); }
+         forecasts[n]=fields[J_FORECAST]; all++;
+         if(StringSubstr(fields[J_PC],0,10)==pcDate) today++;
+        }
+      else if(fields[J_EVENT]=="ORDER_ATTEMPT")
+        {
+         long id=StringToInteger(fields[J_ORDER]); if(id<=0) continue;
+         int n=ArraySize(orderIds);
+         if(ArrayResize(orderIds,n+1,128)!=n+1 || ArrayResize(orderForecast,n+1,128)!=n+1)
+           { FileClose(f); return(false); }
+         orderIds[n]=id; orderForecast[n]=fields[J_FORECAST];
+        }
+      else if(fields[J_EVENT]=="POSITION_LINK")
+        {
+         long id=StringToInteger(fields[J_POSITION]); if(id<=0) continue;
+         int n=ArraySize(positions);
+         if(ArrayResize(positions,n+1,128)!=n+1 || ArrayResize(linkForecast,n+1,128)!=n+1)
+           { FileClose(f); return(false); }
+         positions[n]=id; linkForecast[n]=fields[J_FORECAST];
+        }
      }
    FileClose(f);
+   for(int i=0;i<ArraySize(positions);i++)
+     {
+      bool found=false;
+      for(int j=0;j<ArraySize(forecasts);j++) if(forecasts[j]==linkForecast[i]) { found=true; break; }
+      if(!found) continue;
+      // A same-magic orphan may be re-adopted. Do not count it unless a
+      // broker entry deal proves it came from this forecast's recorded order.
+      if(!HistorySelectByPosition((ulong)positions[i])) return(false);
+      bool matched=false;
+      for(int d=0;d<HistoryDealsTotal() && !matched;d++)
+        {
+         ulong deal=HistoryDealGetTicket(d); if(deal==0) return(false);
+         if((ENUM_DEAL_ENTRY)HistoryDealGetInteger(deal,DEAL_ENTRY)!=DEAL_ENTRY_IN) continue;
+         long order=HistoryDealGetInteger(deal,DEAL_ORDER);
+         for(int k=0;k<ArraySize(orderIds);k++)
+            if(orderIds[k]==order && orderForecast[k]==linkForecast[i]) { matched=true; break; }
+        }
+      if(!matched) continue;
+      int n=ArraySize(linked); if(ArrayResize(linked,n+1,128)!=n+1) return(false);
+      linked[n]=positions[i];
+     }
+   ArraySort(linked);
    return(true);
   }
 
@@ -72,10 +168,10 @@ int History_Find(long &ids[], long id)
 
 // Group all deals by position identifier, including entry commission and
 // manual exit deals (their exit magic can differ). Only positions whose
-// entry belongs to one of our three magics are included. Archived history,
+// entry is linked to a new forecast are included, even if inputs change. Archived history,
 // account-level charges without position IDs and other symbols are not.
 bool History_Trades(long baseMagic, datetime svFrom, datetime svUntil,
-                    bool todayValid, SHistoryCounts &today, SHistoryCounts &all)
+                    bool todayValid, long &linked[], SHistoryCounts &today, SHistoryCounts &all)
   {
    History_Clear(today); History_Clear(all);
    if(!HistorySelect(0, TimeCurrent()+86400)) return(false);
@@ -86,11 +182,9 @@ bool History_Trades(long baseMagic, datetime svFrom, datetime svUntil,
       ulong d = HistoryDealGetTicket(i);
       if(d == 0) return(false);
       if(HistoryDealGetString(d,DEAL_SYMBOL) != _Symbol) continue;
-      long mag = HistoryDealGetInteger(d,DEAL_MAGIC);
-      if(mag < baseMagic || mag > baseMagic+2) continue;
       if((ENUM_DEAL_ENTRY)HistoryDealGetInteger(d,DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
       long id = HistoryDealGetInteger(d,DEAL_POSITION_ID);
-      if(id <= 0) continue;
+      if(id <= 0 || History_Find(linked,id) < 0) continue;
       int n=ArraySize(ids);
       if(ArrayResize(ids,n+1,1024) != n+1) return(false);
       ids[n]=id;
@@ -156,8 +250,9 @@ void History_Refresh(long baseMagic)
    if(g_historyLast > 0 && now-g_historyLast < 10000 && pcDate == g_historyPcDate &&
       todayValid == g_todayOK) return;
    g_historyLast=now; g_historyPcDate=pcDate; g_todayOK=todayValid;
-   g_signalOK=History_Signals(pcDate,g_signalToday,g_signalAll);
-   g_tradeOK=History_Trades(baseMagic,svFrom,svUntil,todayValid,g_histToday,g_histAll);
+   long linked[];
+   g_signalOK=History_Signals(pcDate,g_signalToday,g_signalAll,linked);
+   g_tradeOK=g_signalOK && History_Trades(baseMagic,svFrom,svUntil,todayValid,linked,g_histToday,g_histAll);
   }
 
 string History_Row(string label, int signals, bool signalOK, SHistoryCounts &c, bool tradeOK)
