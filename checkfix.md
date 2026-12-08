@@ -698,3 +698,43 @@ Cancellation can fail, or a pending can fill during cancellation; a live
 terminal test is required. The earlier two TrailStop findings (historic
 forming-bar extreme after SL walk; PositionModify retcode handling) remain
 unfixed and PR #46 must not be treated as merge-ready on these gates.
+
+---
+
+## FIX-P24 (user-ordered, 2026-12-07): SECONDARY TRADING HISTORY
+
+At the bottom of the secondary panel add Today and All rows: S, T, W, L,
+BE and P/L in the account's currency. S counts declared M5/M15/M30 signals
+in the existing symbol journal. The journal is shared across accounts and
+installations, not account-tagged: a note identifies this limitation. No
+journal -> S:--, not a fabricated zero. Historical journal PC dates are
+those actually recorded, including any old PC time-zone settings.
+
+T/W/L/BE/P/L use the currently logged-in account's available MT5 history,
+for this symbol and the configured three entry magic numbers. Group entry
+and exit deals by position ID, including manual exits whose deal magic can
+be zero. A position counts once only when fully closed; partial closes of
+an open position are excluded. P/L includes available deal profit, swap,
+commission and fee attached to the position; account-level unassociated
+charges and archived/missing trades are not invented. Result classification
+uses account-currency precision; T=W+L+BE. Today attributes an entire
+position to its final close date, so a cross-day partial close can differ
+from an app which counts closing fills separately. All means available
+history, not guaranteed complete historical data.
+
+The user checked the mobile app and requested the MT5 PC's local calendar
+for Today, without a separate time-zone input. Journal signals use pc_time.
+MT5 trade-deal timestamps are server time: MarketClock derives a local-day
+window from TimeLocal and estimated TimeTradeServer. No connected clock ->
+Today trade fields show --. DST changes within the day, a wrong PC clock,
+a VPS in another zone, or mobile-specific display settings may differ. The
+mobile app's exact aggregation and timezone boundary were not verified;
+no exact Exness-match claim is made. The cache refreshes at most every ten
+seconds (and on day or connectivity change); the history is read-only and
+not used to make trading decisions. Secondary panel body rows remain dim.
+
+Gates: history model 19/19, filter model 73/73, decision mirror 313/313,
+hunt ALL PASS; grammar gate is not an MQL compiler. Live MetaEditor F7 and
+terminal/mobile comparison remain required. The two previously identified
+TrailStop blockers and separate TP-side issue remain unresolved. PR #46 is
+not merge-ready and no merge is authorized by this request.

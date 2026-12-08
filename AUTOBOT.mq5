@@ -32,6 +32,7 @@
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
+#include "Modules/TradeHistory.mqh" // read-only secondary-panel history
 
 enum ENUM_BLOCK_TF
   {
@@ -151,6 +152,15 @@ void UpdateSecondary()
    int n2 = Hunt_SecondaryRows(g_hunt[0], g_hunt[1], g_hunt[2], r2, c2);
    // the PLAN details (Ch5.5 amendment 1): HOW it decided - no numbers
    rows2hdr(r2, c2, n2);
+   if(n2 <= P_MAXROWS-5)
+     {
+      History_Refresh(InpMagicBase);
+      r2[n2] = "---"; c2[n2] = CLR_DIM; n2++;
+      r2[n2] = "S: shared symbol journal | trades: available history"; c2[n2] = CLR_DIM; n2++;
+      r2[n2] = "T R A D I N G  H I S T O R Y"; c2[n2] = CLR_HEAD; n2++;
+      r2[n2] = History_Row("Today",g_signalToday,g_signalOK,g_histToday,g_tradeOK && g_todayOK); c2[n2] = CLR_DIM; n2++;
+      r2[n2] = History_Row("All",g_signalAll,g_signalOK,g_histAll,g_tradeOK); c2[n2] = CLR_DIM; n2++;
+     }
    if(n2 > P_MAXROWS) n2 = P_MAXROWS;
    //--- P-4 (the user's color law): every NON-header row on the
    //    secondary panel is dim - the hunt's own palette retires to dim
