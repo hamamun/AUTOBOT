@@ -791,3 +791,25 @@ restarts, broker rejection/readback, panel totals and long histories in a
 terminal. The previously reproduced forming-bar false stop, unchecked
 CTrade stop-sync behavior and separate TP-side issue remain unfixed. This
 is not a merge-ready or live-trading verification.
+
+### P25 recheck (still provisional)
+
+The swap journal instrumentation had added an unconditional legacy CLOSED
+message on the CTrade Boolean, even when the broker had not confirmed a
+close. It now records available structured deals and observations without
+adding that unsupported close claim; this does not change the existing swap
+execution behavior. The file writer now distinguishes an unavailable tail
+check from a genuinely incomplete tail and checks seek results; history
+also rejects an incomplete tail. Bar guards include the forecast sequence,
+bar calculations are labeled as pre-exit rather than confirmed changes,
+missing quotes are blank and the one-point ATR fallback is identified.
+Unused helper parameters were removed.
+
+Recheck: journal static/model 41/41, history 21/21, filter 73/73, decision
+313/313, hunt ALL PASS. A C++ shim compiled the journal/history with
+stubbed MQL APIs and checked scope/types; selected actual CSV function bodies
+also passed 2,000 ASCII roundtrips and malformed-record tests under a mocked
+file API. Grammar parsing was also rerun. These checks are not a MetaEditor
+compile and do not run real MQL APIs or broker behavior. F7 output and
+demo/terminal checks are still required; the prior limitations and blockers
+remain, and no merge is authorized.

@@ -44,7 +44,7 @@ int History_ReadRecord(int f, string &fields[])
    if(FileIsEnding(f)) return(0);
    string line=FileReadString(f), field="";
    int col=0, state=0; // 0=start, 1=unquoted, 2=quoted, 3=after quote
-   ArrayResize(fields,J_N);
+   if(ArrayResize(fields,J_N)!=J_N) return(-1);
    for(int i=0;i<J_N;i++) fields[i]="";
    int p=0;
    while(true)
@@ -90,6 +90,7 @@ bool History_Signals(string pcDate, int &today, int &all, long &linked[])
    // Do not share with a writer: a snapshot must not see a partial row.
    int f=FileOpen(Journal_Path(),FILE_READ|FILE_TXT|FILE_ANSI|FILE_COMMON|FILE_SHARE_READ);
    if(f==INVALID_HANDLE) return(false);
+   if(Journal_CompleteTail(Journal_Path(),FileSize(f))!=1) { FileClose(f); return(false); }
    string fields[];
    if(FileIsEnding(f) || FileReadString(f)!=Journal_Header())
      { FileClose(f); return(false); }
@@ -170,7 +171,7 @@ int History_Find(long &ids[], long id)
 // manual exit deals (their exit magic can differ). Only positions whose
 // entry is linked to a new forecast are included, even if inputs change. Archived history,
 // account-level charges without position IDs and other symbols are not.
-bool History_Trades(long baseMagic, datetime svFrom, datetime svUntil,
+bool History_Trades(datetime svFrom, datetime svUntil,
                     bool todayValid, long &linked[], SHistoryCounts &today, SHistoryCounts &all)
   {
    History_Clear(today); History_Clear(all);
@@ -241,7 +242,7 @@ bool History_Trades(long baseMagic, datetime svFrom, datetime svUntil,
    return(true);
   }
 
-void History_Refresh(long baseMagic)
+void History_Refresh()
   {
    datetime svFrom=0, svUntil=0;
    string pcDate="";
@@ -252,7 +253,7 @@ void History_Refresh(long baseMagic)
    g_historyLast=now; g_historyPcDate=pcDate; g_todayOK=todayValid;
    long linked[];
    g_signalOK=History_Signals(pcDate,g_signalToday,g_signalAll,linked);
-   g_tradeOK=g_signalOK && History_Trades(baseMagic,svFrom,svUntil,todayValid,linked,g_histToday,g_histAll);
+   g_tradeOK=g_signalOK && History_Trades(svFrom,svUntil,todayValid,linked,g_histToday,g_histAll);
   }
 
 string History_Row(string label, int signals, bool signalOK, SHistoryCounts &c, bool tradeOK)

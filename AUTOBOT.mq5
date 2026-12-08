@@ -154,7 +154,7 @@ void UpdateSecondary()
    rows2hdr(r2, c2, n2);
    if(n2 <= P_MAXROWS-5)
      {
-      History_Refresh(InpMagicBase);
+      History_Refresh();
       r2[n2] = "---"; c2[n2] = CLR_DIM; n2++;
       r2[n2] = "S/trades: linked new records and available history"; c2[n2] = CLR_DIM; n2++;
       r2[n2] = "T R A D I N G  H I S T O R Y"; c2[n2] = CLR_HEAD; n2++;

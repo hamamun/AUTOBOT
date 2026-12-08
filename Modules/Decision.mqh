@@ -86,7 +86,9 @@ public:
    bool     trailOn;      // v5.10: the forecast walks its own SL to the chandelier+breath (never widens risk)
    int      lastEyeDir;   // the eye's verdict at the last check (the WITHDRAWN door, v5.11)
    datetime historyBar, historyBorn; // last structured bar snapshot in this run
+   long historySeq;
    datetime rejectedBar, rejectedBorn; // one off-side observation per bar
+   long rejectedSeq;
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
    double   lockEntry;    // matched broker fill, or forecast entry in advisor mode; 0 = unavailable
    bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
@@ -101,7 +103,8 @@ public:
       lockEntry = 0;
       lastEyeDir = 0;
       lastWitBar = 0;
-      historyBar = 0; historyBorn = 0; rejectedBar = 0; rejectedBorn = 0;
+      historyBar = 0; historyBorn = 0; historySeq = 0;
+      rejectedBar = 0; rejectedBorn = 0; rejectedSeq = 0;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -432,8 +435,8 @@ public:
 
    void JournalBarData(CPerception &eye, int age, double atr, double c1)
      {
-      if(f.born==historyBorn && eye.r[1].time==historyBar) return;
-      historyBorn=f.born; historyBar=eye.r[1].time;
+      if(f.born==historyBorn && f.journalSeq==historySeq && eye.r[1].time==historyBar) return;
+      historyBorn=f.born; historySeq=f.journalSeq; historyBar=eye.r[1].time;
       string id=Journal_ForecastId(tfName,f.born,f.journalSeq);
       string r[]; Journal_New(r,"BAR_SNAPSHOT",tfName,id);
       r[J_EVENT_KEY]="BAR:"+id+":"+IntegerToString((long)eye.r[1].time);
@@ -442,8 +445,8 @@ public:
       r[J_LOW]=DoubleToString(eye.r[1].low,_Digits); r[J_ATR]=DoubleToString(atr,_Digits);
       r[J_WATER]=DoubleToString(f.waterMark,_Digits); r[J_OLD_SL]=DoubleToString(f.sl,_Digits);
       r[J_OLD_TP]=DoubleToString(f.tp,_Digits); r[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits);
-      r[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
-      r[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+      r[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+      r[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
       double ch=Chandelier(eye,f.dirn);
       r[J_CHANDELIER]=DoubleToString(ch,_Digits);
       r[J_STOP_CANDIDATE]=DoubleToString(f.dirn>0 ? ch-DC_TRLBUF*atr : ch+DC_TRLBUF*atr,_Digits);
@@ -452,6 +455,8 @@ public:
       r[J_AGE]=IntegerToString(age); r[J_DURATION]=IntegerToString(f.durBars);
       r[J_HEALTH_ON]=(healthOn ? "1":"0"); r[J_TRAIL_ON]=(trailOn ? "1":"0");
       r[J_TRIGGERED]=(f.trigged ? "1":"0");
+      r[J_PHASE]="bar observation before exit checks; calculated TP may not be applied";
+      if(eye.atr[1]<=0) r[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
       if(healthOn && f.trigged && f.birthTp>0 && f.waterMark>0)
         {
          int ageL=(age<f.durBars ? age:f.durBars);
@@ -645,13 +650,13 @@ public:
          bool offSide  = (pxSide <= 0 || (f.dirn > 0 ? (cand >= pxSide - rail)
                                                       : (cand <= pxSide + rail)));
          if(offSide && ((f.dirn>0 && cand>f.sl) || (f.dirn<0 && cand<f.sl)) &&
-            (rejectedBorn!=f.born || rejectedBar!=eye.r[1].time))
+            (rejectedBorn!=f.born || rejectedSeq!=f.journalSeq || rejectedBar!=eye.r[1].time))
            {
-            rejectedBorn=f.born; rejectedBar=eye.r[1].time;
+            rejectedBorn=f.born; rejectedSeq=f.journalSeq; rejectedBar=eye.r[1].time;
             string no[]; Journal_New(no,"SL_REFUSED",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
             no[J_OLD_SL]=DoubleToString(f.sl,_Digits); no[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits);
-            no[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
-            no[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            no[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            no[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
             no[J_EXTRA]="off-side or inside broker minimum distance";
             no[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
             Journal_Emit(no);
@@ -674,8 +679,9 @@ public:
             string jr[]; Journal_New(jr,"SL_PROPOSAL",tfName,Journal_ForecastId(tfName,f.born,f.journalSeq));
             jr[J_OLD_SL]=DoubleToString(f.sl,_Digits); jr[J_WANT_SL]=DoubleToString(best,_Digits);
             jr[J_STOP_CANDIDATE]=DoubleToString(cand,_Digits); jr[J_ATR]=DoubleToString(atr,_Digits);
-            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
-            jr[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            if(eye.atr[1]<=0) jr[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
+            jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            jr[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
             jr[J_PHASE]="forecast adopted; broker not yet confirmed"; Journal_Emit(jr);
             f.sl = best;
             ComposeLine();   // THE LINES: the forecast row shows the CURRENT wall
@@ -717,9 +723,10 @@ public:
             jr[J_WATER]=DoubleToString(f.waterMark,_Digits); jr[J_TP_FLOOR]=DoubleToString(floorPx,_Digits);
             jr[J_BIRTH_TP]=DoubleToString(f.birthTp,_Digits); jr[J_OLD_TP]=was;
             jr[J_WANT_TP]=DoubleToString(want,_Digits); jr[J_PHASE]="forecast proposal";
+            if(eye.atr[1]<=0) jr[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
             jr[J_HEALTH_ON]="1"; jr[J_BAR_TIME]=TimeToString(eye.r[1].time,TIME_DATE|TIME_SECONDS);
-            jr[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
-            jr[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+            jr[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+            jr[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
             Journal_Emit(jr);
             f.tp = want;
             double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);

@@ -40,6 +40,24 @@ check('offline close replays broker deals', 'Journal_PositionDeals(tfName,f.born
 check('observed extrema explicitly marked as observed', 'observed quotes; restart gap possible' in hands, True)
 check('panel intersects link with forecasts', 'forecasts[j]==linkForecast[i]' in hist and 'History_Find(linked,id)' in hist, True)
 
+check('missing quotes stay blank', 'return(price>0 ? DoubleToString(price,_Digits) : \"\")' in src, True)
+check('ATR fallback is identified', 'ATR unavailable; calculation uses one point fallback' in dec, True)
+check('bar guards include forecast sequence', 'f.journalSeq==historySeq' in dec and 'rejectedSeq!=f.journalSeq' in dec, True)
+check('bar calculation is not labeled a confirmed TP change',
+      'calculated TP may not be applied' in dec, True)
+check('tail inspection failure is retried rather than called corruption',
+      'if(tail<0)' in src and 'if(tail==0)' in src, True)
+check('failed seek is handled before writing',
+      'if(!FileSeek(f,0,SEEK_END))' in src, True)
+check('history rejects incomplete file tail',
+      'Journal_CompleteTail(Journal_Path(),FileSize(f))!=1' in hist, True)
+
+# On a swap, CTrade's Boolean is not broker-close confirmation. The new
+# structured instrumentation must not add an unconditional CLOSED message.
+swap_success = hands.split('lastEvent = "trade: swapped out - the fresh story takes the wheel";',1)[1].split('ticket = 0; posId = 0;',1)[0]
+check('swap instrumentation does not claim close from CTrade boolean',
+      'Journal_PositionDeals' in swap_success and 'JournalClosed(' not in swap_success, True)
+
 # Exercise quoting and roundtrip with commas, quotes, and line breaks.
 def emit(row):
     f = io.StringIO(newline=''); writer = csv.DictWriter(f,header,quoting=csv.QUOTE_ALL)

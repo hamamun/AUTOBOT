@@ -313,15 +313,15 @@ public:
       Journal_PositionDeals(tfName,dec.f.born,dec.f.journalSeq,pid,true);
      }
 
-   void JournalModify(CDecision &dec, double oldSl, double oldTp, double wantSl,
+   void JournalModify(double oldSl, double oldTp, double wantSl,
                       double wantTp, bool sent, uint ret)
      {
       string r[]; Journal_New(r,"STOP_MODIFY",tfName,Journal_ForecastId(tfName,positionBorn,positionSeq));
       r[J_POSITION]=IntegerToString(posId); r[J_TICKET]=IntegerToString((long)ticket);
       r[J_OLD_SL]=DoubleToString(oldSl,_Digits); r[J_OLD_TP]=DoubleToString(oldTp,_Digits);
       r[J_WANT_SL]=DoubleToString(wantSl,_Digits); r[J_WANT_TP]=DoubleToString(wantTp,_Digits);
-      r[J_BID]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_BID),_Digits);
-      r[J_ASK]=DoubleToString(SymbolInfoDouble(_Symbol,SYMBOL_ASK),_Digits);
+      r[J_BID]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_BID));
+      r[J_ASK]=Journal_Quote(SymbolInfoDouble(_Symbol,SYMBOL_ASK));
       r[J_RETCODE]=IntegerToString((int)ret);
       r[J_CONFIRM]=(sent && ret==TRADE_RETCODE_DONE ? "accepted; broker values unverified" : "not confirmed");
       if(PositionSelectByTicket(ticket))
@@ -413,7 +413,11 @@ public:
                      lastEvent = "trade: swapped out - the fresh story takes the wheel";
                      Journal_Log("TRADE", tfName + " swapped out: the fresh story replaces it",
                                  "the swap door (v5.13): one story, one order");
-                     JournalClosed(posId, "the swap door");
+                     // A true CTrade return does not prove the position closed.
+                     // Record only broker history actually available; the
+                     // structured summary checks the position is no longer live.
+                     Journal_PositionDeals(tfName,positionBorn,positionSeq,posId);
+                     JournalObserved(posId);
                      ticket = 0; posId = 0;
                     }
                   else
@@ -762,7 +766,7 @@ public:
       if(MathAbs(wantTp - pTp) < _Point/2 && MathAbs(wantSl - pSl) < _Point/2) return;
       bool sent=trade.PositionModify(ticket, wantSl, wantTp);
       uint ret=trade.ResultRetcode();
-      JournalModify(dec,pSl,pTp,wantSl,wantTp,sent,ret);
+      JournalModify(pSl,pTp,wantSl,wantTp,sent,ret);
       if(sent)
         {
          lastEvent = "trade: stops synced (SL " +

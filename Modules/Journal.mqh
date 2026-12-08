@@ -88,6 +88,9 @@ void Journal_New(string &r[], string event, string tf, string forecast)
    r[J_TF]=tf; r[J_FORECAST]=forecast;
    r[J_VERSION]=AB_VER; r[J_SCHEMA_FIELD]=J_SCHEMA;
   }
+// A missing/invalid quote is unknown, not a zero market price.
+string Journal_Quote(double price)
+  { return(price>0 ? DoubleToString(price,_Digits) : ""); }
 string Journal_Quoted(string s)
   {
    StringReplace(s,"\"","\"\"");
@@ -122,14 +125,18 @@ bool Journal_WriteFull(int f,string text)
      }
    return(true);
   }
-// Refuse to append after a crash left a physical line incomplete.
-bool Journal_CompleteTail(string path,ulong size)
+// 1=complete, 0=incomplete, -1=unable to inspect (retry later).
+int Journal_CompleteTail(string path,ulong size)
   {
-   if(size==0) return(true);
+   if(size==0) return(1);
    int f=FileOpen(path,FILE_READ|FILE_BIN|FILE_COMMON|FILE_SHARE_READ|FILE_SHARE_WRITE);
-   if(f==INVALID_HANDLE) return(false);
-   bool ok=FileSeek(f,-1,SEEK_END) && FileReadInteger(f,CHAR_VALUE)==10;
-   FileClose(f); return(ok);
+   if(f==INVALID_HANDLE) return(-1);
+   if(!FileSeek(f,-1,SEEK_END)) { FileClose(f); return(-1); }
+   ResetLastError();
+   int last=FileReadInteger(f,CHAR_VALUE), error=GetLastError();
+   FileClose(f);
+   if(error!=0) return(-1);
+   return(last==10 ? 1 : 0);
   }
 void Journal_Flush()
   {
@@ -151,9 +158,13 @@ void Journal_Flush()
         }
       else
         {
-         if(!Journal_CompleteTail(path,size))
+         int tail=Journal_CompleteTail(path,size);
+         if(tail<0)
+           { FileClose(f); if(!g_journalWarned) Print("AUTOBOT: cannot inspect journal tail; records queued"); g_journalWarned=true; return; }
+         if(tail==0)
            { g_journalFault=true; FileClose(f); Print("AUTOBOT: incomplete journal tail; inspect CSV before reuse"); return; }
-         FileSeek(f,0,SEEK_SET);
+         if(!FileSeek(f,0,SEEK_SET))
+           { FileClose(f); if(!g_journalWarned) Print("AUTOBOT: cannot seek journal header; records queued"); g_journalWarned=true; return; }
          string existing=FileReadString(f);
          if(existing != Journal_Header())
            {
@@ -161,7 +172,8 @@ void Journal_Flush()
             g_journalWarned=true; FileClose(f); return;
            }
         }
-      FileSeek(f,0,SEEK_END);
+      if(!FileSeek(f,0,SEEK_END))
+        { FileClose(f); if(!g_journalWarned) Print("AUTOBOT: cannot seek journal end; records queued"); g_journalWarned=true; return; }
       int count=ArraySize(g_journalQueue), written=0;
       while(written<count && g_journalPaths[written]==path)
         {
