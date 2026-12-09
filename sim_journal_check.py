@@ -56,9 +56,9 @@ check('history rejects incomplete file tail',
 
 # On a swap, CTrade's Boolean is not broker-close confirmation. The new
 # structured instrumentation must not add an unconditional CLOSED message.
-swap_success = hands.split('lastEvent = "trade: swapped out - the fresh story takes the wheel";',1)[1].split('ticket = 0; posId = 0;',1)[0]
-check('swap instrumentation does not claim close from CTrade boolean',
-      'Journal_PositionDeals' in swap_success and 'JournalClosed(' not in swap_success, True)
+swap_code = hands.split('//--- THE BORN-GUARD',1)[1].split('if(swapped && pendTicket > 0)',1)[0]
+check('swap waits for full position history via OnPositionGone',
+      'OnPositionGone(dec)' in swap_code and 'if(ticket>0) swapped=false' in swap_code, True)
 
 # Exercise quoting and roundtrip with commas, quotes, and line breaks.
 def emit(row):

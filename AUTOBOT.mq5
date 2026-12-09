@@ -30,6 +30,7 @@
 #include "Modules/Perception.mqh"  // needs Journal (declared inside)
 #include "Modules/Panel.mqh"       // needs AutoVer (declared inside)
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
+#include "Modules/Reversal.mqh"    // closed-bar candle evidence and MACD-V
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 #include "Modules/TradeHistory.mqh" // read-only secondary-panel history
@@ -59,12 +60,20 @@ input bool InpBypassRisk     = false;   // Bypass Risk Enable:
 input bool InpAutoTrade      = false;   // Auto Trading Enable:
 input bool InpTrailFollow    = false;   // TrailStop Enable:
 input bool InpHealthMonitor  = true;    // TP slide with forecast health:
+input bool InpReversalUpgrade = true;   // Candle reversal reader and MACD-V support
+input bool InpAdaptiveTrail = true;      // Health-based profit trail (requires TrailStop)
+input double InpTrailMinR = 0.25;       // Weak-health activation, R
+input double InpTrailMaxR = 0.50;       // Strong-health activation, R
+input double InpTrailCostPoints = 0;    // Estimated non-spread costs in price points
 input long InpMagicBase      = 865001;  // Base Magic No.
 
 SIdentity   g_id;
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
+CReversal   g_reversal[3];       // candle-led reversal and separate momentum vote
+datetime    g_reversalJournalBar[3];
+string      g_reversalJournalSig[3];
 CHands      g_hands[3];          // Ch5.7: one pair of hands per working TF (never thinks)
 CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 
@@ -342,10 +351,19 @@ void JournalIdentityDaily()
 int OnInit()
   {
    if(InpBlockScore < 1 || InpBlockScore > 5) return(INIT_PARAMETERS_INCORRECT);
+   if(!MathIsValidNumber(InpTrailMinR) || !MathIsValidNumber(InpTrailMaxR) ||
+      !MathIsValidNumber(InpTrailCostPoints) || InpTrailMinR<=0 ||
+      InpTrailMaxR<InpTrailMinR || InpTrailCostPoints<0 ||
+      InpTrailMinR==EMPTY_VALUE || InpTrailMaxR==EMPTY_VALUE || InpTrailCostPoints==EMPTY_VALUE)
+      return(INIT_PARAMETERS_INCORRECT);
+   if(AccountInfoString(ACCOUNT_SERVER) == "" || AccountInfoInteger(ACCOUNT_LOGIN) <= 0)
+     { Print("AUTOBOT: account identity unavailable; initialization refused"); return(INIT_FAILED); }
    g_journalSettings="build=structured-journal-v1;auto="+(InpAutoTrade ? "1":"0")+";trail="+(InpTrailFollow ? "1":"0")+
       ";health="+(InpHealthMonitor ? "1":"0")+";secondary="+(InpSecondaryPanel ? "1":"0")+";bypass="+(InpBypassRisk ? "1":"0")+
       ";block_tf="+IntegerToString((int)InpBlockTF)+";block_score="+IntegerToString((int)InpBlockScore)+
-      ";magic="+IntegerToString(InpMagicBase);
+      ";magic="+IntegerToString(InpMagicBase)+";reversal="+(InpReversalUpgrade ? "1":"0")+
+      ";adaptive="+(InpAdaptiveTrail ? "1":"0")+";trail_min_r="+DoubleToString(InpTrailMinR,3)+
+      ";trail_max_r="+DoubleToString(InpTrailMaxR,3)+";trail_cost_points="+DoubleToString(InpTrailCostPoints,1);
 
    // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
    // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
@@ -377,6 +395,12 @@ int OnInit()
       g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpTrailFollow, InpHealthMonitor);
       g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpTrailFollow, InpHealthMonitor);
       g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpTrailFollow, InpHealthMonitor);
+      for(int i=0;i<3;i++)
+        { g_dec[i].adaptiveOn=InpAdaptiveTrail; g_dec[i].adaptiveMinR=InpTrailMinR;
+          g_dec[i].adaptiveMaxR=InpTrailMaxR; g_dec[i].adaptiveCostPoints=InpTrailCostPoints; }
+      for(int i=0; i<3; i++)
+         if(StringLen(g_dec[i].GVK("health")) > 63)
+           { Print("AUTOBOT: forecast memory key too long; initialization refused"); return(INIT_FAILED); }
       g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
       g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
       g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
@@ -389,60 +413,50 @@ int OnInit()
       //    to save). TF-switch survival is untouched (the path above).
       for(int i=0; i<3; i++)
         {
-         if(!g_dec[i].RestoreFromGV()) continue;
-         ulong posT = 0, pendT = 0;
-         for(int j=0; j<PositionsTotal(); j++)
+         if(!g_dec[i].RestoreFromGV())
            {
-            ulong t = PositionGetTicket(j);
-            if(t == 0) continue;
-            if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-            if(PositionGetInteger(POSITION_MAGIC) != InpMagicBase + i) continue;
-            posT = t;
-           }
-         for(int j=0; j<OrdersTotal(); j++)
-           {
-            ulong t = OrderGetTicket(j);
-            if(t == 0) continue;
-            if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
-            if(OrderGetInteger(ORDER_MAGIC) != InpMagicBase + i) continue;
-            pendT = t;
-           }
-         if(posT==0 && pendT==0)
-           {
-            string pendingKey="AB_"+_Symbol+"_"+g_dec[i].tfName+"_ptk";
-            if(GlobalVariableCheck(pendingKey))
+            // A tracked order without its saved forecast may be a crash
+            // between persistence steps, not proof it is safe to sweep.
+            if(g_hands[i].RestoreTracked(g_dec[i]))
+               g_hands[i].recoveryBlocked = true;
+            string legacyLive = "AB_" + _Symbol + "_" + g_dec[i].tfName + "_lv";
+            if(GlobalVariableCheck(legacyLive) && GlobalVariableGet(legacyLive) > 0.5)
+               g_hands[i].recoveryBlocked = true;
+            // Orphaned same-magic broker objects without a saved story are
+            // ambiguous; do not sweep them during startup.
+            for(int j=0; j<PositionsTotal(); j++)
               {
-               double saved=GlobalVariableGet(pendingKey);
-               if(saved>0 && saved<=9007199254740991.0)
-                  g_hands[i].JournalPendingRecovery(g_dec[i],(ulong)saved);
+               ulong t = PositionGetTicket(j);
+               if(t > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+                  PositionGetInteger(POSITION_MAGIC) == InpMagicBase+i)
+                  g_hands[i].recoveryBlocked = true;
               }
+            for(int j=0; j<OrdersTotal(); j++)
+              {
+               ulong t = OrderGetTicket(j);
+               if(t > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+                  OrderGetInteger(ORDER_MAGIC) == InpMagicBase+i)
+                  g_hands[i].recoveryBlocked = true;
+              }
+            continue;
            }
-         if(posT > 0)
+         if(g_hands[i].RestoreTracked(g_dec[i]))
            {
-            g_hands[i].RestoreAdoptPosition(posT, g_dec[i]);
-            Journal_Log("SYSTEM", g_dec[i].tfName + " forecast restored with order",
-                        "the persistence amendment: the order keeps its forecast");
+            Journal_Log("SYSTEM", g_dec[i].tfName + " forecast restored; broker identities require reconciliation",
+                        "exact saved tickets, not an arbitrary matching magic");
            }
-         else if(pendT > 0)
+         else if(InpAutoTrade)
            {
-            g_hands[i].RestoreAdoptPending(pendT, g_dec[i]);
-            Journal_Log("SYSTEM", g_dec[i].tfName + " forecast restored with pending",
-                        "the persistence amendment: the order keeps its forecast");
-           }
-         else if(g_dec[i].RestoreClosedOffline())
-           {
-            // the honest close is already journaled inside - the truth
-            // is never lost; the forecast retired through the coupling door
+            // No reliable identity: do not guess whether a pending filled or
+            // whether a same-magic position belongs to this forecast.
+            g_hands[i].recoveryBlocked = true;
+            g_hands[i].lastEvent = "trade: restored identity unknown - manual review required";
+            Journal_Log("SYSTEM", g_dec[i].tfName + " restored identity unknown",
+                        "forecast and broker state held for manual review");
            }
          else
            {
-            bool stale = (g_dec[i].f.durBars > 0 &&
-                          iBarShift(_Symbol, g_dec[i].tf, g_dec[i].f.born) >= g_dec[i].f.durBars);
-            Journal_Log("SYSTEM", g_dec[i].tfName + (stale ?
-                        " restored forecast is stale (age past its own n) - dismissed" :
-                        " restored forecast had no order - dismissed"),
-                        "the persistence amendment: no order, nothing to save (the user's law)");
-            g_dec[i].ZeroF();     // live=false FIRST - a dismissed forecast opens nothing
+            g_dec[i].ZeroF();
             g_dec[i].DiscardGV();
            }
         }
@@ -460,14 +474,20 @@ int OnInit()
         }
       if(orphanTickets > 0)
          Journal_Log("SYSTEM", "hands: " + IntegerToString(orphanTickets) +
-                     " open ticket(s) at reset - the sweep will close them (no live forecast)",
-                     "trades without forecasts cannot live - the coupling law");
+                     " open ticket(s) without restored forecast - manual review required",
+                     "startup does not guess ownership or close ambiguous positions");
      }
    else
      {
       Print("AUTOBOT v", AB_VER, " chart switch - state restored (forecast kept, hands keep their tickets).");
       Journal_Log("SYSTEM", "chart TF switch - state restored, forecast kept",
                   "the persistence law: the eye never leaves the chart");
+     }
+
+   for(int i=0; i<3; i++)
+     {
+      g_reversal[i].Configure(g_eye[i].tf);
+      g_reversalJournalBar[i]=0; g_reversalJournalSig[i]="";
      }
 
    // Configure each slot after restore, before any new order can be sent.
@@ -513,6 +533,12 @@ void OnDeinit(const int reason)
         { g_dec[i].Persist(); g_hands[i].PersistTicket(); }
       GlobalVariablesFlush();
      }
+   for(int i=0;i<3;i++)
+     {
+      if(g_reversal[i].hMACD!=INVALID_HANDLE) IndicatorRelease(g_reversal[i].hMACD);
+      if(g_reversal[i].hATR!=INVALID_HANDLE) IndicatorRelease(g_reversal[i].hATR);
+      g_reversal[i].hMACD=INVALID_HANDLE; g_reversal[i].hATR=INVALID_HANDLE;
+     }
    g_lastDeinit = reason;               // a chart switch comes back through OnInit
    g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
    EventKillTimer();
@@ -543,21 +569,103 @@ void OnTimer()                         // 1-second heartbeat: clock + hands + fa
 void OnTick()                          // candle cadence: eyes + hunt + decision
   {
    Clock_Update();
+   // Reconcile broker state before the forecast can interpret a new bar.
+   // Advisor-only touches are simulated from this observed tick, before a
+   // closed-bar calculation can move a stop or target on the same event.
+   for(int i=0; i<3; i++) g_hands[i].Update(g_dec[i], g_clkState);
+   if(!InpAutoTrade)
+     {
+      MqlTick tick;
+      if(SymbolInfoTick(_Symbol, tick))
+         for(int i=0; i<3; i++)
+            if(g_hands[i].PaperReady()) g_dec[i].ObservePaperTick(tick);
+     }
    for(int i=0; i<4; i++) g_eye[i].Update();
    // the hunt reads each working TF with the full verdict context
    // (self, other two working eyes) - evidence law: snapshots journaled
    g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
+   for(int i=0;i<3;i++)
+     {
+      g_dec[i].reversalState=0; g_dec[i].reversalDir=0; g_dec[i].reversalActive=false;
+      g_dec[i].reversalBar=0; g_dec[i].reversalRejection=0;
+      if(!InpReversalUpgrade || g_clkState==CS_CLOSED) continue;
+      g_reversal[i].Update(g_eye[i]);
+      if(!g_eye[i].v.ready || g_reversal[i].v.bar<=0) continue;
+      g_dec[i].reversalActive=(g_reversal[i].v.dataReady && g_reversal[i].v.actionable);
+      g_dec[i].reversalState=(g_dec[i].reversalActive ? g_reversal[i].v.state : 0);
+      g_dec[i].reversalDir=g_reversal[i].v.dir;
+      g_dec[i].reversalBar=g_reversal[i].v.bar;
+      g_dec[i].reversalRejection=g_reversal[i].v.rejectionBar;
+      Reversal_Offer(g_reversal[i].v,g_eye[i],g_eye[3],g_hunt[i],g_clkState);
+      // Indicator buffers may become ready after the first tick of a bar.
+      // Record the changed evidence too, not just the initial unavailable
+      // reading, so an acted-on vote remains auditable.
+      string revSig=IntegerToString(g_reversal[i].v.state)+":"+
+                    IntegerToString(g_reversal[i].v.dir)+":"+
+                    IntegerToString(g_reversal[i].v.momentum)+":"+
+                    (g_reversal[i].v.dataReady ? "1":"0")+":"+
+                    (g_reversal[i].v.momentumReady ? "1":"0")+":"+
+                    (g_reversal[i].v.actionable ? "1":"0");
+      if(g_reversalJournalBar[i]!=g_reversal[i].v.bar || g_reversalJournalSig[i]!=revSig)
+        {
+         g_reversalJournalBar[i]=g_reversal[i].v.bar; g_reversalJournalSig[i]=revSig;
+         string jr[];
+         string fid=(g_dec[i].f.live ? Journal_ForecastId(g_dec[i].tfName,g_dec[i].f.born,g_dec[i].f.journalSeq) : "");
+         Journal_New(jr,"REVERSAL_DATA",g_dec[i].tfName,fid);
+         jr[J_BAR_TIME]=TimeToString(g_reversal[i].v.bar,TIME_DATE|TIME_SECONDS);
+         jr[J_DIRECTION]=(g_reversal[i].v.dir>0 ? "BUY" : (g_reversal[i].v.dir<0 ? "SELL" : ""));
+         jr[J_CLOSE]=DoubleToString(g_eye[i].r[1].close,_Digits);
+         jr[J_HIGH]=DoubleToString(g_eye[i].r[1].high,_Digits);
+         jr[J_LOW]=DoubleToString(g_eye[i].r[1].low,_Digits);
+         jr[J_ATR]=DoubleToString(g_eye[i].atr[1],_Digits);
+         jr[J_PHASE]=(!g_reversal[i].v.dataReady ? "data unavailable" :
+                      (g_reversal[i].v.state==3 ? "confirmed" :
+                       (g_reversal[i].v.state==2 ? "developing" :
+                        (g_reversal[i].v.state==1 ? "warning" :
+                         (g_reversal[i].v.state==-1 ? "invalidated" :
+                          (g_reversal[i].v.state==-2 ? "possible pullback" : "none"))))));
+         jr[J_EXTRA]="open="+DoubleToString(g_eye[i].r[1].open,_Digits)+
+                     ";macdv_vote="+(g_reversal[i].v.momentumReady ?
+                      (g_reversal[i].v.momentum>0 ? "BUY" : (g_reversal[i].v.momentum<0 ? "SELL" : "neutral")) : "unavailable")+
+                     ";macdv="+(g_reversal[i].v.momentumReady ? DoubleToString(g_reversal[i].v.macdv,4) : "unavailable")+
+                     ";signal="+(g_reversal[i].v.momentumReady ? DoubleToString(g_reversal[i].v.signal,4) : "unavailable")+
+                     ";m5="+(g_eye[0].v.ready ? IntegerToString(g_eye[0].v.dir) : "unavailable")+
+                     ";m15="+(g_eye[1].v.ready ? IntegerToString(g_eye[1].v.dir) : "unavailable")+
+                     ";m30="+(g_eye[2].v.ready ? IntegerToString(g_eye[2].v.dir) : "unavailable")+
+                     ";h4="+(g_eye[3].v.ready ? IntegerToString(g_eye[3].v.dir) : "unavailable")+
+                     ";actionable="+(g_reversal[i].v.actionable ? "1" : "0")+
+                     ";"+g_reversal[i].v.detail;
+         Journal_Emit(jr);
+        }
+     }
    // Supply only the fill of the position coupled to this forecast.
    for(int i=0; i<3; i++) g_dec[i].lockEntry = g_hands[i].LockEntry(g_dec[i]);
-   // Cancel filter-change pendings before judging their forecasts. A
-   // refused cancellation pauses an unfilled slot until it is resolved;
-   // an already-open position continues through the normal decision path.
+   MqlTick watermarkTick;
+   if(SymbolInfoTick(_Symbol,watermarkTick))
+      for(int i=0;i<3;i++)
+         if(g_dec[i].lockEntry>0 && (g_hands[i].PaperReady() || g_hands[i].ticket>0))
+            g_dec[i].ObserveWatermark(watermarkTick,iTime(_Symbol,g_dec[i].tf,0));
+   // Wait for tracked broker identities and cancellation races before
+   // changing a real forecast; advisor-only mode remains independent.
    for(int i=0; i<3; i++)
-      if(g_hands[i].CancelFilterPendings(g_dec[i]) ||
-         (g_hands[i].ticket > 0 && PositionSelectByTicket(g_hands[i].ticket)))
+      if(g_hands[i].DecisionReady(g_dec[i]))
+        {
+         // Seed the paper basis before any closed-bar stop walk. Real
+         // positions capture their basis when first matched by the hands.
+         long prePid=0; double preEntry=0, preLots=0;
+         if(g_clkState!=CS_CLOSED) g_hands[i].AdaptivePosition(g_dec[i],prePid,preEntry,preLots);
          g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);
+         // Existing exit/withdrawal decisions take priority. The trail only
+         // acts on a still-live, matched position after those checks.
+         long pid=0; double entry=0, lots=0;
+         if(g_clkState!=CS_CLOSED && g_hands[i].AdaptivePosition(g_dec[i],pid,entry,lots))
+           {
+            MqlTick q;
+            if(SymbolInfoTick(_Symbol,q)) g_dec[i].AdaptiveTrail(g_eye[i],q,pid,entry,lots);
+           }
+        }
    // Ch5.7: the hands act ONLY on the live declared forecasts above
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
