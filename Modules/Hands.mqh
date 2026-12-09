@@ -221,8 +221,60 @@ public:
       return(entered > 0 && exited > 0 && MathAbs(entered - exited) <= tolerance);
      }
 
+   // THE DEAL WIRE (FIX-6, the root-cause fix): the order record is not
+   // the only broker evidence of a fill. When the executed order cannot
+   // be selected from history, sits in a non-terminal state, or carries
+   // no ORDER_POSITION_ID, the ENTRY DEAL is the broker's own exact link
+   // from THIS order to the position it opened (DEAL_ORDER ->
+   // DEAL_POSITION_ID). Identity from the broker, never a guess; with no
+   // such deal the outcome stays unresolved, exactly as before.
+   long DealPositionId(ulong order)
+     {
+      if(order == 0) return(0);
+      // The order was placed at/after its forecast's birth bar; that
+      // bounds the deal window (same request form TradeHistory uses).
+      datetime from = (bornAt > 0 ? bornAt : TimeCurrent() - 604800);
+      if(!HistorySelect(from, TimeCurrent() + 86400)) return(0);
+      for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+        {
+         ulong d = HistoryDealGetTicket(i);
+         if(d == 0) continue;
+         if((ulong)HistoryDealGetInteger(d, DEAL_ORDER) != order) continue;
+         if(HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol ||
+            HistoryDealGetInteger(d, DEAL_MAGIC) != magic) continue;
+         if((ENUM_DEAL_ENTRY)HistoryDealGetInteger(d, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
+         long pid = HistoryDealGetInteger(d, DEAL_POSITION_ID);
+         if(pid > 0) return(pid);
+        }
+      return(0);
+     }
+
+   // One fill outcome, whichever wire found it: adopt the exact position
+   // through the filter fill, or prove from position-scoped history that
+   // it already ended. pid <= 0 means nothing is known yet - unresolved
+   // stays unresolved (fail closed; missing history is not a cancel).
+   bool FinishPendingFill(CDecision &dec, long pid)
+     {
+      if(pid <= 0) return(false);
+      if(!AdoptFilterFill(dec, pid))
+        {
+         if(!PositionClosedInHistory(pid)) return(false);
+         if(bornAt == dec.f.born)
+           {
+            JournalPendingRecovery(dec,pendTicket);
+            JournalClosed(pid, "pending filled and closed");
+            if(dec.f.live) dec.ForceRetire("broker position from pending closed");
+           }
+        }
+      pendTicket = 0;
+      PersistTicket();
+      return(true);
+     }
+
    // Resolve the exact tracked order; missing history is NOT proof of a
    // cancellation. A partial fill can coexist with a resting remainder.
+   // The order record answers first; the entry-deal wire (FIX-6) answers
+   // whenever it cannot - the fill must be detected either way.
    bool ReconcilePending(CDecision &dec)
      {
       if(pendTicket == 0) return(true);
@@ -234,46 +286,68 @@ public:
             return(false);
          long pid = OrderGetInteger(ORDER_POSITION_ID);
          ENUM_ORDER_STATE activeState = (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE);
-         if(pid > 0 && !AdoptFilterFill(dec, pid)) return(false);
-         // A partial execution without a visible position identifier cannot
-         // safely be treated as an entirely unfilled order.
          double initialVolume = OrderGetDouble(ORDER_VOLUME_INITIAL);
          double remainingVolume = OrderGetDouble(ORDER_VOLUME_CURRENT);
-         if(pid <= 0 && (activeState == ORDER_STATE_PARTIAL ||
-            (initialVolume > 0 && remainingVolume < initialVolume - 0.00000001))) return(false);
+         // A partial/finished execution without a visible position id
+         // cannot be treated as an entirely unfilled order: the entry
+         // deal supplies the broker's own id when the order has none.
+         bool executedLook = (activeState == ORDER_STATE_PARTIAL ||
+                              activeState == ORDER_STATE_FILLED ||
+                              (initialVolume > 0 && remainingVolume < initialVolume - 0.00000001));
+         if(pid <= 0 && executedLook) pid = DealPositionId(order);
+         if(pid > 0)
+           {
+            if(!AdoptFilterFill(dec, pid))
+              {
+               // The fill's position already ended (proved by its own
+               // history): the resting order itself is understood and
+               // keeps its identity for the sweep/remainder.
+               if(!PositionClosedInHistory(pid)) return(false);
+               if(bornAt == dec.f.born)
+                 {
+                  JournalPendingRecovery(dec,order);
+                  JournalClosed(pid, "pending fill closed while order rests");
+                  if(dec.f.live) dec.ForceRetire("broker position from pending closed");
+                 }
+              }
+           }
+         else if(executedLook) return(false);   // execution seen, no link yet
          return(true);
         }
-      if(!HistoryOrderSelect(order)) return(false);
+      if(!HistoryOrderSelect(order))
+        {
+         // Not (yet) selectable from the program's history: the entry
+         // deal still names the fill (FIX-6); without it, unresolved.
+         return(FinishPendingFill(dec, DealPositionId(order)));
+        }
       if(HistoryOrderGetString(order, ORDER_SYMBOL) != _Symbol ||
          HistoryOrderGetInteger(order, ORDER_MAGIC) != magic) return(false);
       ENUM_ORDER_STATE state = (ENUM_ORDER_STATE)HistoryOrderGetInteger(order, ORDER_STATE);
-      if(state != ORDER_STATE_FILLED && state != ORDER_STATE_CANCELED &&
-         state != ORDER_STATE_EXPIRED && state != ORDER_STATE_REJECTED) return(false);
       long pid = HistoryOrderGetInteger(order, ORDER_POSITION_ID);
-      if(pid > 0)
+      if(state != ORDER_STATE_FILLED && state != ORDER_STATE_CANCELED &&
+         state != ORDER_STATE_EXPIRED && state != ORDER_STATE_REJECTED)
         {
-         if(!AdoptFilterFill(dec, pid))
-           {
-            if(!PositionClosedInHistory(pid)) return(false);
-            if(bornAt == dec.f.born)
-              {
-               JournalPendingRecovery(dec,order);
-               JournalClosed(pid, "pending filled and closed");
-               if(dec.f.live) dec.ForceRetire("broker position from pending closed");
-              }
-           }
+         // A non-terminal state is not an answer; the entry deal decides
+         // whether the fill already happened (FIX-6).
+         return(FinishPendingFill(dec, DealPositionId(order)));
         }
-      else
+      if(pid > 0) return(FinishPendingFill(dec, pid));
+      if(state != ORDER_STATE_CANCELED && state != ORDER_STATE_EXPIRED &&
+         state != ORDER_STATE_REJECTED)
         {
-         if(state != ORDER_STATE_CANCELED && state != ORDER_STATE_EXPIRED &&
-            state != ORDER_STATE_REJECTED) return(false);
-         double initialVolume = HistoryOrderGetDouble(order, ORDER_VOLUME_INITIAL);
-         double remainingVolume = HistoryOrderGetDouble(order, ORDER_VOLUME_CURRENT);
-         if(initialVolume <= 0 || remainingVolume < initialVolume - 0.00000001)
-            return(false); // possible fill without a visible position ID
-         if(dec.f.live && bornAt == dec.f.born && !GlobalVariableCheck(FilterKey("cancel")))
-            dec.ForceRetire("the broker pending was removed without a fill");
+         // FILLED with no position id on the order record (some servers
+         // never set it): the entry deal carries the link (FIX-6).
+         return(FinishPendingFill(dec, DealPositionId(order)));
         }
+      double initialVolume = HistoryOrderGetDouble(order, ORDER_VOLUME_INITIAL);
+      double remainingVolume = HistoryOrderGetDouble(order, ORDER_VOLUME_CURRENT);
+      if(initialVolume <= 0 || remainingVolume < initialVolume - 0.00000001)
+         // execution is visible on the record but no position id is: the
+         // entry-deal wire answers exactly as on the active branch (FIX-6);
+         // with no such deal the outcome stays unresolved (fail closed).
+         return(FinishPendingFill(dec, DealPositionId(order)));
+      if(dec.f.live && bornAt == dec.f.born && !GlobalVariableCheck(FilterKey("cancel")))
+         dec.ForceRetire("the broker pending was removed without a fill");
       pendTicket = 0;
       PersistTicket();
       return(true);
@@ -514,11 +588,15 @@ public:
       // A tracked open position remains on the normal management path
       // while an unrelated pending is being cancelled. Without a tracked
       // position, wait: the pending may have just filled.
+      // Every waiting path below repaints the row from CURRENT broker
+      // state (FIX-6): a return without Compose froze the last snapshot -
+      // the panel kept showing the pre-fill PENDING row with its stale
+      // price while the fill was never adopted.
       if(recoveryBlocked)
-        { lastEvent = "trade: recovery identity uncertain - manual review required"; return; }
+        { lastEvent = "trade: recovery identity uncertain - manual review required"; Compose(dec); return; }
       if(!ResolveOpenIntent(dec))
-        { lastEvent = "trade: open outcome unconfirmed - waiting for broker"; return; }
-      if(!CancelFilterPendings(dec) && ticket == 0) return;
+        { lastEvent = "trade: open outcome unconfirmed - waiting for broker"; Compose(dec); return; }
+      if(!CancelFilterPendings(dec) && ticket == 0) { Compose(dec); return; }
       //--- life-sign detection FIRST (works even while disabled, so a
       //    mid-flight enable never opens an old forecast by surprise)
       bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
@@ -541,7 +619,7 @@ public:
       // Read broker state before deciding or opening anything. A disappeared
       // object is unresolved until its own history identifies the outcome.
       if(!(bool)TerminalInfoInteger(TERMINAL_CONNECTED))
-        { lastEvent = "trade: disconnected - broker state unconfirmed"; return; }
+        { lastEvent = "trade: disconnected - broker state unconfirmed"; Compose(dec); return; }
       if(!ReconcilePending(dec))
         {
          // An already matched partial position still needs its confirmed
@@ -549,12 +627,13 @@ public:
          if(clk != CS_CLOSED && dec.f.live && bornAt == dec.f.born &&
             ticket > 0 && PositionSelectByTicket(ticket)) SyncStops(dec);
          lastEvent = "trade: pending outcome unconfirmed - waiting for broker";
+         Compose(dec);   // repaint from live state: no stale PENDING row
          return;
         }
       if(ticket > 0 && !PositionSelectByTicket(ticket))
         {
          OnPositionGone(dec);
-         if(ticket > 0) return;
+         if(ticket > 0) { Compose(dec); return; }
         }
 
       if(clk != CS_CLOSED)
@@ -835,44 +914,6 @@ public:
       return(true);
      }
 
-   void RestoreAdoptPosition(ulong t, CDecision &dec)
-     {
-      if(!PositionSelectByTicket(t)) return;
-      ticket = t;
-      posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
-      prevLive = true; bornAt = dec.f.born; tries = 0;
-      if(dec.adaptiveOn && dec.trailOn && !dec.f.adaptiveBasis)
-        { dec.f.adaptivePaused=true; dec.Persist(); }
-      JournalPositionLink(dec,t,false);
-      if(posId<=9007199254740991 && GlobalVariableCheck(TrackKey("obsPid")) &&
-         (long)GlobalVariableGet(TrackKey("obsPid"))==posId && GlobalVariableCheck(TrackKey("obsBorn")) &&
-         (datetime)GlobalVariableGet(TrackKey("obsBorn"))==dec.f.born &&
-         GlobalVariableCheck(TrackKey("obsSeq")) && (long)GlobalVariableGet(TrackKey("obsSeq"))==dec.f.journalSeq &&
-         GlobalVariableCheck(TrackKey("obsBest")) && GlobalVariableCheck(TrackKey("obsWorst")))
-        { observedBest=GlobalVariableGet(TrackKey("obsBest")); observedWorst=GlobalVariableGet(TrackKey("obsWorst")); }
-      observedGap=true;
-      lastEvent = "trade: restored with order (re-adopted, never re-opened)";
-      dec.f.lastEvent = "(restored with order) - the doors judge on the first closed bar";
-      Journal_Log("TRADE", tfName + " restored: re-adopted ticket " +
-                  IntegerToString((int)t) + " @ " +
-                  DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits) +
-                  " SL" + DoubleToString(PositionGetDouble(POSITION_SL), _Digits) +
-                  " TP" + DoubleToString(PositionGetDouble(POSITION_TP), _Digits),
-                  "the persistence amendment (v5.13): the order keeps its forecast");
-     }
-
-   void RestoreAdoptPending(ulong t, CDecision &dec)
-     {
-      if(!OrderSelect(t)) return;
-      pendTicket = t;
-      prevLive = true; bornAt = dec.f.born; tries = 0;
-      lastEvent = "trade: restored with pending (re-adopted, never re-placed)";
-      dec.f.lastEvent = "(restored with pending) - the doors judge on the first closed bar";
-      Journal_Log("TRADE", tfName + " restored: re-adopted pending " +
-                  IntegerToString((int)t),
-                  "the persistence amendment (v5.13): the order keeps its forecast");
-     }
-
    //----------------------------------------------------------------
    // OPEN - only a live forecast can reach this line of code
    //----------------------------------------------------------------
@@ -1025,34 +1066,6 @@ public:
                      " - no automatic retry";
          Journal_Log("TRADE", tfName + " open outcome unknown: " + IntegerToString((int)ret),
                      "inspect broker orders and deals; new orders blocked");
-        }
-     }
-
-   //----------------------------------------------------------------
-   // ADOPT - take responsibility for a position with our magic
-   // (also the orphan sweep: a recompile mid-trade re-adopts)
-   //----------------------------------------------------------------
-   void AdoptPosition(CDecision &dec, string how)
-     {
-      for(int i=0; i<PositionsTotal(); i++)
-        {
-         ulong t = PositionGetTicket(i);
-         if(t == 0) continue;
-         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-         if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
-         ticket = t;
-         posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
-         JournalPositionLink(dec,t);
-         lastEvent = "trade: " + how + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
-                     " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits);
-         Journal_Log("TRADE", tfName + " " + how + " lots " +
-                     DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) + " @ " +
-                     DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits) +
-                     " SL" + DoubleToString(PositionGetDouble(POSITION_SL), _Digits) +
-                     " TP" + DoubleToString(PositionGetDouble(POSITION_TP), _Digits),
-                     "forecast " + dec.f.branch + "/" + dec.f.grade + " " +
-                     IntegerToString(dec.f.votes) + "/5 - stops live broker-side");
-         return;
         }
      }
 
@@ -1217,8 +1230,9 @@ public:
          for(int i=0; i<total; i++)
            {
             ulong dt = HistoryDealGetTicket(i);
-            if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
-            profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
+            long ent = (long)HistoryDealGetInteger(dt, DEAL_ENTRY);
+            if(ent != DEAL_ENTRY_OUT && ent != DEAL_ENTRY_OUT_BY) continue;
+            profit += HistoryDealGetDouble(dt, DEAL_PROFIT);  // partial closes sum, as in OnPositionGone
             long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
             rTxt = (r == DEAL_REASON_TP ? "TP" :
                     (r == DEAL_REASON_SL ? "SL" :

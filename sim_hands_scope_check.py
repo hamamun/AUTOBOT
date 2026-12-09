@@ -26,6 +26,7 @@ string IntegerToString(long); string DoubleToString(double,int); long Decision_S
 long AccountInfoInteger(int); string AccountInfoString(int); long SymbolInfoInteger(string,int); bool SymbolInfoInteger(string,int,long&); double SymbolInfoDouble(string,int); long TerminalInfoInteger(int);
 int StringLen(string); bool GlobalVariableCheck(string); datetime GlobalVariableSet(string,double); double GlobalVariableGet(string); bool GlobalVariableDel(string); void GlobalVariablesFlush(); ulong GetTickCount64();
 bool HistoryDealSelect(ulong); string HistoryDealGetString(ulong,int); long HistoryDealGetInteger(ulong,int); double HistoryDealGetDouble(ulong,int); int HistoryDealsTotal(); ulong HistoryDealGetTicket(int); bool HistorySelectByPosition(ulong);
+bool HistorySelect(datetime,datetime); datetime TimeCurrent();
 bool HistoryOrderSelect(ulong); string HistoryOrderGetString(ulong,int); long HistoryOrderGetInteger(ulong,int); double HistoryOrderGetDouble(ulong,int);
 int PositionsTotal(); ulong PositionGetTicket(int); bool PositionSelectByTicket(ulong); long PositionGetInteger(int); double PositionGetDouble(int); string PositionGetString(int);
 int OrdersTotal(); ulong OrderGetTicket(int); bool OrderSelect(ulong); long OrderGetInteger(int); double OrderGetDouble(int); string OrderGetString(int);

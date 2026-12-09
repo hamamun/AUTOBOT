@@ -21,6 +21,8 @@ dec = Path('Modules/Decision.mqh').read_text()
 hands = Path('Modules/Hands.mqh').read_text()
 paper = function(dec, 'void ObservePaperTick(')
 adopt = function(hands, 'bool AdoptFilterFill(')
+dealwire = function(hands, 'long DealPositionId(')
+finish = function(hands, 'bool FinishPendingFill(')
 reconcile = function(hands, 'bool ReconcilePending(')
 closed_history = function(hands, 'bool PositionClosedInHistory(')
 position_gone = function(hands, 'void OnPositionGone(')
@@ -58,9 +60,11 @@ enum ENUM_DEAL_TYPE { DEAL_TYPE_BUY, DEAL_TYPE_SELL };
 enum { TERMINAL_CONNECTED, POSITION_IDENTIFIER, POSITION_SYMBOL, POSITION_MAGIC,
  ORDER_SYMBOL, ORDER_MAGIC, ORDER_POSITION_ID, ORDER_STATE, DEAL_ENTRY,
  ORDER_VOLUME_INITIAL, ORDER_VOLUME_CURRENT, DEAL_TYPE, DEAL_VOLUME, SYMBOL_VOLUME_STEP,
- DEAL_PROFIT, DEAL_REASON, DEAL_REASON_TP, DEAL_REASON_SL, DEAL_REASON_CLIENT, DEAL_REASON_EXPERT };
+ DEAL_PROFIT, DEAL_REASON, DEAL_REASON_TP, DEAL_REASON_SL, DEAL_REASON_CLIENT, DEAL_REASON_EXPERT,
+ DEAL_SYMBOL, DEAL_MAGIC, DEAL_ORDER, DEAL_POSITION_ID };
 bool connected=true, active=false, history=false, position=false, historyPosition=false, exitDeal=false;
 long orderId=123, pid=0, magicId=77, positionId=0, positionMagic=77;
+ulong dealOrderId=0; long dealPosId=0;
 string orderSymbol="X",positionSymbol="X";
 ENUM_ORDER_STATE state=ORDER_STATE_PLACED;
 bool TerminalInfoInteger(int){ return connected; }
@@ -78,9 +82,17 @@ ulong PositionGetTicket(int){return position ? 500:0;}
 long PositionGetInteger(int k){return k==POSITION_MAGIC ? positionMagic : positionId;}
 string PositionGetString(int){return positionSymbol;}
 bool HistorySelectByPosition(ulong id){return historyPosition && (long)id==pid;}
+bool HistorySelect(datetime,datetime){return true;}
+datetime TimeCurrent(){return 0;}
 int HistoryDealsTotal(){return exitDeal?2:(historyPosition?1:0);}
 ulong HistoryDealGetTicket(int i){return 100+i;}
-long HistoryDealGetInteger(ulong d,int key){return key==DEAL_TYPE ? (long)DEAL_TYPE_BUY : (key==DEAL_REASON ? (long)DEAL_REASON_TP : (long)(d==100 ? DEAL_ENTRY_IN : DEAL_ENTRY_OUT));}
+string HistoryDealGetString(ulong,int){return "X";}
+long HistoryDealGetInteger(ulong d,int key){
+ return key==DEAL_MAGIC ? magicId : (key==DEAL_ORDER ? (long)dealOrderId :
+ (key==DEAL_POSITION_ID ? dealPosId :
+ (key==DEAL_TYPE ? (long)DEAL_TYPE_BUY :
+ (key==DEAL_REASON ? (long)DEAL_REASON_TP :
+ (long)(d==100 ? DEAL_ENTRY_IN : DEAL_ENTRY_OUT)))));}
 double entryVolume=1, exitVolume=1;
 double HistoryDealGetDouble(ulong d,int key){return key==DEAL_PROFIT ? 3 : (d==100 ? entryVolume : exitVolume);}
 double SymbolInfoDouble(string,int){return .01;}
@@ -98,6 +110,8 @@ struct CHands {
  void JournalPendingRecovery(CDecision&,ulong){}
  void JournalClosed(long,string){closed++;}
  void PersistTicket(){persisted++;}
+ DEALWIRE
+ FINISH
  ADOPT
  CLOSED_HISTORY
  RECONCILE
@@ -137,6 +151,21 @@ int main(){
   CHands cancel; CDecision noFill; pid=0; position=false; state=ORDER_STATE_CANCELED;
   remainingVolume=.5; assert(!cancel.ReconcilePending(noFill) && noFill.f.live);
   remainingVolume=1; assert(cancel.ReconcilePending(noFill) && !noFill.f.live && cancel.pendTicket==0);
+  // FIX-6b: a terminal CANCELED record after a PARTIAL fill with no
+  // ORDER_POSITION_ID - the entry-deal wire must answer here too, exactly
+  // as on the active branch; a bare false would strand the fill forever.
+  CHands cancelWire; CDecision cancelFill; pid=0; state=ORDER_STATE_CANCELED;
+  remainingVolume=.5; dealOrderId=123; dealPosId=44;
+  position=true; positionId=44; historyPosition=true;
+  assert(cancelWire.ReconcilePending(cancelFill) && cancelWire.pendTicket==0 &&
+         cancelWire.ticket==500 && cancelFill.f.trigged);
+  // same record with no deal: unresolved stays unresolved (fail closed)
+  CHands cancelBlind; CDecision cancelNoFill; pid=0; dealOrderId=0; dealPosId=0;
+  assert(!cancelBlind.ReconcilePending(cancelNoFill) && cancelBlind.pendTicket==123 &&
+         cancelNoFill.f.live);
+  // restore the defaults the later scenarios were written against
+  remainingVolume=1; position=false; positionId=0; historyPosition=false;
+  state=ORDER_STATE_CANCELED;
   CHands filtered; CDecision filterStory; filterCancel=true;
   assert(filtered.ReconcilePending(filterStory) && filterStory.f.live); filterCancel=false;
   CHands missing; CDecision filled; pid=44; state=ORDER_STATE_FILLED;
@@ -147,15 +176,44 @@ int main(){
   assert(missing.ReconcilePending(filled) && !filled.f.live && missing.closed==1);
   CHands swap; CDecision newStory; newStory.f.born=2; pid=0; state=ORDER_STATE_CANCELED;
   assert(swap.ReconcilePending(newStory) && newStory.f.live && !newStory.f.trigged);
-  CHands gone; CDecision live; gone.ticket=500; gone.posId=44; pid=44; exitVolume=.5;
-  gone.OnPositionGone(live); assert(gone.ticket==500 && live.f.live);
-  exitVolume=1; gone.OnPositionGone(live); assert(gone.ticket==0 && !live.f.live);
-  CHands oldStory; CDecision fresh; oldStory.ticket=500; oldStory.posId=44; fresh.f.born=2;
-  oldStory.OnPositionGone(fresh); assert(oldStory.ticket==0 && fresh.f.live);
-  cout << "PASS: extracted paper touch and broker-order reconciliation methods in C++ shim\n";
+ CHands gone; CDecision live; gone.ticket=500; gone.posId=44; pid=44; exitVolume=.5;
+ gone.OnPositionGone(live); assert(gone.ticket==500 && live.f.live);
+ exitVolume=1; gone.OnPositionGone(live); assert(gone.ticket==0 && !live.f.live);
+ CHands oldStory; CDecision fresh; oldStory.ticket=500; oldStory.posId=44; fresh.f.born=2;
+ oldStory.OnPositionGone(fresh); assert(oldStory.ticket==0 && fresh.f.live);
+ // FIX-6 (the bug): the fill happened but the ORDER RECORD cannot answer -
+ // the entry deal (DEAL_ORDER -> DEAL_POSITION_ID) must still detect it.
+ CHands wire; CDecision wireStory;
+ active=false; history=false; position=true; positionId=44; pid=44;
+ historyPosition=true; exitDeal=false; filterCancel=false;
+ dealOrderId=123; dealPosId=44;
+ assert(wire.ReconcilePending(wireStory) && wire.pendTicket==0 &&
+        wire.ticket==500 && wireStory.f.trigged && wireStory.f.live);
+ // no deal either: unresolved stays unresolved (fail closed, never cleared)
+ CHands noWire; CDecision noWireStory;
+ dealOrderId=0; dealPosId=0;
+ assert(!noWire.ReconcilePending(noWireStory) && noWire.pendTicket==123 && noWireStory.f.live);
+ // FILLED order record that never carries ORDER_POSITION_ID (some servers)
+ CHands pidZero; CDecision pidZeroStory;
+ history=true; state=ORDER_STATE_FILLED; pid=0; dealOrderId=123; dealPosId=44;
+ assert(pidZero.ReconcilePending(pidZeroStory) && pidZero.pendTicket==0 &&
+        pidZero.ticket==500 && pidZeroStory.f.trigged);
+ // FILLED with no id and no deal: still fail closed (the old stuck path,
+ // now honestly waiting instead of pretending a cancel)
+ CHands blind; CDecision blindStory;
+ pid=0; dealOrderId=0; dealPosId=0;
+ assert(!blind.ReconcilePending(blindStory) && blind.pendTicket==123 && blindStory.f.live);
+ // an ACTIVE order showing execution with no position id: same wire
+ CHands activeWire; CDecision activeWireStory;
+ active=true; history=false; state=ORDER_STATE_PARTIAL; pid=0; remainingVolume=.5;
+ dealOrderId=123; dealPosId=44; position=true; positionId=44;
+ assert(activeWire.ReconcilePending(activeWireStory) && activeWire.pendTicket==123 &&
+        activeWire.ticket==500 && activeWireStory.f.trigged);
+ cout << "PASS: extracted paper touch and broker-order reconciliation methods in C++ shim\n";
 }
 '''
 code = (shim.replace('PAPER', paper).replace('ADOPT', adopt).replace('CLOSED_HISTORY', closed_history)
+        .replace('DEALWIRE', dealwire).replace('FINISH', finish)
         .replace('RECONCILE', reconcile).replace('POSITION_GONE', position_gone)) + main
 with tempfile.TemporaryDirectory() as tmp:
     src = Path(tmp) / 'source.cpp'; exe = Path(tmp) / 'source'
