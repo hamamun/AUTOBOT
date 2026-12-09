@@ -258,6 +258,35 @@ public:
               { lvl = Lvls[i]; lname = Lnames[i]; matched = true; break; }
            }
         }
+      // A higher-priority pattern can be valid on the candle but have no
+      // compatible location. In that case test the other existing patterns
+      // in their original order instead of silently discarding them.
+      if(!matched)
+        {
+         for(int t=0;t<10 && !matched;t++)
+           {
+            string candidate=""; int want=0; bool active=false;
+            if(t==0) { candidate="hammer"; want=1; active=hammer; }
+            if(t==1) { candidate="star"; want=-1; active=star; }
+            if(t==2) { candidate="bullish engulfing"; want=1; active=bullEng; }
+            if(t==3) { candidate="bearish engulfing"; want=-1; active=bearEng; }
+            if(t==4) { candidate="bullish inside-break"; want=1; active=bullInBr; }
+            if(t==5) { candidate="bearish inside-break"; want=-1; active=bearInBr; }
+            if(t==6) { candidate="decisive bull candle"; want=1; active=decBull; }
+            if(t==7) { candidate="decisive bear candle"; want=-1; active=decBear; }
+            if(t==8) { candidate="bottom tweezer"; want=1; active=twB; }
+            if(t==9) { candidate="top tweezer"; want=-1; active=twT; }
+            if(!active) continue;
+            for(int i=0;i<nL;i++)
+              {
+               if((Lside[i]==0 || Lside[i]==want) && MathAbs(c1-Lvls[i])<=HN_AT*atr)
+                 {
+                  lvl=Lvls[i]; lname=Lnames[i]; matched=true; trig=candidate;
+                  bullSide=(want>0); bearSide=(want<0); break;
+                 }
+              }
+           }
+        }
       //--- T5 fires at its own cross level (the break IS the location)
       if(!matched && brLvl > 0)
         {
