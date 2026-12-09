@@ -60,6 +60,7 @@ public:
    datetime blockedNoticeBorn;
    string   blockedNoticeReason;
    ulong    lastCancelAttempt;
+   ulong    lastUnconfirmedAt; // journal heartbeat while a pend stays stuck
    CTrade   trade;
 
    void Configure(int a_slot, string a_name, long a_magic, bool a_enabled)
@@ -71,7 +72,7 @@ public:
       observedBest=0; observedWorst=0; observedPid=0; observedGap=false;
       recoveryBlocked = false;
       blockTF = 0; blockScore = 1; blockedNoticeBorn = 0;
-      blockedNoticeReason = ""; lastCancelAttempt = 0;
+      blockedNoticeReason = ""; lastCancelAttempt = 0; lastUnconfirmedAt = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -283,7 +284,14 @@ public:
       if(OrderSelect(order))
         {
          if(OrderGetString(ORDER_SYMBOL) != _Symbol || OrderGetInteger(ORDER_MAGIC) != magic)
+           {
+            // The tracked ticket names another identity: the broker will
+            // never confirm it here. Block for manual review instead of
+            // waiting forever on an answer that cannot arrive (every other
+            // identity guard in this file does the same).
+            recoveryBlocked = true;
             return(false);
+           }
          long pid = OrderGetInteger(ORDER_POSITION_ID);
          ENUM_ORDER_STATE activeState = (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE);
          double initialVolume = OrderGetDouble(ORDER_VOLUME_INITIAL);
@@ -321,7 +329,13 @@ public:
          return(FinishPendingFill(dec, DealPositionId(order)));
         }
       if(HistoryOrderGetString(order, ORDER_SYMBOL) != _Symbol ||
-         HistoryOrderGetInteger(order, ORDER_MAGIC) != magic) return(false);
+         HistoryOrderGetInteger(order, ORDER_MAGIC) != magic)
+        {
+         // Same law as the active branch above: a history record that
+         // names another identity blocks recovery for manual review.
+         recoveryBlocked = true;
+         return(false);
+        }
       ENUM_ORDER_STATE state = (ENUM_ORDER_STATE)HistoryOrderGetInteger(order, ORDER_STATE);
       long pid = HistoryOrderGetInteger(order, ORDER_POSITION_ID);
       if(state != ORDER_STATE_FILLED && state != ORDER_STATE_CANCELED &&
@@ -626,7 +640,25 @@ public:
          // protection followed while the remainder/history is unavailable.
          if(clk != CS_CLOSED && dec.f.live && bornAt == dec.f.born &&
             ticket > 0 && PositionSelectByTicket(ticket)) SyncStops(dec);
-         lastEvent = "trade: pending outcome unconfirmed - waiting for broker";
+         // An identity mismatch blocks recovery (recoveryBlocked): waiting
+         // on the broker can never answer it, so say what is true instead
+         // of the generic wait - every other identity guard does the same.
+         if(recoveryBlocked)
+            lastEvent = "trade: recovery identity uncertain - manual review required";
+         else
+            lastEvent = "trade: pending outcome unconfirmed - waiting for broker";
+         // Evidence in the journal while this state persists (once a
+         // minute): the panel line alone never said which record is
+         // missing, and a stuck wait must leave a trail to diagnose.
+         ulong now = GetTickCount64();
+         if(lastUnconfirmedAt == 0 || now - lastUnconfirmedAt >= 60000)
+           {
+            lastUnconfirmedAt = now;
+            Journal_Log("TRADE", tfName + " pending unconfirmed (ticket " +
+                        IntegerToString((long)pendTicket) + ")",
+                        recoveryBlocked ? "tracked ticket identity differs from this chart"
+                                        : "no fill/cancel answer from broker records yet");
+           }
          Compose(dec);   // repaint from live state: no stale PENDING row
          return;
         }

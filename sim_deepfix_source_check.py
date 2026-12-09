@@ -103,6 +103,7 @@ bool GlobalVariableCheck(string){return filterCancel;}
 void Journal_PositionDeals(string,long,long,long){}
 struct CHands {
  ulong ticket=0,pendTicket=123; long posId=0,bornAt=1,magic=77,positionBorn=1,positionSeq=1; string tfName="M5",lastEvent="";
+ bool recoveryBlocked=false;
  int persisted=0,links=0,closed=0;
  void JournalObserved(long){}
  string FilterKey(string s){return s;}
