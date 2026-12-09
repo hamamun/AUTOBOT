@@ -92,7 +92,13 @@ class DeepFixTests(unittest.TestCase):
 
     def test_recovery_and_unknown_open_fail_closed(self):
         reconcile = method(HANDS, 'bool ReconcilePending(CDecision &dec)')
-        self.assertIn('if(!HistoryOrderSelect(order)) return(false);', reconcile)
+        # FIX-6: an unselectable order record must fall through to the
+        # entry-deal wire instead of returning false with no fallback.
+        self.assertIn('FinishPendingFill(dec, DealPositionId(order))', reconcile)
+        # volume-shrunk terminal record (partial fill then cancel): the same
+        # wire answers there too - never a bare false with no fallback.
+        self.assertIn('return(FinishPendingFill(dec, DealPositionId(order)));',
+                      reconcile)
         self.assertIn('ORDER_STATE_PARTIAL', reconcile)
         self.assertIn('ORDER_VOLUME_INITIAL', reconcile)
         self.assertIn('ORDER_POSITION_ID', reconcile)
@@ -106,6 +112,31 @@ class DeepFixTests(unittest.TestCase):
         self.assertIn('POSITION_IDENTIFIER', restore)
         self.assertIn('Decision_ServerHash()', HANDS)
         self.assertIn('recoveryBlocked = true', MAIN)
+
+    def test_fill_detection_deal_wire_and_row_repaint(self):
+        # THE BUG (user's screenshot): pending filled, the AUTOTRADING row
+        # kept the stale PENDING snapshot and "pending outcome unconfirmed".
+        deal = method(HANDS, 'long DealPositionId(')
+        # the broker's own exact link: DEAL_ORDER -> DEAL_POSITION_ID, entry
+        # deal only, identity-checked on symbol + magic - never a guess.
+        self.assertIn('DEAL_ORDER', deal)
+        self.assertIn('DEAL_POSITION_ID', deal)
+        self.assertIn('DEAL_ENTRY_IN', deal)
+        self.assertIn('DEAL_MAGIC', deal)
+        self.assertIn('DEAL_SYMBOL', deal)
+        finish = method(HANDS, 'bool FinishPendingFill(')
+        self.assertIn('if(pid <= 0) return(false);', finish)   # unknown = wait
+        self.assertIn('AdoptFilterFill(dec, pid)', finish)
+        self.assertIn('PositionClosedInHistory(pid)', finish)
+        reconcile = method(HANDS, 'bool ReconcilePending(CDecision &dec)')
+        # every unusable order-record shape reaches the wire or fails closed
+        self.assertGreaterEqual(reconcile.count('DealPositionId(order)'), 4)
+        body = method(HANDS, 'void Update(CDecision &dec, EClockState clk)')
+        # every waiting path repaints the row from current broker state
+        self.assertGreaterEqual(body.count('Compose(dec)'), 7)
+        waiting = body[body.index('if(!ReconcilePending(dec))'):
+                       body.index('//--- THE BORN-GUARD')]
+        self.assertIn('Compose(dec)', waiting)
 
     def test_never_weaken_broker_stop(self):
         body = method(HANDS, 'void SyncStops(CDecision &dec)')

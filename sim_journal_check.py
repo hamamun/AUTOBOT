@@ -38,7 +38,9 @@ check('health score includes all four components', all(x in dec for x in ('J_CON
 check('health and trail bar data enabled flags are present', all(x in dec for x in ('J_HEALTH_ON','J_TRAIL_ON','"BAR_SNAPSHOT"')), True)
 check('TP record has prior, proposed and actual broker values', all(x in dec+hands for x in ('J_OLD_TP','J_WANT_TP','J_ACTUAL_TP')), True)
 check('close includes position-linked costs', all(x in src for x in ('DEAL_PROFIT','DEAL_COMMISSION','DEAL_SWAP','DEAL_FEE','"POSITION_SUMMARY"')), True)
-check('offline close replays broker deals', 'Journal_PositionDeals(tfName,f.born,f.journalSeq,pid)' in dec, True)
+# The offline-closed position replays its deals through the real path:
+# OnPositionGone (startup finds the tracked ticket gone -> full history).
+check('offline close replays broker deals', 'Journal_PositionDeals(tfName,positionBorn,positionSeq,pid)' in hands, True)
 check('observed extrema explicitly marked as observed', 'observed quotes; restart gap possible' in hands, True)
 check('panel intersects link with forecasts', 'forecasts[j]==linkForecast[i]' in hist and 'History_Find(linked,id)' in hist, True)
 

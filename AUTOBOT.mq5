@@ -350,6 +350,10 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
+   // CLEAN SLATE (the user's law): remove any AB1_/AB2_ panel objects an
+   // earlier run left behind - a terminal kill or crash skips OnDeinit, and
+   // stale panels otherwise stay on the chart even with no EA attached.
+   Panel_Wipe();
    if(InpBlockScore < 1 || InpBlockScore > 5) return(INIT_PARAMETERS_INCORRECT);
    if(!MathIsValidNumber(InpTrailMinR) || !MathIsValidNumber(InpTrailMaxR) ||
       !MathIsValidNumber(InpTrailCostPoints) || InpTrailMinR<=0 ||
@@ -525,6 +529,11 @@ int OnInit()
 
 void OnDeinit(const int reason)
   {
+   // CLEAN THE CHART FIRST (the user's law): the visual removal must not
+   // depend on the persistence/journal steps below ever completing - a
+   // flush or release that stalls used to leave the panel painted on the
+   // chart after the EA was gone.
+   Panel_Wipe();
    if(reason == REASON_PARAMETERS)
      {
       // MT5 reinitializes on input changes: snapshot live forecasts and
@@ -544,7 +553,6 @@ void OnDeinit(const int reason)
    EventKillTimer();
    Journal_Flush();
    if(ArraySize(g_journalQueue)>0) Print("AUTOBOT: unsaved structured journal records at stop: ",ArraySize(g_journalQueue));
-   Panel_Wipe();
    Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
   }
 
