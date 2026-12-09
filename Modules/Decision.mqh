@@ -1293,34 +1293,6 @@ public:
       return(true);
      }
 
-   bool RestoreClosedOffline()
-     {
-      long pid = (long)GlobalVariableGet(GVK("pid"));
-      if(pid <= 0 || !HistorySelectByPosition(pid)) return(false);
-      int total = HistoryDealsTotal();
-      double profit = 0; string rTxt = "unknown"; bool anyOut = false;
-      for(int i=0; i<total; i++)
-        {
-         ulong dt = HistoryDealGetTicket(i);
-         if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
-         profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
-         long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
-         rTxt = (r == DEAL_REASON_TP ? "TP" : (r == DEAL_REASON_SL ? "SL" :
-                 (r == DEAL_REASON_CLIENT ? "manual (user)" : "manual/broker")));
-         anyOut = true;
-        }
-      if(!anyOut) return(false);
-      Journal_PositionDeals(tfName,f.born,f.journalSeq,pid);
-      Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
-                  (profit >= 0 ? "+" : "") + DoubleToString(profit, 2) +
-                  " (real) - closed while the terminal was off",
-                  "the restore read the history first (v5.13): the truth is never lost");
-      ForceRetire(rTxt == "manual (user)" ?
-                  "STOPPED by the user (manual close) - the story follows its trade" :
-                  "STOPPED by the broker (" + rTxt + " fired) - the story follows its trade");
-      return(true);
-     }
-
    void ComposeLine()
      {
       //--- the P-2 row (panelfix.md, the user's format): the branch join

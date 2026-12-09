@@ -485,8 +485,9 @@ def gv_restore(gv, dec, age_now, tf="M5", sym_="XAUUSD"):
 
 
 def gv_restore_closed_offline(gv, dec, tf="M5", sym_="XAUUSD"):
-    # mirrors RestoreClosedOffline: the restore reads the history FIRST -
-    # the close that happened while the terminal was off is the truth
+    # mirrors the offline-closed restore RULE (real path: OnPositionGone /
+    # ReconcilePending deal wire, not a Decision method): the restore reads
+    # the history FIRST - the close while the terminal was off is the truth
     p = "AB_%s_%s_" % (sym_, tf)
     deals = gv.get(p + "hist", None)
     if not deals:
