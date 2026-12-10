@@ -452,32 +452,49 @@ int OnInit()
          else if(InpAutoTrade)
            {
             // Nothing was tracked for this forecast: it never traded, or
-            // its trade closed and cleaned up normally. That is a CLEAN
-            // restore, not a missing identity - the forecast must keep
-            // judging. Hold for manual review only when same-magic broker
-            // objects exist without a saved story (the real ambiguity
-            // this branch was written to catch).
-            bool orphan = false;
-            for(int j=0; j<PositionsTotal() && !orphan; j++)
+            // its trade closed and cleaned up normally - a CLEAN restore.
+            // Same-magic broker objects without a story stay ambiguous and
+            // hold for manual review, EXCEPT an order carrying this EA's
+            // own comment for this timeframe, placed at or after this
+            // forecast's birth: that is an exact link (same law as the
+            // deal wire) - re-adopt it, never re-place it, never sweep it.
+            bool ambiguous = false;
+            ulong adopt = 0;
+            for(int j=0; j<PositionsTotal(); j++)
               {
                ulong t = PositionGetTicket(j);
                if(t > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
                   PositionGetInteger(POSITION_MAGIC) == InpMagicBase+i)
-                  orphan = true;
+                  ambiguous = true;
               }
-            for(int j=0; j<OrdersTotal() && !orphan; j++)
+            for(int j=0; j<OrdersTotal(); j++)
               {
                ulong t = OrderGetTicket(j);
-               if(t > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
-                  OrderGetInteger(ORDER_MAGIC) == InpMagicBase+i)
-                  orphan = true;
+               if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+                  OrderGetInteger(ORDER_MAGIC) != InpMagicBase+i) continue;
+               bool exact = g_dec[i].f.live &&
+                            StringFind(OrderGetString(ORDER_COMMENT),
+                                       "AUTOBOT " + g_dec[i].tfName + " ") == 0 &&
+                            (datetime)OrderGetInteger(ORDER_TIME_SETUP) >=
+                            (datetime)g_dec[i].f.born;
+               if(exact && adopt == 0) adopt = t;
+               else ambiguous = true;
               }
-            if(orphan)
+            if(ambiguous)
               {
                g_hands[i].recoveryBlocked = true;
                g_hands[i].lastEvent = "trade: restored identity unknown - manual review required";
                Journal_Log("SYSTEM", g_dec[i].tfName + " restored identity unknown",
                            "forecast and broker state held for manual review");
+              }
+            else if(adopt > 0)
+              {
+               g_hands[i].pendTicket = adopt;
+               g_hands[i].bornAt = (datetime)g_dec[i].f.born;
+               g_hands[i].PersistTicket();
+               Journal_Log("SYSTEM", g_dec[i].tfName + " orphan pending re-adopted: " +
+                           IntegerToString((long)adopt),
+                           "own comment and birth-time match this forecast exactly");
               }
             else
                Journal_Log("SYSTEM", g_dec[i].tfName +
