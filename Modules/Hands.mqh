@@ -654,10 +654,45 @@ public:
          if(lastUnconfirmedAt == 0 || now - lastUnconfirmedAt >= 60000)
            {
             lastUnconfirmedAt = now;
+            string why;
+            if(recoveryBlocked)
+               why = "tracked ticket identity differs from this chart";
+            else
+              {
+               // Probe the evidence exactly as ReconcilePending just did
+               // and name the missing link: which record still holds the
+               // order, what state it is in, and whether either wire
+               // carries a position id. The panel line stays generic; the
+               // journal row carries the diagnosis.
+               bool act = OrderSelect(pendTicket);
+               bool his = (!act && HistoryOrderSelect(pendTicket));
+               long recPid = 0;
+               int  recState = -1;
+               if(act)
+                 {
+                  recState = (int)OrderGetInteger(ORDER_STATE);
+                  recPid   =  OrderGetInteger(ORDER_POSITION_ID);
+                 }
+               else if(his)
+                 {
+                  recState = (int)HistoryOrderGetInteger(pendTicket, ORDER_STATE);
+                  recPid   =  HistoryOrderGetInteger(pendTicket, ORDER_POSITION_ID);
+                 }
+               long wirePid = DealPositionId(pendTicket);
+               string src = act ? "active" : "history";
+               if(act || his)
+                  why = src + " order state=" +
+                        IntegerToString(recState) + " posId=" +
+                        IntegerToString(recPid) + "; entry deal posId=" +
+                        IntegerToString(wirePid);
+               else
+                  why = "no order record; entry deal posId=" +
+                        IntegerToString(wirePid);
+               if(ticket == 0 && (recPid > 0 || wirePid > 0))
+                  why = why + "; link exists but position not adoptable";
+              }
             Journal_Log("TRADE", tfName + " pending unconfirmed (ticket " +
-                        IntegerToString((long)pendTicket) + ")",
-                        recoveryBlocked ? "tracked ticket identity differs from this chart"
-                                        : "no fill/cancel answer from broker records yet");
+                        IntegerToString((long)pendTicket) + ")", why);
            }
          Compose(dec);   // repaint from live state: no stale PENDING row
          return;
