@@ -14,9 +14,9 @@ block=block.replace('string no[];', 'vector<string> no(100);').replace('string j
 # No health proposal itself closes a forecast or bypasses exit gates.
 assert 'Terminate(' not in block and 'feasible && MathAbs(want - f.tp)' in block
 start_run=s.index('   void RunLive(');end_run=s.index('   // THE COUPLING DOOR',start_run);run=s[start_run:end_run]
-for door in ('//--- DEATH', '//--- THE WITHDRAWN DOOR', 'if(chOut)', 'if(f.trigged && age >= f.durBars)', '//--- THE HEALTH SLIDER'):
+for door in ('//--- DEATH', '//--- THE WITHDRAWN DOOR', 'if(chOut)', 'if(f.trigged && ageClock >= f.durBars)', '//--- THE HEALTH SLIDER'):
     assert door in run,door
-assert run.index('//--- DEATH')<run.index('if(chOut)')<run.index('if(f.trigged && age >= f.durBars)')<run.index('//--- THE HEALTH SLIDER')
+assert run.index('//--- DEATH')<run.index('if(chOut)')<run.index('if(f.trigged && ageClock >= f.durBars)')<run.index('//--- THE HEALTH SLIDER')
 base=base.replace('struct CPerception{int n=80,nHi=0,nLo=0;vector<Rate> r=vector<Rate>(80);', 'struct Verdict{int conf=2,health=0;bool intact=true;};struct CPerception{int n=80,nHi=0,nLo=0;Verdict v;vector<Rate> r=vector<Rate>(80);vector<double> atr=vector<double>(80,2);')
 extra=r'''
 const double DC_WH_RAIL=.3;const int SYMBOL_TRADE_TICK_VALUE=9,SYMBOL_BID=10,SYMBOL_ASK=11,TIME_DATE=1,TIME_SECONDS=2;
@@ -25,7 +25,7 @@ vector<string> events;string _lastType;string DoubleToString(double v,int){retur
 void Journal_New(vector<string>&,string event,string,string){_lastType=event;}void Journal_Emit(vector<string>&){events.push_back(_lastType);}void Journal_Log(string,string,string){}
 struct F{bool trigged=true;int dirn=1,durBars=10;long born=1,journalSeq=1;double birthTp=110,waterMark=104,tp=110,entry=100,lots=1,tpMoney=0;};
 '''
-cls='struct CDecision {F f;bool healthOn=true;long tpRejectedBorn=0,tpRejectedSeq=0,tpRejectedBar=0;string tpRejectedWhy,tfName="M15";void ComposeLine(){} '+helper+'\n void Slide(CPerception &eye,int age,double atr){'+block+'}\n};'
+cls='struct CDecision {F f;bool healthOn=true;long tpRejectedBorn=0,tpRejectedSeq=0,tpRejectedBar=0;string tpRejectedWhy,tfName="M15";void ComposeLine(){} '+helper+'\n void Slide(CPerception &eye,int ageClock,double atr){'+block+'}\n};'
 base=base.replace('struct CDecision{'+ns['methods']+' };',extra+cls);assert 'void Slide(' in base
 checks=r'''
 int main(){CDecision d;CPerception e;e.r[1].time=123;quote={100,100.2,100};d.Slide(e,2,2);double strong=d.f.tp;assert(strong<110 && strong>104.6);assert(events.back()=="HEALTH_TP");

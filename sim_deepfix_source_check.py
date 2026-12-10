@@ -42,7 +42,9 @@ bool MathIsValidNumber(double x){return isfinite(x);}
 string _Symbol="X";
 string DoubleToString(double p,int) { return to_string(p); }
 void Journal_Log(string,string,string){}
-struct MqlTick { double bid, ask; };
+struct MqlTick { double bid=0, ask=0; datetime time=0; };
+datetime g_svNow=0;                  // settable shim clock (0 preserves old tests)
+datetime TimeCurrent(){return g_svNow;}
 struct Forecast { bool live=true,trigged=false; int dirn=1; string branch="ALT",lastEvent="";
   double entry=100,sl=90,tp=110,waterMark=0,riskDist=10; long born=1; };
 struct CDecision {
@@ -83,7 +85,6 @@ long PositionGetInteger(int k){return k==POSITION_MAGIC ? positionMagic : positi
 string PositionGetString(int){return positionSymbol;}
 bool HistorySelectByPosition(ulong id){return historyPosition && (long)id==pid;}
 bool HistorySelect(datetime,datetime){return true;}
-datetime TimeCurrent(){return 0;}
 int HistoryDealsTotal(){return exitDeal?2:(historyPosition?1:0);}
 ulong HistoryDealGetTicket(int i){return 100+i;}
 string HistoryDealGetString(ulong,int){return "X";}
@@ -122,7 +123,18 @@ struct CHands {
 main = r'''
 int main(){
   MqlTick q{100.8,101.2}; CDecision d;
-  d.f.entry=100.4; d.ObservePaperTick(q); assert(!d.f.trigged);
+  // v5.17 (B-6): a STALE quote is not a price. time==0 means "unset" and is
+  // treated as usable (the pre-existing behaviour); a quote stamped well in
+  // the past must never fire a simulated touch.
+  // A stale quote must not TRIGGER an ALT either - on its own object, so
+  // the sequence below keeps its original expectations.
+  { CDecision staleCase; staleCase.f.entry=100.4;
+    g_svNow=1000000;
+    MqlTick stale{100.1,100.4}; stale.time=g_svNow-3600;
+    staleCase.ObservePaperTick(stale); assert(!staleCase.f.trigged);
+    stale.time=g_svNow; staleCase.ObservePaperTick(stale); assert(staleCase.f.trigged);
+    g_svNow=0; }
+  d.f.entry=100.4;
   q={100.8,100.4}; d.ObservePaperTick(q); assert(!d.f.trigged);
   q={100.1,EMPTY_VALUE}; d.ObservePaperTick(q); assert(!d.f.trigged);
   q={numeric_limits<double>::quiet_NaN(),100.0}; d.ObservePaperTick(q); assert(!d.f.trigged);

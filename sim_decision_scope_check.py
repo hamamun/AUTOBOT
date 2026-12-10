@@ -11,7 +11,8 @@ for literal in ('vol ', 'death: below the ', 'death: above the ', 'WITHDRAWN: th
 consts=sorted(set(re.findall(r'\b(?:ACCOUNT|DEAL|ORDER|POSITION|SYMBOL|TERMINAL|TIME|J)_[A-Z0-9_]+\b',s)))
 stubs='''#include <string>\n#include <vector>\n#include <algorithm>\nusing namespace std; using ulong=unsigned long; using uint=unsigned int; using datetime=long; using ENUM_TIMEFRAMES=int; using EClockState=int;\nconst int CS_CLOSED=0;\n'''+''.join(f'#define {c} {i+1}\n' for i,c in enumerate(consts))+'''
 string _Symbol, g_journalSettings; int _Digits; double _Point; double HN_AT=0.5; const double EMPTY_VALUE=1e100; const int PRICE_CLOSE=0, PC_SWING_MAX=10;
-struct MqlTick {double bid,ask,last;}; bool SymbolInfoTick(string,MqlTick&);
+struct MqlTick {double bid,ask,last; datetime time;}; bool SymbolInfoTick(string,MqlTick&);
+datetime TimeCurrent();
 struct Rate {double open,high,low,close; long tick_volume; datetime time;}; bool Reversal_ValidCandle(const Rate&);
 struct Verdict {bool ready,intact;int dir,conf,health; double jitter; string line;};
 struct CPerception {int n,nHi,nLo; double volAvg; vector<Rate> r;vector<double> atr,swHiP,swLoP;vector<int> swHiB,swLoB;Verdict v;};

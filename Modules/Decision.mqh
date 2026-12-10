@@ -710,7 +710,10 @@ public:
       if(eye.atr[1]<=0) r[J_EXTRA]="ATR unavailable; calculation uses one point fallback";
       if(healthOn && f.trigged && f.birthTp>0 && f.waterMark>0)
         {
-         int ageL=(age<f.durBars ? age:f.durBars);
+         // v5.17 (B-1): a negative age here produced an age component
+         // ABOVE 100 and a score outside its own range. Clamp at zero:
+         // the raw -1 is honestly journaled elsewhere (J_AGE).
+         int ageL=(age<0 ? 0 : (age<f.durBars ? age:f.durBars));
          double conf=(eye.v.conf==2 ? 100.0 : (eye.v.conf==1 ? 50.0:0.0));
          double health=(eye.v.health==0 ? 100.0 : (eye.v.health==1 ? 50.0:0.0));
          double intact=(eye.v.intact ? 100.0:0.0);
@@ -886,6 +889,17 @@ public:
       if(!f.live || tick.bid<=0 || tick.ask<=0 || tick.bid>tick.ask ||
          !MathIsValidNumber(tick.bid) || !MathIsValidNumber(tick.ask) ||
          tick.bid==EMPTY_VALUE || tick.ask==EMPTY_VALUE) return;
+      // v5.17 (audit B-6): "a price" must mean ONE thing in this build. The
+      // hands refuse a quote older than HD_QUOTE_MAX_AGE; the advisor path
+      // accepted any sane bid/ask, so a frozen feed could still fire a
+      // simulated stop against a ten-minute-old tick - terminating a
+      // forecast on evidence the money path would have rejected outright.
+      datetime pNow = TimeCurrent();
+      if(tick.time > 0 && pNow > 0)
+        {
+         long pAge = (long)pNow - (long)tick.time;
+         if(pAge > 60 || pAge < -60) return;   // stale, or a server/terminal skew
+        }
       if(f.branch == "ALT" && !f.trigged)
         {
          if((f.dirn > 0 && tick.ask <= f.entry) ||
@@ -922,6 +936,17 @@ public:
       if(!ValidDecisionBars(eye)) return;
       double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       int age = iBarShift(_Symbol, tf, f.born);
+      // v5.17 (audit B-1): iBarShift returns -1 when the birth predates the
+      // loaded history (M5 holds PC_BARS_WANT=420 bars, ~1.5 days). A -1
+      // silently disabled BOTH clocks - TIME UP (`-1 >= n` is never true)
+      // and the half-life EXPIRY (`-2 >= n` never) - and made the health
+      // slider's age component exceed 100. A forecast restored across a
+      // weekend therefore ran forever with two of its five doors dead.
+      // A birth older than the map is not "young": it has outlived every
+      // horizon this EA can declare. The doors read `ageClock`; the journal
+      // keeps the honest -1 so the record never invents a bar count.
+      bool ageOut  = (age < 0);
+      int  ageClock = (ageOut ? eye.n : age);   // past every plan's horizon
       double c1 = eye.r[1].close;
       // THE HONEST R (the user's screenshot: panel -1.21R vs terminal +$18.17
       // on the same trade - the operands were inverted since v5.00; the
@@ -995,7 +1020,7 @@ public:
       //    same voice that set it (Dec 5). Touch doors above all outrank
       //    it: SL/TP/DEATH/withdrawal/chandelier fire first - TIME UP
       //    catches only the trade that survived every honest door.
-      if(f.trigged && age >= f.durBars)
+      if(f.trigged && ageClock >= f.durBars)
         {
          Terminate("TIME UP " + IntegerToString(f.durBars) + "/" +
                    IntegerToString(f.durBars) + "b - the cycle turns over");
@@ -1095,7 +1120,7 @@ public:
       //    half-life, not the slider, ends it).
       if(healthOn && f.trigged && f.birthTp > 0 && f.waterMark > 0)
         {
-         int ageL = (age < f.durBars ? age : f.durBars);
+         int ageL = (ageClock < f.durBars ? ageClock : f.durBars);
          double confT   = (eye.v.conf == 2 ? 100.0 : (eye.v.conf == 1 ? 50.0 : 0.0));
          double healthT = (eye.v.health == 0 ? 100.0 : (eye.v.health == 1 ? 50.0 : 0.0));
          double intactT = (eye.v.intact ? 100.0 : 0.0);
@@ -1104,8 +1129,11 @@ public:
          double floorPx = f.waterMark + f.dirn * DC_WH_RAIL * atr;
          double want=0; string tpReason="";
          bool feasible=false;
-         if(age<0) tpReason="forecast age unavailable";
-         else if(eye.v.conf<0 || eye.v.conf>2 || eye.v.health<0 || eye.v.health>2)
+         // v5.17 (B-1): ageClock is never negative - a birth past the loaded
+         // map is aged out, not unknown - so the old "age unavailable" branch
+         // is gone. The slider now runs on a real age component instead of
+         // being silently skipped forever.
+         if(eye.v.conf<0 || eye.v.conf>2 || eye.v.health<0 || eye.v.health>2)
             tpReason="invalid health data";
          else feasible=ConstrainHealthTarget(f.dirn,f.birthTp,floorPx,score,want,tpReason);
          if(!feasible && (tpRejectedBorn!=f.born || tpRejectedSeq!=f.journalSeq ||
@@ -1155,12 +1183,12 @@ public:
       //--- THE HALF-LIFE (v5.13, the user's law): an untriggered pending
       //    dies at HALF its own plan - the fixed 10 is retired; the life
       //    belongs to the forecast's own n, synced with TIME UP's clock.
-      if(f.branch == "ALT" && !f.trigged && age*2 >= f.durBars)
-        { Terminate("EXPIRED half-life (" + IntegerToString(age) + "/" +
+      if(f.branch == "ALT" && !f.trigged && ageClock*2 >= f.durBars)
+        { Terminate("EXPIRED half-life (" + IntegerToString(ageClock) + "/" +
                     IntegerToString(f.durBars) + "b untriggered)"); return; }
 
       //--- the running state (real time, every closed bar)
-      f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
+      f.lastEvent = "running " + IntegerToString(ageClock) + "/" + IntegerToString(f.durBars) +
                     "b " + SR(curR) + "R  S/c: " + IntegerToString(f.votes) + "/5";
      }
 
