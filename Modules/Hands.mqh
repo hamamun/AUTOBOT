@@ -737,6 +737,19 @@ public:
         }
       if(ticket > 0 && !PositionSelectByTicket(ticket))
         {
+         // A lost or unset pid heals from the broker's own history the
+         // moment it is available; a proven-foreign identity blocks.
+         if(posId <= 0)
+           {
+            int v = HistoryTicketVerdict(ticket);
+            if(v > 0) posId = (long)ticket;
+            else if(v < 0)
+              {
+               recoveryBlocked = true;
+               lastEvent = "trade: tracked position identity changed - manual review";
+               Compose(dec); return;
+              }
+           }
          OnPositionGone(dec);
          if(ticket > 0) { Compose(dec); return; }
         }
@@ -963,11 +976,13 @@ public:
         }
      }
 
-   // Position history under a candidate identifier: true only when the
-   // broker's own trading deals there all prove this symbol and magic.
-   bool HistoryMatchesTicket(ulong cand)
+   // Position history under a candidate identifier:
+   //  1 = proven ours (every trading deal is this symbol and magic)
+   //  0 = nothing yet (no position history available - not an answer)
+   // -1 = proven foreign (some trading deal carries another identity)
+   int HistoryTicketVerdict(ulong cand)
      {
-      if(cand == 0 || !HistorySelectByPosition(cand)) return(false);
+      if(cand == 0 || !HistorySelectByPosition(cand)) return(0);
       int seen = 0;
       for(int i=0; i<HistoryDealsTotal(); i++)
         {
@@ -976,10 +991,10 @@ public:
          ENUM_DEAL_TYPE tp = (ENUM_DEAL_TYPE)HistoryDealGetInteger(d, DEAL_TYPE);
          if(tp != DEAL_TYPE_BUY && tp != DEAL_TYPE_SELL) continue;
          if(HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol ||
-            HistoryDealGetInteger(d, DEAL_MAGIC) != magic) return(false);
+            HistoryDealGetInteger(d, DEAL_MAGIC) != magic) return(-1);
          seen++;
         }
-      return(seen > 0);
+      return(seen > 0 ? 1 : 0);
      }
 
    // Reload exact saved identities rather than adopting an arbitrary position
@@ -992,7 +1007,44 @@ public:
       bool hasTk = GlobalVariableCheck(TrackKey("tk"));
       bool hasPt = GlobalVariableCheck(TrackKey("ptk"));
       if(!hasTk && !hasPt && (GlobalVariableCheck(legacy + "tk") || GlobalVariableCheck(legacy + "ptk")))
-        { recoveryBlocked = true; return(true); }
+        {
+         // Old-format identity memory is not account-scoped: migrate only
+         // what the broker itself confirms under this symbol and magic
+         // (live position, proven position history, or an active order);
+         // anything else stays ambiguous and holds for review.
+         bool tkOk = false, ptOk = false;
+         if(GlobalVariableCheck(legacy + "tk"))
+           {
+            double lt = GlobalVariableGet(legacy + "tk");
+            if(lt > 0 && lt <= 9007199254740991.0)
+              {
+               ulong lc = (ulong)lt;
+               if(PositionSelectByTicket(lc) &&
+                  PositionGetString(POSITION_SYMBOL) == _Symbol &&
+                  PositionGetInteger(POSITION_MAGIC) == magic)
+                  tkOk = (GlobalVariableSet(TrackKey("tk"), lt) != 0 &&
+                          GlobalVariableSet(TrackKey("pid"),
+                          (double)PositionGetInteger(POSITION_IDENTIFIER)) != 0);
+               else if(HistoryTicketVerdict(lc) > 0)
+                  tkOk = (GlobalVariableSet(TrackKey("tk"), lt) != 0 &&
+                          GlobalVariableSet(TrackKey("pid"), lt) != 0);
+              }
+           }
+         if(GlobalVariableCheck(legacy + "ptk"))
+           {
+            double lp = GlobalVariableGet(legacy + "ptk");
+            if(lp > 0 && lp <= 9007199254740991.0 &&
+               OrderSelect((ulong)lp) &&
+               OrderGetString(ORDER_SYMBOL) == _Symbol &&
+               OrderGetInteger(ORDER_MAGIC) == magic)
+               ptOk = (GlobalVariableSet(TrackKey("ptk"), lp) != 0);
+           }
+         if(!tkOk && !ptOk) { recoveryBlocked = true; return(true); }
+         hasTk = tkOk; hasPt = ptOk;
+         GlobalVariableDel(legacy + "tk");
+         GlobalVariableDel(legacy + "ptk");
+         GlobalVariablesFlush();
+        }
       bool hasOpen = GlobalVariableCheck(TrackKey("open"));
       if(!hasTk && !hasPt && !hasOpen) return(false);
       if(!GlobalVariableCheck(TrackKey("born")))
@@ -1025,9 +1077,16 @@ public:
                PositionGetString(POSITION_SYMBOL) == _Symbol &&
                PositionGetInteger(POSITION_MAGIC) == magic)
                posId = PositionGetInteger(POSITION_IDENTIFIER);
-            else if(HistoryMatchesTicket(ticket))
-               posId = (long)ticket;
-            else { recoveryBlocked = true; return(true); }
+            else
+              {
+               int v = HistoryTicketVerdict(ticket);
+               if(v > 0) posId = (long)ticket;
+               else if(v < 0) { recoveryBlocked = true; return(true); }
+               // v == 0: history not available yet - leave posId unset;
+               // the update wait-loop re-proves every tick and heals the
+               // moment the broker's history arrives. Never freeze on a
+               // transient condition.
+              }
            }
          else
             posId = (long)id;
