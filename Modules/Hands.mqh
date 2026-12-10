@@ -33,6 +33,13 @@
 #define HD_DEV      50       // slippage tolerance, points
 #define HD_QUOTE_MAX_AGE 60  // a trading quote older than this (seconds) is not live
 #define HD_GONE_WAITS 20     // updates a vanished ticket may stay unexplained before it is a phantom
+#define HD_INTENT_MS  120000 // v5.17 (audit A-1): an open intent may outlive its story this long
+                             // (ms) before it is abandoned as unresolvable - never forever
+
+// v5.17 (audit C-1): one generation number per OnTick, bumped by the
+// orchestrator, so a hands slot can tell "already tried this tick" from
+// "tried on a previous tick, free to retry".
+ulong g_tickGen = 1;
 
 class CHands
   {
@@ -49,6 +56,7 @@ public:
    long     posId;          // position identifier (history lookups)
    bool     prevLive;       // the forecast's life sign last update
    int      tries;          // attempts spent on the current forecast
+   datetime triesBorn;      // v5.17 (audit A-2): the birth those attempts belong to
    datetime lastTryBar;     // one attempt per closed bar
    datetime bornAt;         // v5.13: the birth bar the tracked order belongs to
    datetime positionBorn;   // birth of tracked position, kept through retirement
@@ -59,6 +67,12 @@ public:
    bool     recoveryBlocked; // identity is ambiguous; never guess ownership
    string   termNote;        // v5.15: why the TERMINAL link is not usable ("" = ok)
    int      goneWaits;       // v5.16: consecutive ticks a tracked ticket was not a live position
+   ulong    intentSince;     // v5.17: first tick an open intent owned no live story
+   datetime lastSyncNoteBar; // v5.17: one unconfirmed-sync journal row per bar
+   uint     lastSyncNoteRet; // v5.17: ...and only when the reason changed
+   ulong    closeSentTicket;  // v5.17 (audit C-1): ticket already asked to close this tick
+   ulong    closeSentOrder;   // v5.17: pending order already asked to delete this tick
+   ulong    closeSentGen;     // v5.17: which tick generation those two belong to
 
    int      blockTF, blockScore;
    datetime blockedNoticeBorn;
@@ -73,9 +87,11 @@ public:
       slot = a_slot; tfName = a_name; magic = a_magic; enabled = a_enabled;
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
-      prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0; positionBorn = 0; positionSeq = 0;
+      prevLive = false; tries = 0; triesBorn = 0; lastTryBar = 0; bornAt = 0; positionBorn = 0; positionSeq = 0;
       observedBest=0; observedWorst=0; observedPid=0; observedGap=false;
       recoveryBlocked = false; termNote = ""; goneWaits = 0;
+      intentSince = 0; lastSyncNoteBar = 0; lastSyncNoteRet = 0;
+      closeSentTicket = 0; closeSentOrder = 0; closeSentGen = 0;
       blockTF = 0; blockScore = 1; blockedNoticeBorn = 0;
       blockedNoticeReason = ""; lastCancelAttempt = 0; lastUnconfirmedAt = 0;
       lastBlockedCloseBar = 0;
@@ -155,40 +171,107 @@ public:
       return(false);
      }
 
+   // v5.17 (audit A-1, THE WEDGE): this resolver used to require
+   // `dec.f.live && dec.f.born == bornAt`. The intent is written BEFORE the
+   // send, so any result that was neither "accepted" nor in a short
+   // hard-coded reject list (REQUOTE 10004, TIMEOUT 10012, PRICE_CHANGED
+   // 10020, CONNECTION 10031, POSITION_CLOSED 10036, ...) left `open` set -
+   // and the moment the forecast then retired through any door, the
+   // condition became permanently false. The intent could never resolve,
+   // every later Update() returned here, and the timeframe's trading AND
+   // its declarations were dead until the global was deleted by hand.
+   //
+   // The intent is scoped to the BIRTH it was written under. A story that
+   // has retired can no longer be duplicated by a fresh one, so an intent
+   // the broker never identified is abandoned - with a journal row, after a
+   // bounded wait, and only when it provably belongs to no live story.
+   void AbandonOpenIntent(string why)
+     {
+      Journal_Log("TRADE", tfName + " open intent abandoned: " + why,
+                  "no order or deal can ever resolve it; the timeframe is free again");
+      GlobalVariableDel(TrackKey("open"));
+      GlobalVariableDel(TrackKey("reqorder"));
+      GlobalVariableDel(TrackKey("deal"));
+      GlobalVariablesFlush();
+      intentSince = 0;
+     }
+
    // Resume a request interrupted after the broker returned a ticket. Market
    // orders may supply a deal rather than an order in MqlTradeResult. Resolve
    // only the exact saved deal; an unavailable history record remains unknown.
    bool ResolveOpenIntent(CDecision &dec)
      {
-      if(!GlobalVariableCheck(TrackKey("open"))) return(true);
+      if(!GlobalVariableCheck(TrackKey("open"))) { intentSince = 0; return(true); }
       if(!(bool)TerminalInfoInteger(TERMINAL_CONNECTED)) return(false);
       double savedBorn = GlobalVariableGet(TrackKey("open"));
-      if(savedBorn <= 0 || (datetime)savedBorn != bornAt ||
-         !dec.f.live || dec.f.born != bornAt) return(false);
+      if(savedBorn <= 0) return(false);
+      datetime intentBorn = (datetime)savedBorn;
+      // Whose story is this intent? It is still OWNED only if the live
+      // forecast claims that birth, or a broker object we actually track
+      // belongs to it. A bare bornAt is residue - Update() clears it only at
+      // the END, which this early return never reaches - so trusting it alone
+      // would rebuild the very wedge this fix removes.
+      bool ownStory = ((dec.f.live && dec.f.born == intentBorn) ||
+                       ((ticket > 0 || pendTicket > 0) && bornAt == intentBorn));
+
+      // Bounded wait for an intent that belongs to no live story. Measured
+      // on the terminal clock, not on ticks, so a quiet symbol is not
+      // starved of the answer.
+      if(!ownStory)
+        {
+         ulong now = GetTickCount64();
+         if(intentSince == 0) intentSince = now;
+         else if(now - intentSince > HD_INTENT_MS)
+           { AbandonOpenIntent("the story retired and no broker identity ever arrived"); return(true); }
+        }
+      else intentSince = 0;
+
       ulong order = 0;
+      bool identityKnown = false;
       if(GlobalVariableCheck(TrackKey("reqorder")))
         {
          double v = GlobalVariableGet(TrackKey("reqorder"));
          if(v <= 0 || v > 9007199254740991.0) return(false);
-         order = (ulong)v;
+         order = (ulong)v; identityKnown = true;
         }
       else if(GlobalVariableCheck(TrackKey("deal")))
         {
          double v = GlobalVariableGet(TrackKey("deal"));
          if(v <= 0 || v > 9007199254740991.0) return(false);
          ulong deal = (ulong)v;
-         if(!HistoryDealSelect(deal)) return(false);
-         if(HistoryDealGetString(deal, DEAL_SYMBOL) != _Symbol ||
-            HistoryDealGetInteger(deal, DEAL_MAGIC) != magic ||
-            HistoryDealGetInteger(deal, DEAL_ENTRY) != DEAL_ENTRY_IN) return(false);
-         order = (ulong)HistoryDealGetInteger(deal, DEAL_ORDER);
-         if(order == 0 || order > 9007199254740991) return(false);
+         if(HistoryDealSelect(deal))
+           {
+            if(HistoryDealGetString(deal, DEAL_SYMBOL) != _Symbol ||
+               HistoryDealGetInteger(deal, DEAL_MAGIC) != magic ||
+               HistoryDealGetInteger(deal, DEAL_ENTRY) != DEAL_ENTRY_IN)
+              {
+               // A foreign deal can never answer this intent. While it is
+               // the live story's, keep waiting (it may still appear); once
+               // the story is gone, it is not evidence of our fill.
+               return(ownStory ? false : true);
+              }
+            long o = HistoryDealGetInteger(deal, DEAL_ORDER);
+            if(o > 0 && o <= 9007199254740991) { order = (ulong)o; identityKnown = true; }
+           }
         }
-      else return(false);
-      if(pendTicket > 0 && pendTicket != order) return(false);
+
+      if(!identityKnown)
+        {
+         // No order and no deal: the result carried neither. That is not
+         // evidence of a fill, but it must not wedge the timeframe either.
+         return(false);
+        }
+      if(pendTicket > 0 && pendTicket != order)
+        {
+         // A different order is already tracked. While this is the live
+         // story's intent the conflict is real and waits; once the story is
+         // gone it is a stale memory, and the bounded wait above settles it.
+         return(false);
+        }
       if(GlobalVariableSet(TrackKey("ptk"), (double)order) == 0 ||
-         GlobalVariableSet(TrackKey("born"), (double)bornAt) == 0) return(false);
+         GlobalVariableSet(TrackKey("born"), (double)intentBorn) == 0) return(false);
       pendTicket = order;
+      if(ownStory) bornAt = intentBorn;
       GlobalVariablesFlush();
       // The history panel verifies the entry deal's order against an
       // ORDER_ATTEMPT row. Market requests may initially have recorded
@@ -201,6 +284,7 @@ public:
       GlobalVariableDel(TrackKey("reqorder"));
       GlobalVariableDel(TrackKey("deal"));
       GlobalVariablesFlush();
+      intentSince = 0;
       return(true);
      }
 
@@ -767,6 +851,37 @@ public:
       return(TerminalTradingAllowed());
      }
 
+   // v5.17 (audit C-1): Hands::Update runs TWICE per tick - once before the
+   // decision reads the new bar (so broker state is reconciled first) and
+   // once after it acts. Every send in here was written as if it ran once,
+   // so one tick could issue the same close/delete twice: the second landed
+   // on an already-closing position and overwrote lastEvent with "close
+   // unconfirmed <retcode>" - reporting FAILURE for a close that had just
+   // succeeded. One attempt per tick per object, whichever call gets there
+   // first. A close REDUCES risk, so the guard never outlives the tick.
+   bool CloseSentThisTick(ulong t)
+     {
+      if(t == 0) return(false);
+      if(closeSentGen != g_tickGen) return(false);
+      return(closeSentTicket == t);
+     }
+   bool DeleteSentThisTick(ulong t)
+     {
+      if(t == 0) return(false);
+      if(closeSentGen != g_tickGen) return(false);
+      return(closeSentOrder == t);
+     }
+   void NoteCloseSent(ulong t)
+     {
+      if(closeSentGen != g_tickGen) { closeSentGen = g_tickGen; closeSentTicket = 0; closeSentOrder = 0; }
+      if(t > 0) closeSentTicket = t;
+     }
+   void NoteDeleteSent(ulong t)
+     {
+      if(closeSentGen != g_tickGen) { closeSentGen = g_tickGen; closeSentTicket = 0; closeSentOrder = 0; }
+      if(t > 0) closeSentOrder = t;
+     }
+
    //----------------------------------------------------------------
    // THE COUPLING LAW, every tick and every heartbeat
    //----------------------------------------------------------------
@@ -820,7 +935,14 @@ public:
       //    mid-flight enable never opens an old forecast by surprise)
       bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
       prevLive = dec.f.live;
-      if(justBorn) tries = 0;               // a fresh forecast, fresh attempts
+      // v5.17 (audit A-2): the SWAP door retires the old story and declares
+      // the fresh one inside Decision::Update, so `f.live` is true on both
+      // sides and justBorn never fires. Budgeting attempts off that edge let
+      // five refusals accumulate across a whole chain of stories and then
+      // "give up" on a forecast that had never been tried once. A new birth
+      // is a new budget - however the story changed hands.
+      if(justBorn || (dec.f.live && dec.f.born != triesBorn))
+        { tries = 0; triesBorn = dec.f.born; }
 
       if(!enabled)
         {
@@ -989,11 +1111,19 @@ public:
                      PositionGetInteger(POSITION_MAGIC)!=magic ||
                      PositionGetInteger(POSITION_IDENTIFIER)!=posId)
                     { recoveryBlocked=true; lastEvent="trade: tracked position identity changed - manual review"; return; }
-                  // Send once per update; even DONE plus disappearance does
-                  // not replace complete, position-scoped close history.
-                  bool sentClose = trade.PositionClose(ticket);
-                  uint closeRet = trade.ResultRetcode();
-                  if(!sentClose || closeRet != TRADE_RETCODE_DONE)
+                  // Send once per TICK (v5.17 audit C-1: Update runs twice);
+                  // even DONE plus disappearance does not replace complete,
+                  // position-scoped close history.
+                  bool sentClose = false; uint closeRet = 0;
+                  if(CloseSentThisTick(ticket))
+                     sentClose = true;              // already asked this tick
+                  else
+                    {
+                     sentClose = trade.PositionClose(ticket);
+                     closeRet = trade.ResultRetcode();
+                     NoteCloseSent(ticket);
+                    }
+                  if(!sentClose || (closeRet != 0 && closeRet != TRADE_RETCODE_DONE))
                      lastEvent = "trade: swap close unconfirmed " + IntegerToString((int)closeRet);
                  }
                if(!(bool)TerminalInfoInteger(TERMINAL_CONNECTED) || PositionSelectByTicket(ticket))
@@ -1014,10 +1144,11 @@ public:
               {
                // Retain the ticket even after an accepted delete: the order
                // can fill concurrently. Reconcile its history next update.
-               if(OrderSelect(pendTicket))
+               if(OrderSelect(pendTicket) && !DeleteSentThisTick(pendTicket))
                  {
                   bool sentDelete = trade.OrderDelete(pendTicket);
                   uint deleteRet = trade.ResultRetcode();
+                  NoteDeleteSent(pendTicket);
                   if(!sentDelete || deleteRet != TRADE_RETCODE_DONE)
                      lastEvent = "trade: swap cancel unconfirmed " + IntegerToString((int)deleteRet);
                  }
@@ -1088,21 +1219,37 @@ public:
                   PositionGetInteger(POSITION_MAGIC)!=magic ||
                   PositionGetInteger(POSITION_IDENTIFIER)!=posId)
                  { recoveryBlocked=true; lastEvent="trade: tracked position identity changed - manual review"; return; }
-               bool sent = trade.PositionClose(ticket);
-               uint ret = trade.ResultRetcode();
-               lastEvent = (sent && ret == TRADE_RETCODE_DONE ?
-                            "trade: close requested - confirming broker" :
-                            "trade: close unconfirmed " + IntegerToString((int)ret));
+               // v5.17 (audit C-1): one request per tick. The second
+               // Update() of the same tick used to fire a second close and
+               // overwrite this line with "close unconfirmed" - reporting
+               // failure for a close that had just been accepted.
+               if(CloseSentThisTick(ticket))
+                  lastEvent = "trade: close requested - confirming broker";
+               else
+                 {
+                  bool sent = trade.PositionClose(ticket);
+                  uint ret = trade.ResultRetcode();
+                  NoteCloseSent(ticket);
+                  lastEvent = (sent && ret == TRADE_RETCODE_DONE ?
+                               "trade: close requested - confirming broker" :
+                               "trade: close unconfirmed " + IntegerToString((int)ret));
+                 }
               }
             if(pendTicket>0 && OrderSelect(pendTicket))
               {
                if(OrderGetString(ORDER_SYMBOL)!=_Symbol || OrderGetInteger(ORDER_MAGIC)!=magic)
                  { recoveryBlocked=true; lastEvent="trade: tracked order identity changed - manual review"; return; }
-               bool sent = trade.OrderDelete(pendTicket);
-               uint ret = trade.ResultRetcode();
-               lastEvent = (sent && ret == TRADE_RETCODE_DONE ?
-                            "trade: cancel requested - confirming broker" :
-                            "trade: cancel unconfirmed " + IntegerToString((int)ret));
+               if(DeleteSentThisTick(pendTicket))
+                  lastEvent = "trade: cancel requested - confirming broker";
+               else
+                 {
+                  bool sent = trade.OrderDelete(pendTicket);
+                  uint ret = trade.ResultRetcode();
+                  NoteDeleteSent(pendTicket);
+                  lastEvent = (sent && ret == TRADE_RETCODE_DONE ?
+                               "trade: cancel requested - confirming broker" :
+                               "trade: cancel unconfirmed " + IntegerToString((int)ret));
+                 }
               }
             if(ticket == 0 && pendTicket == 0) bornAt = 0;
            }
@@ -1165,8 +1312,14 @@ public:
         {
          lastEvent = "trade: pending sync unconfirmed " + IntegerToString((int)ret) +
                      " (" + trade.ResultRetcodeDescription() + ")";
-         Journal_Log("TRADE", tfName + " pending sync unconfirmed: " +
-                     IntegerToString((int)ret), "broker state will be rechecked");
+         // v5.17 (audit A-3): evidence, not a heartbeat - see SyncStops.
+         datetime syncBar = iTime(_Symbol, dec.tf, 0);
+         if(syncBar != lastSyncNoteBar || ret != lastSyncNoteRet)
+           {
+            lastSyncNoteBar = syncBar; lastSyncNoteRet = ret;
+            Journal_Log("TRADE", tfName + " pending sync unconfirmed: " +
+                        IntegerToString((int)ret), "broker state will be rechecked");
+           }
         }
      }
 
@@ -1405,7 +1558,14 @@ public:
         { lastEvent="trade: target or broker distance unavailable"; return; }
       bool limitPending=(dec.f.branch=="ALT" && !dec.f.trigged &&
                         (dec.f.dirn>0 ? plannedEntry<quote.ask : plannedEntry>quote.bid));
-      double targetSide=(limitPending ? plannedEntry : (dec.f.dirn>0 ? quote.bid : quote.ask));
+      // v5.17 (audit B-3): an ALT whose planned entry has drifted to the
+      // wrong side of the book is NOT a limit - the order form below sends
+      // a MARKET order ("re-kiss is NOW"). Such an entry must be measured
+      // against the price it will actually be filled at, exactly like BASE:
+      // a Buy pays the ask, a Sell hits the bid. Validating it against the
+      // friendlier side let a target through that the broker then refused
+      // with 10016, burning an attempt and journaling phantom failures.
+      double targetSide=(limitPending ? plannedEntry : (dec.f.dirn>0 ? quote.ask : quote.bid));
       double minTargetDistance=(double)stops*_Point;
       if(dec.f.dirn>0 ? initialTp<=targetSide+minTargetDistance
                      : initialTp>=targetSide-minTargetDistance)
@@ -1503,12 +1663,21 @@ public:
             lastEvent = "trade: accepted request - waiting for broker identity";
         }
       else if(order == 0 && deal == 0 &&
-              (ret == TRADE_RETCODE_REJECT || ret == TRADE_RETCODE_INVALID ||
-               ret == TRADE_RETCODE_INVALID_VOLUME || ret == TRADE_RETCODE_INVALID_PRICE ||
-               ret == TRADE_RETCODE_INVALID_STOPS || ret == TRADE_RETCODE_NO_MONEY ||
+              (ret == TRADE_RETCODE_REQUOTE || ret == TRADE_RETCODE_REJECT ||
+               ret == TRADE_RETCODE_INVALID || ret == TRADE_RETCODE_INVALID_VOLUME ||
+               ret == TRADE_RETCODE_INVALID_PRICE || ret == TRADE_RETCODE_INVALID_STOPS ||
+               ret == TRADE_RETCODE_INVALID_EXPIRATION || ret == TRADE_RETCODE_NO_MONEY ||
                ret == TRADE_RETCODE_TRADE_DISABLED || ret == TRADE_RETCODE_MARKET_CLOSED ||
-               ret == TRADE_RETCODE_INVALID_FILL))
+               ret == TRADE_RETCODE_INVALID_FILL || ret == TRADE_RETCODE_TIMEOUT ||
+               ret == TRADE_RETCODE_PRICE_CHANGED || ret == TRADE_RETCODE_PRICE_OFF ||
+               ret == TRADE_RETCODE_POSITION_CLOSED || ret == TRADE_RETCODE_LIMIT_ORDERS ||
+               ret == TRADE_RETCODE_LIMIT_VOLUME || ret == TRADE_RETCODE_SHORT_ONLY ||
+               ret == TRADE_RETCODE_LONG_ONLY || ret == TRADE_RETCODE_CLOSE_ONLY))
         {
+         // A result carrying NO order and NO deal cannot have produced a
+         // position of its own: these retcodes are the broker saying the
+         // request was not executed. The intent must die here, or it
+         // outlives the forecast that wrote it and wedges the timeframe.
          GlobalVariableDel(TrackKey("open")); GlobalVariablesFlush();
          lastEvent = "trade: ORDER REJECTED " + IntegerToString((int)ret);
          Journal_Log("TRADE", tfName + " order rejected: " + IntegerToString((int)ret),
@@ -1516,10 +1685,14 @@ public:
         }
       else
         {
+         // Genuinely unknown: a result we cannot classify, or one carrying an
+         // identifier that history has not produced yet. The intent stays -
+         // fail closed - and the bounded resolver above releases it only
+         // once no live story can still own it.
          lastEvent = "trade: open outcome unknown " + IntegerToString((int)ret) +
                      " - no automatic retry";
          Journal_Log("TRADE", tfName + " open outcome unknown: " + IntegerToString((int)ret),
-                     "inspect broker orders and deals; new orders blocked");
+                     "inspect broker orders and deals; new orders blocked until resolved");
         }
      }
 
@@ -1548,7 +1721,21 @@ public:
          (kind == POSITION_TYPE_BUY && wantSl < pSl - _Point/2) ||
          (kind == POSITION_TYPE_SELL && wantSl > pSl + _Point/2)))
         {
+         // v5.17 (audit B-5): refusing the weaker wall is right, but leaving
+         // dec.f.sl divergent was not - the FORECAST row and the AUTOTRADING
+         // row then showed two different numbers both labelled SL:, for as
+         // long as the position lived. The broker's wall is the truth the
+         // contract actually has; adopt it so the panel stops lying and the
+         // next walk starts from reality. This never loosens anything: only
+         // a stop the broker already holds is adopted.
          lastEvent = "trade: sync refused - broker stop is stronger";
+         if(MathIsValidNumber(pSl) && pSl != EMPTY_VALUE && MathAbs(dec.f.sl-pSl) > _Point/2)
+           {
+            dec.f.sl = pSl; dec.ComposeLine(); dec.Persist();
+            Journal_Log("SYSTEM", tfName + " forecast stop adopted from the broker: " +
+                        DoubleToString(pSl, _Digits),
+                        "the broker wall was stronger; the forecast now shows what it really has");
+           }
          return;
         }
       // A stale/off-side TP must not suppress a valid SL improvement. Keep
@@ -1629,8 +1816,20 @@ public:
         {
          lastEvent = "trade: sync unconfirmed " + IntegerToString((int)ret) +
                      " (" + trade.ResultRetcodeDescription() + ")";
-         Journal_Log("TRADE", tfName + " sync unconfirmed: " +
-                     IntegerToString((int)ret), "broker state will be rechecked");
+         // v5.17 (audit A-3): the panel line updates every call, but the
+         // JOURNAL row is evidence, not a heartbeat. Hands::Update runs
+         // twice per tick and every timer second, so a persistently
+         // unplaceable stop used to write several records per tick - each
+         // with its own synchronous file round-trip - until the 512-record
+         // queue filled and the history panel went blind as collateral.
+         // One row per bar, and only when the reason actually changed.
+         datetime syncBar = iTime(_Symbol, dec.tf, 0);
+         if(syncBar != lastSyncNoteBar || ret != lastSyncNoteRet)
+           {
+            lastSyncNoteBar = syncBar; lastSyncNoteRet = ret;
+            Journal_Log("TRADE", tfName + " sync unconfirmed: " +
+                        IntegerToString((int)ret), "broker state will be rechecked");
+           }
         }
      }
 

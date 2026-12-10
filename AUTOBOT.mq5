@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.16"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.17"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -656,6 +656,11 @@ void OnTimer()                         // 1-second heartbeat: clock + hands + fa
 
 void OnTick()                          // candle cadence: eyes + hunt + decision
   {
+   // v5.17 (audit C-1): the hands run twice per tick by design (reconcile
+   // BEFORE the decision reads the new bar, then act after it). Each send
+   // is therefore one-per-generation, not one-per-call.
+   g_tickGen++;
+   if(g_tickGen == 0) g_tickGen = 1;      // never let the sentinel collide
    Clock_Update();
    // Reconcile broker state before the forecast can interpret a new bar.
    // Advisor-only touches are simulated from this observed tick, before a

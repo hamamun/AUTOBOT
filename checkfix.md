@@ -978,3 +978,93 @@ frozen, so the test can fail), that the adaptive stop still refuses to run
 blind, that a phantom ticket is dropped at the limit but never while a live
 forecast owes it, and that every no-trade row explains itself. Brace/paren
 balance re-verified. **Still not a MetaEditor compile: F7 output required.**
+
+---
+
+## FIX-P29 (v5.17) - THE AUDIT'S NINE: two were refuted, seven were fixed
+
+**Trigger.** A full line-by-line audit of all 6,255 lines (12 files), reported
+in `audit_v5.16.md`, then re-verified claim by claim before any edit. Two of
+the reported items did **not** survive verification and were deliberately
+**not** "fixed" - fixing a non-bug is how a codebase acquires new bugs.
+
+### REFUTED (no code change, and the reason on record)
+- **B-4 "CS_UNKNOWN is treated as open".** `CS_UNKNOWN` is **unreachable**.
+  The `best==0` branch needs every weekday's `count == 0`; but `anyFound` is
+  set on the same line that increments `count`, so `g_tt247 == false` implies
+  at least one day has a session - and `d==1` always yields
+  `cand = dayStart + 86400 + f > svNow`. Contradiction. No state machine was
+  touched.
+- **B-7 "truncated 2^53 literal".** Misread: the ternary's else-branch is a
+  bare `0`. Every limit literal in the tree is exactly `9007199254740991`.
+  No change.
+
+### FIXED
+
+1. **A-1 THE WEDGE (the dangerous one).** `ResolveOpenIntent()` required
+   `dec.f.live && dec.f.born == bornAt`, but the intent is written *before*
+   the send. Any result that was neither "accepted" nor in a short hard-coded
+   reject list left `open` set - and once the forecast retired by any door the
+   condition became **permanently false**. `Update()` then returned at the
+   resolver every tick, for the rest of the session, and `IdentityResolved()`
+   kept `allowNew == false`, so that timeframe could neither trade nor declare
+   again. Only deleting the global by hand revived it.
+   Fixed three ways: (a) the resolver is scoped to the intent's **own** birth
+   and no longer needs the live forecast to exist; (b) `TRADE_RETCODE_REQUOTE`,
+   `TIMEOUT`, `PRICE_CHANGED`, `PRICE_OFF`, `POSITION_CLOSED`, `LIMIT_ORDERS`,
+   `LIMIT_VOLUME`, `SHORT_ONLY`, `LONG_ONLY`, `CLOSE_ONLY` and
+   `INVALID_EXPIRATION` now join the terminal-result list (they carry no order
+   and no deal, so they cannot have produced a position); (c) a **bounded**
+   abandonment - `HD_INTENT_MS`, measured on the terminal clock, not on ticks -
+   releases an intent that outlives its story with a journal row. A live story
+   keeps the strict wait indefinitely; a genuinely unknown result still fails
+   **closed**.
+2. **A-2 attempt budget.** `tries` reset only on the `prevLive` edge, which the
+   swap door never produces (it declares in place). Five refusals could
+   accumulate across a whole chain of stories and then "give up" on a forecast
+   never tried once. Budget is now keyed to the **birth** (`triesBorn`).
+3. **A-3 sync journal flood.** `SyncStops`/`SyncPending` journalled every
+   unconfirmed call; `Update()` runs twice per tick plus once a second, each
+   row doing a synchronous file round-trip. Now one row per bar, only when the
+   retcode changed. The panel line still updates every call.
+4. **C-1 double send.** Every close/delete was written as if `Update()` ran
+   once. The second call of the same tick hit an already-closing position and
+   overwrote `lastEvent` with "close unconfirmed", **reporting failure for a
+   close that had just succeeded**. Guarded by a per-tick generation
+   (`g_tickGen`, bumped in `OnTick`), one attempt per tick per object; the next
+   tick retries freely, so risk-reducing closes are never throttled beyond it.
+5. **B-1 negative age.** `iBarShift` returns `-1` when `f.born` predates the
+   loaded history (M5 holds ~420 bars). That silently disabled **both** clocks
+   - TIME UP (`-1 >= n` never) and the half-life EXPIRY (`-2 >= n` never) - and
+   pushed the health slider's age component above 100. Doors now read
+   `ageClock` (aged out = past every horizon); the journal keeps the honest
+   raw `-1`; the dead "age unavailable" branch is gone.
+6. **B-3 wrong side of the book.** An ALT whose planned entry drifted to the
+   wrong side sends a **market** order ("re-kiss is NOW") but its TP was
+   validated against the friendlier side. Now ask for buys, bid for sells -
+   the price it actually pays.
+7. **B-5 two different walls.** Refusing to weaken a broker stop is right;
+   leaving `dec.f.sl` divergent was not - two numbers both labelled `SL:` for
+   the life of the position. The refusal now **adopts** the wall the broker
+   really holds (journaled), so the next walk starts from reality. Only a stop
+   the broker already holds is adopted: nothing is loosened.
+8. **B-6 two definitions of "a price".** The advisor path accepted any sane
+   bid/ask while the money path rejects quotes older than 60 s, so a frozen
+   feed could fire a simulated stop on evidence the hands would refuse.
+   `ObservePaperTick` now applies the same age and skew rules.
+
+### VERIFICATION
+- **27 scripts, all green** (the 26 that existed + `sim_audit_v517_check.py`).
+- `sim_audit_v517_check.py` is **36 checks** covering all eight fixes, including
+  an **executed** proof of the wedge release: the real `ResolveOpenIntent` and
+  `AbandonOpenIntent` run in a C++ shim and assert that a story-less intent is
+  released after the bound while a live story waits forever. It **fails on the
+  v5.16 tree** (stash-verified) and passes here - so it pins the fix, not the
+  symptom.
+- Four existing shims were extended rather than weakened: the sync sim now also
+  asserts B-5 adoption, the broker sim asserts no duplicate send within a tick
+  and a free retry on the next, the intent sim asserts the release, and the
+  deepfix shim asserts the stale-quote refusal.
+- Brace/paren/bracket balance re-verified on all 12 files (string- and
+  comment-aware tokenizer).
+- **Still not a MetaEditor compile: F7 output required.**
