@@ -37,7 +37,7 @@ release = src[start:end].replace('return;', 'return recoveryBlocked;')
 release = release.replace('PersistTicket();', 'persisted++;')
 # the panel row text the user reads
 tstart = src.index('   string TerminalLinkText()')
-tend = src.index('   // ONE gate for everything the hands do with money')
+tend = src.index('   // MAY THE HANDS SEND AT ALL?')
 linktext = src[tstart:tend]
 # MQL concatenates a literal with a string freely; C++ needs the string first.
 linktext = linktext.replace('string s = "Terminal: " +', 'string s = string("Terminal: ") +')
@@ -119,6 +119,12 @@ struct CHands {
  ANYMINE
  QUOTE
  PERM
+ // the split gates, lifted verbatim (v5.16)
+ bool TerminalCanSend()
+  { if(!(bool)TerminalInfoInteger(TERMINAL_CONNECTED)){ termNote="terminal disconnected"; return false; }
+    return TerminalTradingAllowed(); }
+ bool TerminalReady()
+  { MqlTick q; if(!TerminalQuote(q)) return false; return TerminalTradingAllowed(); }
  LINKTEXT
  string BlockedState(){ return "tk=0 ptk=0"; }
  void Compose(CDecision&){}
@@ -217,6 +223,22 @@ int main(){
  s = h.TerminalLinkText();
  assert(s.find("no tick") != string::npos);
  tickOK = true;
+
+ // ---------------------------------------------------------------
+ // 7. THE RISK SPLIT (v5.16): permissions gate everything, a FRESH QUOTE
+ //    gates only new risk. A quiet symbol must never lose protection.
+ h = CHands();
+ tick = {3800.10, 3800.40, srvNow - 5};
+ algo = true; connected = true; expertOK = true; acctExpert = true;
+ assert(h.TerminalCanSend() == true && h.TerminalReady() == true);
+ tick.time = srvNow - 600;                 // 10 minutes quiet - thin symbol
+ assert(h.TerminalCanSend() == true);      // MAY still close / sync stops
+ assert(h.TerminalReady() == false);       // may NOT open new risk
+ connected = false;
+ assert(h.TerminalCanSend() == false);     // a dead terminal blocks all
+ connected = true; tick.time = srvNow - 5; algo = false;
+ assert(h.TerminalCanSend() == false);     // Algo Trading off blocks all
+ algo = true;
 
  cout << "PASS: stale identities release only when they protect nothing (journaled); "
          "the terminal row names every fault and quotes no frozen price\n";

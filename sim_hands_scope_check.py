@@ -26,7 +26,7 @@ class CTrade { public:
 };
 string IntegerToString(long); string DoubleToString(double,int); long Decision_ServerHash();
 long AccountInfoInteger(int); string AccountInfoString(int); long SymbolInfoInteger(string,int); bool SymbolInfoInteger(string,int,long&); double SymbolInfoDouble(string,int); long TerminalInfoInteger(int);
-int StringLen(string); bool GlobalVariableCheck(string); datetime GlobalVariableSet(string,double); double GlobalVariableGet(string); bool GlobalVariableDel(string); void GlobalVariablesFlush(); ulong GetTickCount64();
+int StringLen(string); int StringFind(string,string); bool GlobalVariableCheck(string); datetime GlobalVariableSet(string,double); double GlobalVariableGet(string); bool GlobalVariableDel(string); void GlobalVariablesFlush(); ulong GetTickCount64();
 bool HistoryDealSelect(ulong); string HistoryDealGetString(ulong,int); long HistoryDealGetInteger(ulong,int); double HistoryDealGetDouble(ulong,int); int HistoryDealsTotal(); ulong HistoryDealGetTicket(int); bool HistorySelectByPosition(ulong);
 bool HistorySelect(datetime,datetime); datetime TimeCurrent();
 long MQLInfoInteger(int); string TimeToString(datetime,int); int TIME_SECONDS=1;

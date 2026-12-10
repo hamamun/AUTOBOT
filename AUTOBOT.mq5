@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.15"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.16"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -347,6 +347,18 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
             why = "- (netting account - hedging required)";
          else if(g_dec[i].f.live && !InpAutoTrade)
             why = "- (forecast live, auto trading off)";
+         else if(g_dec[i].f.live && g_hands[i].recoveryBlocked)
+            why = "- (identity under review - the forecast still runs)";
+         else if(g_dec[i].f.live && g_hands[i].lastEvent != "" &&
+                 StringFind(g_hands[i].lastEvent, "terminal link:") == 0)
+            why = "- (terminal link down - the forecast still runs)";
+         else if(g_dec[i].f.live && StringFind(g_hands[i].lastEvent, "gave up") >= 0)
+            why = "- (no trade: the hands gave up on this forecast)";
+         else if(g_dec[i].f.live && StringFind(g_hands[i].lastEvent, "phantom") >= 0)
+            why = "- (stale identity dropped - the next fire may trade)";
+         else if(g_dec[i].f.live && g_hands[i].ticket > 0 &&
+                 StringFind(g_hands[i].lastEvent, "vanished") >= 0)
+            why = "- (tracked ticket vanished - reading its history)";
          rows[n] = g_dec[i].tfName + "  " + (why == "" ? "-" : why);
          cols[n] = CLR_DIM;
          n++;
@@ -723,25 +735,39 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
       for(int i=0;i<3;i++)
          if(g_dec[i].lockEntry>0 && (g_hands[i].PaperReady() || g_hands[i].ticket>0))
             g_dec[i].ObserveWatermark(watermarkTick,iTime(_Symbol,g_dec[i].tf,0));
-   // Wait for tracked broker identities and cancellation races before
-   // changing a real forecast; advisor-only mode remains independent.
+   // v5.16 (the user's frozen-forecast report): THE FORECAST IS NEVER GATED
+   // by broker identity. It is an opinion on the chart - its doors (DEATH,
+   // WITHDRAWN, chandelier, TIME UP, half-life EXPIRY) must run on their own
+   // clock, or an unresolved ticket freezes a live forecast forever with no
+   // trade behind it (exactly what the user saw). Only the ADAPTIVE STOP is
+   // gated: it may not move a real position's stop while that position's
+   // identity is still being reconciled. The hands below keep their own gate
+   // for the money they actually send.
    for(int i=0; i<3; i++)
-      if(g_hands[i].DecisionReady(g_dec[i]))
+     {
+      // Read the money-side gate ONCE (it may send reconciliation requests -
+      // never twice per tick). It gates the adaptive stop only.
+      bool idOK = (g_clkState != CS_CLOSED) && g_hands[i].IdentityResolved(g_dec[i]);
+      // Seed the paper basis before any closed-bar stop walk. Real positions
+      // capture their basis when first matched by the hands.
+      if(idOK)
         {
-         // Seed the paper basis before any closed-bar stop walk. Real
-         // positions capture their basis when first matched by the hands.
          long prePid=0; double preEntry=0, preLots=0;
-         if(g_clkState!=CS_CLOSED) g_hands[i].AdaptivePosition(g_dec[i],prePid,preEntry,preLots);
-         g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);
-         // Existing exit/withdrawal decisions take priority. The trail only
-         // acts on a still-live, matched position after those checks.
-         long pid=0; double entry=0, lots=0;
-         if(g_clkState!=CS_CLOSED && g_hands[i].AdaptivePosition(g_dec[i],pid,entry,lots))
-           {
-            MqlTick q;
-            if(SymbolInfoTick(_Symbol,q)) g_dec[i].AdaptiveTrail(g_eye[i],q,pid,entry,lots);
-           }
+         g_hands[i].AdaptivePosition(g_dec[i],prePid,preEntry,preLots);
         }
+      // v5.16: NEW stories wait for identity; the RUNNING one never does.
+      g_dec[i].allowNew = idOK;
+      g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);   // ALWAYS: its own clock
+      // Existing exit/withdrawal decisions take priority. The trail only
+      // acts on a still-live, matched position after those checks.
+      if(!idOK) continue;
+      long pid=0; double entry=0, lots=0;
+      if(g_hands[i].AdaptivePosition(g_dec[i],pid,entry,lots))
+        {
+         MqlTick q;
+         if(SymbolInfoTick(_Symbol,q)) g_dec[i].AdaptiveTrail(g_eye[i],q,pid,entry,lots);
+        }
+     }
    // Ch5.7: the hands act ONLY on the live declared forecasts above
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
