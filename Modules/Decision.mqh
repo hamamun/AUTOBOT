@@ -53,6 +53,20 @@
 #define DC_RAT_K    1.0     // the ratchet wall: 1.0 x ATR behind the best price seen
 #define DC_WH_RAIL  0.3     // the health slider's floor: 0.3 x ATR beyond the water mark
 
+// THE PLAN IN PLAIN WORDS (v5.15 - the user's question: "what is ALT?").
+// The internal branch codes BASE/ALT are the strategic vocabulary; the
+// FACE never prints them. The panel asks this function what the plan
+// actually does, so a forecast row can never read like a code word.
+//   BASE = act NOW on the trigger's own close (market execution)
+//   ALT  = the improving-pullback branch: a limit order that waits for
+//          price to come back to the entry level (the re-kiss)
+string Decision_BranchWords(string branch)
+  {
+   if(branch == "ALT")  return("enter on a pullback - limit waits");
+   if(branch == "BASE") return("enter now at close - market order");
+   return("");
+  }
+
 // Stable server fingerprint for terminal-global persistence isolation.
 long Decision_ServerHash()
   {

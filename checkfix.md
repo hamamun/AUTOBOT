@@ -831,3 +831,74 @@ source-function ASCII CSV roundtrips passed. C++ grammar parsing reported
 zero errors on TradeHistory. None is MetaEditor: the user must rerun F7
 and supply its output to confirm the compiler error is gone. The earlier
 TrailStop and TP-side blockers remain unresolved.
+
+---
+
+## FIX-P27 (user-ordered, 2026-12-10): THE PLAIN-WORD PLAN + THE TERMINAL LINK
+## + THE STALE-IDENTITY RELEASE (v5.15)
+
+**The user's three findings (his words, 2026-12-10):**
+
+1. *"see the plan it says ALT buy what is that"* - the PLAN printed an
+   internal branch CODE. The user should never have to ask what his own
+   panel means.
+2. *"the autotrading should connect directly to mt5 terminal trading section
+   from where real time data it should get not from anywhere else"* - the
+   hands must trade on the TERMINAL's own live trading section.
+3. The picture still read `M5 trade: recovery identity uncertain - manual
+   review required` - a permanent freeze with no live forecast and no M5
+   object held by the broker.
+
+**BUILT:**
+
+- **PLAN IN PLAIN WORDS.** `Decision_BranchWords()` (Decision.mqh) is the
+  ONE owner of what a branch means in words: BASE = "enter now at the
+  trigger close - market order", ALT = "enter only on a pullback - a limit
+  waits at the entry". The PLAN rows now read
+  `plan: ALT buy - death: above ... | enter only on a pullback - a limit
+  waits at the entry (waiting)`. The branch name is kept (the exam grades
+  BASE vs ALT) but can never travel alone again. No numbers added; the
+  words-not-numbers law stands.
+- **THE TERMINAL LINK.** Every price the hands act on now passes
+  `TerminalQuote()` - the terminal's own `SymbolInfoTick` for this symbol,
+  validated (present, connected, numeric, bid <= ask, not EMPTY) AND
+  *fresh* (older than `HD_QUOTE_MAX_AGE` = 60 s against `TimeCurrent()` is
+  a frozen price, not a market). `TerminalTradingAllowed()` reads the
+  terminal's own permission switches (`TERMINAL_TRADE_ALLOWED`,
+  `MQL_TRADE_ALLOWED`, `ACCOUNT_TRADE_EXPERT`). `TerminalReady()` combines
+  both and gates EVERY money action (open, close, cancel, stop sync) at
+  one point in `Update()` immediately before the coupling. Read-only broker
+  reconciliation is deliberately NOT gated - a dead link must still be able
+  to REPORT what the broker holds. `OpenFor()` re-proves the same gate at
+  the order. `ObservePosition()` uses the same door. Nothing is cached and
+  no other source exists.
+- **THE TERMINAL ROW.** The AUTOTRADING section carries one new dim line
+  (`TerminalLinkText()`, rendered live every paint):
+  `Terminal: connected | Algo on | tick HH:MM:SS | XAUUSDm bid ... ask ...`
+  and names the exact fault when it is broken ("stale (n s old)",
+  "Algo Trading is off in the Trade tab", "DISCONNECTED").
+- **THE WAITING ROW.** A live forecast with no ticket is no longer a bare
+  "-": an untriggered ALT reads
+  `waiting: the pullback has not reached E:3800.00`; a live forecast with
+  the hands off reads `(forecast live, auto trading off)`; a netting
+  account reads `(netting account - hedging required)`.
+- **THE STALE-IDENTITY RELEASE.** `recoveryBlocked` keeps its full meaning
+  for a RUNNING order (manual review, never a guess). It now releases -
+  with a `SYSTEM` journal row - only when it protects nothing: no tracked
+  ticket, no live forecast, and no broker object of our own symbol+magic
+  (`AnyOwnBrokerObject()`). The row then reads
+  `trade: stale identity memory cleared - hands free` instead of freezing
+  the timeframe forever.
+
+**Recheck (all green):** decision model 329/329 (S68 pins all three fixes),
+filter 73/73, history 21/21, journal model 42/42, hunt ALL PASS; sim_deepfix
+7/7; the two C++ scope/type shims (Hands, Decision); the real-order quote
+gate sim now ALSO exercises the terminal link (live tick accepted, frozen
+tick refused, tick-ahead skew refused, disconnect refused); and the NEW
+`sim_recovery_release_source_check.py` compiles the ACTUAL release + terminal
+row methods and drives six cases - the user's screenshot frees itself, a
+live-but-unopened forecast frees itself, a TRIGGED story stays manual, our
+own live position/order protects the block, a foreign magic never releases
+it, and the terminal row names every fault while quoting no frozen price.
+25 check scripts pass. These are not a MetaEditor compile: the user must
+rerun F7 and supply its output.

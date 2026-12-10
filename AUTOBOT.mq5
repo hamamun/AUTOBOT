@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.13"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.15"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -278,11 +278,17 @@ void rows2hdr(string &rows[], color &cols[], int &n)
    rows[n] = "P L A N  (how decided)"; cols[n] = CLR_HEAD; n++;
    for(int i=0; i<3; i++)
      {
+      // v5.15 (the user's question, "what is that ALT buy"): the PLAN speaks
+      // plain words. The branch is still named (the exam grades BASE vs ALT)
+      // but it can never travel alone - the words that follow say what it
+      // MEANS, and the fake "buy"/"sell" word soup is gone.
       string tree = (g_dec[i].f.live ?
-         ("tree: " + g_dec[i].f.branch + " " +
-          (g_dec[i].f.dirn > 0 ? "buy" : "sell") +
-          " - " + g_dec[i].f.treeTxt) :
-         "tree: none live");
+         ("plan: " + g_dec[i].f.branch + " " +
+          (g_dec[i].f.dirn > 0 ? "buy" : "sell") + " - " +
+          g_dec[i].f.treeTxt + " | " +
+          Decision_BranchWords(g_dec[i].f.branch) +
+          (g_dec[i].f.branch == "ALT" && !g_dec[i].f.trigged ? " (waiting)" : "")) :
+         "plan: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_DIM; n++;   // P-4: the tree rows join the all-dim law
       rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
                  g_dec[i].f.voteTxt + " -> " +
@@ -312,6 +318,13 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
              " | Auto Trading: " + (InpAutoTrade ? "on" : "off") +
              " | Health Trail: " + (InpHealthMonitor ? "on" : "off");
    cols[n] = CLR_DIM; n++;
+   //--- v5.15 (the user's law): the TERMINAL LINK line. The hands trade
+   //    only through the MT5 terminal's own trading section - the same
+   //    live tick and the same Algo-Trading switch the user sees in the
+   //    Trade tab. This row proves the link at every paint: the terminal
+   //    state, the quote's freshness, and the connection. When it is
+   //    broken the words say which part - never a silent blank.
+   rows[n] = g_hands[0].TerminalLinkText(); cols[n] = CLR_DIM; n++;
    for(int i=0; i<3; i++)
      {
       if(g_hands[i].line != "")
@@ -322,7 +335,19 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
         }
       else
         {
-         rows[n] = g_dec[i].tfName + "  -";   // blank stays (the forecast pattern)
+         // v5.15: a live forecast with no order and no trade yet is a
+         // WAITING state, not an empty line - the user must be able to
+         // read WHY there is no ticket (ALT pending not reached / the
+         // door that is holding it). Truly nothing -> the blank stays.
+         string why = "";
+         if(g_dec[i].f.live && !g_dec[i].f.trigged && g_dec[i].f.branch == "ALT")
+            why = "waiting: the pullback has not reached E:" +
+                  DoubleToString(g_dec[i].f.entry, _Digits);
+         else if(g_dec[i].f.live && InpAutoTrade && !g_hands[i].hedgeOK)
+            why = "- (netting account - hedging required)";
+         else if(g_dec[i].f.live && !InpAutoTrade)
+            why = "- (forecast live, auto trading off)";
+         rows[n] = g_dec[i].tfName + "  " + (why == "" ? "-" : why);
          cols[n] = CLR_DIM;
          n++;
         }

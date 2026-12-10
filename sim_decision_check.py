@@ -2091,6 +2091,69 @@ check("S67 MQL threshold and persistent armed guard", "#define DC_RAT_AT   0.5" 
 check("S67 matched position supplies fill", "bornAt != dec.f.born" in hsrc and "POSITION_PRICE_OPEN" in hsrc and "g_hands[i].LockEntry(g_dec[i])" in asrc, True)
 check("S67 invalid quotes refuse both sides", "pxSide <= 0 ||" in dsrc, True)
 
+print("=== S68: THE PLAIN-WORD PLAN + THE TERMINAL LINK + THE STALE-IDENTITY RELEASE (v5.15) ===")
+dsrc = open("Modules/Decision.mqh").read()
+hsrc = open("Modules/Hands.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+# 1. the PLAN never prints a bare branch code: ONE owner of the words, and
+#    the panel row is built from it for BOTH branches.
+check("S68 the branch words have ONE owner (Decision_BranchWords)",
+      "string Decision_BranchWords(string branch)" in dsrc
+      and 'return("enter on a pullback - limit waits");' in dsrc
+      and 'return("enter now at close - market order");' in dsrc, True)
+check("S68 the PLAN tree row carries the words, not just the code",
+      "Decision_BranchWords(g_dec[i].f.branch)" in asrc
+      and '"plan: " + g_dec[i].f.branch' in asrc, True)
+check("S68 the ALT plan says it is WAITING while untriggered",
+      'g_dec[i].f.branch == "ALT" && !g_dec[i].f.trigged ? " (waiting)"' in asrc, True)
+
+# 2. THE TERMINAL LINK: one quote door, freshness + permission gates, and
+#    every money action behind it.
+check("S68 TerminalQuote validates presence/connection/numeric/bid-ask",
+      all(x in hsrc for x in ["bool TerminalQuote(MqlTick &q)",
+                              "TERMINAL_CONNECTED",
+                              "q.bid > q.ask",
+                              "EMPTY_VALUE"]), True)
+check("S68 TerminalQuote REFUSES a frozen quote (freshness against terminal time)",
+      "q.time > 0 && now > 0)" in hsrc
+      and "long age = (long)now - (long)q.time;" in hsrc
+      and "if(age > HD_QUOTE_MAX_AGE)" in hsrc
+      and "#define HD_QUOTE_MAX_AGE 60" in hsrc
+      and "datetime now = TimeCurrent();" in hsrc, True)
+check("S68 a tick timed AHEAD of the terminal clock is refused too (skew, not a market)",
+      "age < -HD_QUOTE_MAX_AGE" in hsrc
+      and "timestamp ahead of the clock" in hsrc, True)
+check("S68 TerminalTradingAllowed reads the terminal's own three switches",
+      all(x in hsrc for x in ["TERMINAL_TRADE_ALLOWED", "MQL_TRADE_ALLOWED",
+                              "ACCOUNT_TRADE_EXPERT"]), True)
+check("S68 the coupling is gated ONCE, immediately before the money block",
+      hsrc.index('if(!TerminalReady())') < hsrc.index("//--- THE COUPLING: birth opens")
+      and hsrc.index("//--- THE COUPLING: birth opens") - hsrc.index('if(!TerminalReady())') < 600, True)
+check("S68 OpenFor re-proves the gate at the order itself",
+      "if(!TerminalQuote(quote))" in hsrc
+      and "if(!TerminalTradingAllowed())" in hsrc, True)
+check("S68 no direct SymbolInfoTick quote survives in an order path",
+      "SymbolInfoTick(_Symbol, quote)" not in hsrc, True)
+check("S68 the AUTOTRADING row states the terminal link live",
+      "g_hands[0].TerminalLinkText()" in asrc
+      and '"Terminal: "' in hsrc, True)
+
+# 3. the stale-identity release: only when it protects NOTHING.
+check("S68 the release needs: no LIVE tracked object + no own broker object",
+      "recoveryBlocked && !TrackedObjectLive() && !AnyOwnBrokerObject() &&" in hsrc
+      and "(!dec.f.live || !dec.f.trigged)" in hsrc, True)
+check("S68 a TRIGGED story is never released (its closed trade's history stays manual)",
+      "(!dec.f.live || !dec.f.trigged)" in hsrc
+      and "bool TrackedObjectLive()" in hsrc, True)
+check("S68 the release drops the stale identities from memory too",
+      "ticket = 0; pendTicket = 0; posId = 0; bornAt = 0;" in hsrc
+      and hsrc.index("recoveryBlocked = false;") < hsrc.index("trade: stale identity memory cleared"), True)
+check("S68 the release is never silent (its own journal row)",
+      'recovery released: ' in hsrc, True)
+check("S68 a live forecast / a tracked ticket still holds manual review",
+      hsrc.count("recoveryBlocked = true") >= 8
+      and 'trade: recovery identity uncertain - manual review required' in hsrc, True)
+
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
 raise SystemExit(0 if CHECKS[1] == 0 else 1)

@@ -31,6 +31,7 @@
 
 #define HD_MAXTRY   5        // order attempts per forecast, then give up
 #define HD_DEV      50       // slippage tolerance, points
+#define HD_QUOTE_MAX_AGE 60  // a trading quote older than this (seconds) is not live
 
 class CHands
   {
@@ -55,6 +56,7 @@ public:
    long observedPid;
    bool observedGap;
    bool     recoveryBlocked; // identity is ambiguous; never guess ownership
+   string   termNote;        // v5.15: why the TERMINAL link is not usable ("" = ok)
 
    int      blockTF, blockScore;
    datetime blockedNoticeBorn;
@@ -70,7 +72,7 @@ public:
       ticket = 0; pendTicket = 0; posId = 0;
       prevLive = false; tries = 0; lastTryBar = 0; bornAt = 0; positionBorn = 0; positionSeq = 0;
       observedBest=0; observedWorst=0; observedPid=0; observedGap=false;
-      recoveryBlocked = false;
+      recoveryBlocked = false; termNote = "";
       blockTF = 0; blockScore = 1; blockedNoticeBorn = 0;
       blockedNoticeReason = ""; lastCancelAttempt = 0; lastUnconfirmedAt = 0;
       trade.SetExpertMagicNumber(magic);
@@ -453,9 +455,7 @@ public:
       long pid=PositionGetInteger(POSITION_IDENTIFIER);
       ENUM_POSITION_TYPE dir=(ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
       MqlTick quote;
-      if(!SymbolInfoTick(_Symbol,quote) || quote.bid<=0 || quote.ask<=0 || quote.bid>quote.ask ||
-         !MathIsValidNumber(quote.bid) || !MathIsValidNumber(quote.ask) ||
-         quote.bid==EMPTY_VALUE || quote.ask==EMPTY_VALUE) return;
+      if(!TerminalQuote(quote)) return;   // v5.15: the terminal's own live quote only
       double px=(dir==POSITION_TYPE_BUY ? quote.bid : quote.ask);
       if(observedPid!=pid || observedBest<=0 || observedWorst<=0)
         { observedPid=pid; observedBest=px; observedWorst=px; }
@@ -594,6 +594,34 @@ public:
       return(true);
      }
 
+   // Is either tracked identity still alive at the broker right now?
+   bool TrackedObjectLive()
+     {
+      if(ticket > 0 && PositionSelectByTicket(ticket)) return(true);
+      if(pendTicket > 0 && OrderSelect(pendTicket)) return(true);
+      return(false);
+     }
+
+   // Does the broker still hold ANY object this pair of hands owns (this
+   // symbol + this magic)? Used only by the stale-identity release below;
+   // it answers "is there still something to protect?", never "is it mine?".
+   bool AnyOwnBrokerObject()
+     {
+      for(int j=0; j<PositionsTotal(); j++)
+        {
+         ulong t = PositionGetTicket(j);
+         if(t > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            PositionGetInteger(POSITION_MAGIC) == magic) return(true);
+        }
+      for(int j=0; j<OrdersTotal(); j++)
+        {
+         ulong t = OrderGetTicket(j);
+         if(t > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+            OrderGetInteger(ORDER_MAGIC) == magic) return(true);
+        }
+      return(false);
+     }
+
    // The state a recovery guard was looking at, carried in the journal
    // row that accompanies "manual review required": which identity
    // memories exist, the legacy key, and the tracked tickets.
@@ -625,7 +653,94 @@ public:
      }
 
    //----------------------------------------------------------------
-   // THE UPDATE - the coupling law, every tick and every heartbeat
+   // THE TERMINAL LINK (v5.15, the user's law): "the autotrading should
+   // connect directly to the MT5 terminal trading section ... not from
+   // anywhere else". Every price the hands act on must be the TERMINAL's
+   // own live quote for this symbol - the same tick the terminal's
+   // Trade tab uses. A missing tick, a stale tick, or a broken bid/ask
+   // pair is NOT a price: the hands refuse to act and say so. Nothing
+   // cached, nothing inferred, no other source. Returns false with
+   // termNote set to the reason.
+   //----------------------------------------------------------------
+   bool TerminalQuote(MqlTick &q)
+     {
+      termNote = "";
+      if(!(bool)TerminalInfoInteger(TERMINAL_CONNECTED))
+        { termNote = "terminal disconnected - no live quote"; return(false); }
+      if(!SymbolInfoTick(_Symbol, q))
+        { termNote = "terminal has no tick for " + _Symbol; return(false); }
+      if(!MathIsValidNumber(q.bid) || !MathIsValidNumber(q.ask) ||
+         q.bid <= 0 || q.ask <= 0 || q.bid > q.ask ||
+         q.bid == EMPTY_VALUE || q.ask == EMPTY_VALUE)
+        { termNote = "terminal quote unavailable (bad bid/ask)"; return(false); }
+      // A quote the terminal has not refreshed is a frozen price, not a
+      // market. Judged against the TERMINAL clock (server time). A tick
+      // timestamp AHEAD of that clock is a server/terminal skew, not
+      // evidence of a live market - it refuses exactly like a frozen one.
+      datetime now = TimeCurrent();
+      if(q.time > 0 && now > 0)
+        {
+         long age = (long)now - (long)q.time;
+         if(age > HD_QUOTE_MAX_AGE)
+           { termNote = "terminal quote stale (" + IntegerToString(age) + "s old)";
+             return(false); }
+         if(age < -HD_QUOTE_MAX_AGE)
+           { termNote = "terminal quote timestamp ahead of the clock - server skew";
+             return(false); }
+        }
+      return(true);
+     }
+
+   // The terminal's own permission switches (the Trade tab's Algo
+   // Trading button + the account's expert permission). When the
+   // terminal refuses trades, the hands do not pretend to trade.
+   bool TerminalTradingAllowed()
+     {
+      termNote = "";
+      if(!(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
+        { termNote = "terminal: Algo Trading is off in the Trade tab"; return(false); }
+      if(!(bool)MQLInfoInteger(MQL_TRADE_ALLOWED))
+        { termNote = "terminal: expert trading disabled for this EA"; return(false); }
+      if(!(bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT))
+        { termNote = "terminal: account does not allow expert trading"; return(false); }
+      return(true);
+     }
+
+   // The user-facing terminal link line (the AUTOTRADING row, v5.15):
+   // one read-only sentence proving where prices and permissions come
+   // from. It never changes state - it only reports the terminal.
+   string TerminalLinkText()
+     {
+      MqlTick q;
+      bool qOK = TerminalQuote(q);
+      string quoteFault = termNote;      // TerminalTradingAllowed clears it
+      bool permOK = TerminalTradingAllowed();
+      string s = "Terminal: " +
+                 ((bool)TerminalInfoInteger(TERMINAL_CONNECTED) ? "connected" : "DISCONNECTED") +
+                 " | Algo " + (permOK ? "on" : "OFF") +
+                 " | tick " + (qOK ? TimeToString(q.time, TIME_SECONDS) : "none") +
+                 " | " + _Symbol;
+      if(qOK)
+         s += " bid " + DoubleToString(q.bid, _Digits) +
+              " ask " + DoubleToString(q.ask, _Digits);
+      else
+         s += " (" + quoteFault + ")";
+      if(!permOK) s += " (" + termNote + ")";
+      return(s);
+     }
+
+   // ONE gate for everything the hands do with money: the terminal must
+   // be a live, tradeable link AND the terminal's Algo Trading switch
+   // must be on. The user watches this on the AUTOTRADING row.
+   bool TerminalReady()
+     {
+      MqlTick q;
+      if(!TerminalQuote(q)) return(false);
+      return(TerminalTradingAllowed());
+     }
+
+   //----------------------------------------------------------------
+   // THE COUPLING LAW, every tick and every heartbeat
    //----------------------------------------------------------------
    void Update(CDecision &dec, EClockState clk)
      {
@@ -636,6 +751,30 @@ public:
       // state (FIX-6): a return without Compose froze the last snapshot -
       // the panel kept showing the pre-fill PENDING row with its stale
       // price while the fill was never adopted.
+      //--- THE STALE-IDENTITY RELEASE (v5.15, the user's screenshot: the
+      //    M5 row froze on "recovery identity uncertain" while no M5
+      //    forecast was live and the broker held nothing with our magic).
+      //    The guard exists to protect a RUNNING order, never to wall off
+      //    a market that has nothing left to protect. When nothing is
+      //    tracked, nothing of ours exists broker-side, and no live
+      //    forecast claims the memory, the block is evidence of a stale
+      //    memory - it is released WITH a journal row. Any live forecast
+      //    or any of our tickets keeps the block standing (manual review
+      //    stays the answer then - the guard never guesses ownership).
+      if(recoveryBlocked && !TrackedObjectLive() && !AnyOwnBrokerObject() &&
+         (!dec.f.live || !dec.f.trigged))
+        {
+         // Nothing exists to protect: no tracked ticket is live at the
+         // broker, nothing of ours exists with this magic, and either no
+         // forecast is live or it never opened (a TRIGGED forecast may
+         // still owe its closed trade's history - that stays manual).
+         Journal_Log("SYSTEM", tfName + " recovery released: " + BlockedState(),
+                     "no live tracked object, no own broker object, no open story - stale memory cleared");
+         recoveryBlocked = false;
+         ticket = 0; pendTicket = 0; posId = 0; bornAt = 0;
+         PersistTicket();           // drop the stale identities from memory too
+         lastEvent = "trade: stale identity memory cleared - hands free";
+        }
       if(recoveryBlocked)
         {
          // One journal row per entry into recovery: the panel line is
@@ -824,6 +963,19 @@ public:
             ObservePosition();
             Compose(dec);
             return;
+           }
+
+         //--- THE TERMINAL LINK (v5.15): every money action below runs on
+         //    the terminal's own live trading section. No terminal quote, a
+         //    frozen quote, or Algo Trading switched off in the Trade tab =
+         //    no order, no close, and the row names which one it is. The
+         //    read-only reconciliation above is never gated by it (a dead
+         //    link must still be able to REPORT what the broker holds and
+         //    must never turn a running order into an unknown).
+         if(!TerminalReady())
+           {
+            lastEvent = "terminal link: " + termNote;
+            Compose(dec); return;
            }
 
          //--- THE COUPLING: birth opens; retirement closes (below)
@@ -1133,11 +1285,13 @@ public:
       if(GlobalVariableCheck(TrackKey("open")))
         { lastEvent = "trade: earlier open outcome unknown - manual reconciliation required"; return; }
       if(!FilterAllows(dec)) return;
+      // v5.15: the price comes from the TERMINAL's trading section only -
+      // the same gate Update() already passed, re-proven at the order.
       MqlTick quote;
-      if(!SymbolInfoTick(_Symbol, quote) || quote.bid <= 0 || quote.ask <= 0 || quote.ask < quote.bid ||
-         !MathIsValidNumber(quote.bid) || !MathIsValidNumber(quote.ask) ||
-         quote.bid==EMPTY_VALUE || quote.ask==EMPTY_VALUE)
-        { lastEvent = "hands wait: executable quotes unavailable"; return; }
+      if(!TerminalQuote(quote))
+        { lastEvent = "hands wait: " + termNote; return; }
+      if(!TerminalTradingAllowed())
+        { lastEvent = "terminal link: " + termNote; return; }
       //--- close-only symbols: never open, still able to close
       if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE)
          != SYMBOL_TRADE_MODE_FULL)
