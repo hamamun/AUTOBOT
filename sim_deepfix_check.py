@@ -137,6 +137,10 @@ class DeepFixTests(unittest.TestCase):
         waiting = body[body.index('if(!ReconcilePending(dec))'):
                        body.index('//--- THE BORN-GUARD')]
         self.assertIn('Compose(dec)', waiting)
+        # the once-a-minute heartbeat names the missing link (order record
+        # state + position id from each wire), never a bare generic wait.
+        self.assertIn('HistoryOrderSelect(pendTicket)', waiting)
+        self.assertIn('entry deal posId=', waiting)
 
     def test_never_weaken_broker_stop(self):
         body = method(HANDS, 'void SyncStops(CDecision &dec)')
