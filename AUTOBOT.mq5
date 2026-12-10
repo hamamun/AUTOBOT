@@ -451,12 +451,38 @@ int OnInit()
            }
          else if(InpAutoTrade)
            {
-            // No reliable identity: do not guess whether a pending filled or
-            // whether a same-magic position belongs to this forecast.
-            g_hands[i].recoveryBlocked = true;
-            g_hands[i].lastEvent = "trade: restored identity unknown - manual review required";
-            Journal_Log("SYSTEM", g_dec[i].tfName + " restored identity unknown",
-                        "forecast and broker state held for manual review");
+            // Nothing was tracked for this forecast: it never traded, or
+            // its trade closed and cleaned up normally. That is a CLEAN
+            // restore, not a missing identity - the forecast must keep
+            // judging. Hold for manual review only when same-magic broker
+            // objects exist without a saved story (the real ambiguity
+            // this branch was written to catch).
+            bool orphan = false;
+            for(int j=0; j<PositionsTotal() && !orphan; j++)
+              {
+               ulong t = PositionGetTicket(j);
+               if(t > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+                  PositionGetInteger(POSITION_MAGIC) == InpMagicBase+i)
+                  orphan = true;
+              }
+            for(int j=0; j<OrdersTotal() && !orphan; j++)
+              {
+               ulong t = OrderGetTicket(j);
+               if(t > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+                  OrderGetInteger(ORDER_MAGIC) == InpMagicBase+i)
+                  orphan = true;
+              }
+            if(orphan)
+              {
+               g_hands[i].recoveryBlocked = true;
+               g_hands[i].lastEvent = "trade: restored identity unknown - manual review required";
+               Journal_Log("SYSTEM", g_dec[i].tfName + " restored identity unknown",
+                           "forecast and broker state held for manual review");
+              }
+            else
+               Journal_Log("SYSTEM", g_dec[i].tfName +
+                           " forecast restored; no broker identities to reconcile",
+                           "clean restore - no tracked or same-magic broker objects");
            }
          else
            {

@@ -594,6 +594,21 @@ public:
       return(true);
      }
 
+   // The state a recovery guard was looking at, carried in the journal
+   // row that accompanies "manual review required": which identity
+   // memories exist, the legacy key, and the tracked tickets.
+   string BlockedState()
+     {
+      string r = "tk=";    r += (GlobalVariableCheck(TrackKey("tk")) ? "1" : "0");
+      r += " ptk=";        r += (GlobalVariableCheck(TrackKey("ptk")) ? "1" : "0");
+      r += " open=";       r += (GlobalVariableCheck(TrackKey("open")) ? "1" : "0");
+      r += " born=";       r += (GlobalVariableCheck(TrackKey("born")) ? "1" : "0");
+      r += " legacy=";     r += (GlobalVariableCheck("AB_" + _Symbol + "_" + tfName + "_lv") ? "1" : "0");
+      r += " ticket=";     r += IntegerToString((long)ticket);
+      r += " pend=";       r += IntegerToString((long)pendTicket);
+      return(r);
+     }
+
    //----------------------------------------------------------------
    // THE UPDATE - the coupling law, every tick and every heartbeat
    //----------------------------------------------------------------
@@ -607,7 +622,15 @@ public:
       // the panel kept showing the pre-fill PENDING row with its stale
       // price while the fill was never adopted.
       if(recoveryBlocked)
-        { lastEvent = "trade: recovery identity uncertain - manual review required"; Compose(dec); return; }
+        {
+         // One journal row per entry into recovery: the panel line is
+         // the law, this row names the state the guard was looking at.
+         if(lastEvent != "trade: recovery identity uncertain - manual review required")
+            Journal_Log("SYSTEM", tfName + " recovery blocked: " + BlockedState(),
+                        "manual review required; the state above names the guard");
+         lastEvent = "trade: recovery identity uncertain - manual review required";
+         Compose(dec); return;
+        }
       if(!ResolveOpenIntent(dec))
         { lastEvent = "trade: open outcome unconfirmed - waiting for broker"; Compose(dec); return; }
       if(!CancelFilterPendings(dec) && ticket == 0) { Compose(dec); return; }
