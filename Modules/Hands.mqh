@@ -606,6 +606,21 @@ public:
       r += " legacy=";     r += (GlobalVariableCheck("AB_" + _Symbol + "_" + tfName + "_lv") ? "1" : "0");
       r += " ticket=";     r += IntegerToString((long)ticket);
       r += " pend=";       r += IntegerToString((long)pendTicket);
+      int np = 0, no = 0;
+      for(int j=0; j<PositionsTotal(); j++)
+        {
+         ulong t = PositionGetTicket(j);
+         if(t > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            PositionGetInteger(POSITION_MAGIC) == magic) np++;
+        }
+      for(int j=0; j<OrdersTotal(); j++)
+        {
+         ulong t = OrderGetTicket(j);
+         if(t > 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+            OrderGetInteger(ORDER_MAGIC) == magic) no++;
+        }
+      r += " pos=";         r += IntegerToString(np);
+      r += " ord=";         r += IntegerToString(no);
       return(r);
      }
 
@@ -948,6 +963,25 @@ public:
         }
      }
 
+   // Position history under a candidate identifier: true only when the
+   // broker's own trading deals there all prove this symbol and magic.
+   bool HistoryMatchesTicket(ulong cand)
+     {
+      if(cand == 0 || !HistorySelectByPosition(cand)) return(false);
+      int seen = 0;
+      for(int i=0; i<HistoryDealsTotal(); i++)
+        {
+         ulong d = HistoryDealGetTicket(i);
+         if(d == 0) continue;
+         ENUM_DEAL_TYPE tp = (ENUM_DEAL_TYPE)HistoryDealGetInteger(d, DEAL_TYPE);
+         if(tp != DEAL_TYPE_BUY && tp != DEAL_TYPE_SELL) continue;
+         if(HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol ||
+            HistoryDealGetInteger(d, DEAL_MAGIC) != magic) return(false);
+         seen++;
+        }
+      return(seen > 0);
+     }
+
    // Reload exact saved identities rather than adopting an arbitrary position
    // with the same magic. Unknown/legacy identities are held for review.
    bool RestoreTracked(CDecision &dec)
@@ -962,16 +996,41 @@ public:
       bool hasOpen = GlobalVariableCheck(TrackKey("open"));
       if(!hasTk && !hasPt && !hasOpen) return(false);
       if(!GlobalVariableCheck(TrackKey("born")))
-        { recoveryBlocked = true; return(true); }
-      bornAt = (datetime)GlobalVariableGet(TrackKey("born"));
+        {
+         // The restored forecast carries its own exact birth - use it;
+         // only tracked objects with NO birth record anywhere stay
+         // ambiguous.
+         if(dec.f.live && dec.f.born > 0)
+            bornAt = (datetime)dec.f.born;
+         else { recoveryBlocked = true; return(true); }
+        }
+      else
+         bornAt = (datetime)GlobalVariableGet(TrackKey("born"));
       prevLive = true;
       if(hasTk)
         {
          double t = GlobalVariableGet(TrackKey("tk"));
          double id = GlobalVariableCheck(TrackKey("pid")) ? GlobalVariableGet(TrackKey("pid")) : 0;
-         if(t <= 0 || t > 9007199254740991.0 || id <= 0 || id > 9007199254740991.0)
+         if(t <= 0 || t > 9007199254740991.0)
            { recoveryBlocked = true; return(true); }
-         ticket = (ulong)t; posId = (long)id;
+         ticket = (ulong)t;
+         if(id <= 0 || id > 9007199254740991.0)
+           {
+            // The pid memory is missing or broken: recover the identity
+            // from the broker itself - the live position's own identifier,
+            // or position history whose deals all prove this symbol and
+            // magic under this exact ticket. Guess nothing; ambiguity
+            // still blocks.
+            if(PositionSelectByTicket(ticket) &&
+               PositionGetString(POSITION_SYMBOL) == _Symbol &&
+               PositionGetInteger(POSITION_MAGIC) == magic)
+               posId = PositionGetInteger(POSITION_IDENTIFIER);
+            else if(HistoryMatchesTicket(ticket))
+               posId = (long)ticket;
+            else { recoveryBlocked = true; return(true); }
+           }
+         else
+            posId = (long)id;
          if(PositionSelectByTicket(ticket))
            {
             if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
