@@ -2091,6 +2091,147 @@ check("S67 MQL threshold and persistent armed guard", "#define DC_RAT_AT   0.5" 
 check("S67 matched position supplies fill", "bornAt != dec.f.born" in hsrc and "POSITION_PRICE_OPEN" in hsrc and "g_hands[i].LockEntry(g_dec[i])" in asrc, True)
 check("S67 invalid quotes refuse both sides", "pxSide <= 0 ||" in dsrc, True)
 
+print("=== S68: THE PLAIN-WORD PLAN + THE TERMINAL LINK + THE STALE-IDENTITY RELEASE (v5.15) ===")
+dsrc = open("Modules/Decision.mqh").read()
+hsrc = open("Modules/Hands.mqh").read()
+asrc = open("AUTOBOT.mq5").read()
+# 1. the PLAN never prints a bare branch code: ONE owner of the words, and
+#    the panel row is built from it for BOTH branches.
+check("S68 the branch words have ONE owner (Decision_BranchWords)",
+      "string Decision_BranchWords(string branch)" in dsrc
+      and 'return("enter on a pullback - limit waits");' in dsrc
+      and 'return("enter now at close - market order");' in dsrc, True)
+check("S68 the PLAN tree row carries the words, not just the code",
+      "Decision_BranchWords(g_dec[i].f.branch)" in asrc
+      and '"plan: " + g_dec[i].f.branch' in asrc, True)
+check("S68 the ALT plan says it is WAITING while untriggered",
+      'g_dec[i].f.branch == "ALT" && !g_dec[i].f.trigged ? " (waiting)"' in asrc, True)
+
+# 2. THE TERMINAL LINK: one quote door, freshness + permission gates, and
+#    every money action behind it.
+check("S68 TerminalQuote validates presence/connection/numeric/bid-ask",
+      all(x in hsrc for x in ["bool TerminalQuote(MqlTick &q)",
+                              "TERMINAL_CONNECTED",
+                              "q.bid > q.ask",
+                              "EMPTY_VALUE"]), True)
+check("S68 TerminalQuote REFUSES a frozen quote (freshness against terminal time)",
+      "q.time > 0 && now > 0)" in hsrc
+      and "long age = (long)now - (long)q.time;" in hsrc
+      and "if(age > HD_QUOTE_MAX_AGE)" in hsrc
+      and "#define HD_QUOTE_MAX_AGE 60" in hsrc
+      and "datetime now = TimeCurrent();" in hsrc, True)
+check("S68 a tick timed AHEAD of the terminal clock is refused too (skew, not a market)",
+      "age < -HD_QUOTE_MAX_AGE" in hsrc
+      and "timestamp ahead of the clock" in hsrc, True)
+check("S68 TerminalTradingAllowed reads the terminal's own three switches",
+      all(x in hsrc for x in ["TERMINAL_TRADE_ALLOWED", "MQL_TRADE_ALLOWED",
+                              "ACCOUNT_TRADE_EXPERT"]), True)
+# v5.16 supersedes this: the money block is gated by the PERMISSION gate,
+# and the fresh-quote gate was narrowed to the open (risk split, S70).
+check("S68 the coupling is gated immediately before the money block",
+      hsrc.index('if(!TerminalCanSend())') < hsrc.index("//--- THE COUPLING: birth opens")
+      and hsrc.index("//--- THE COUPLING: birth opens") - hsrc.index('if(!TerminalCanSend())') < 900, True)
+check("S68 OpenFor re-proves the gate at the order itself",
+      "if(!TerminalQuote(quote))" in hsrc
+      and "if(!TerminalTradingAllowed())" in hsrc, True)
+check("S68 no direct SymbolInfoTick quote survives in an order path",
+      "SymbolInfoTick(_Symbol, quote)" not in hsrc, True)
+check("S68 the AUTOTRADING row states the terminal link live",
+      "g_hands[0].TerminalLinkText()" in asrc
+      and '"Terminal: "' in hsrc, True)
+
+# 3. the stale-identity release: only when it protects NOTHING.
+check("S68 the release needs: no LIVE tracked object + no own broker object",
+      "recoveryBlocked && !TrackedObjectLive() && !AnyOwnBrokerObject() &&" in hsrc
+      and "(!dec.f.live || !dec.f.trigged)" in hsrc, True)
+check("S68 a TRIGGED story is never released (its closed trade's history stays manual)",
+      "(!dec.f.live || !dec.f.trigged)" in hsrc
+      and "bool TrackedObjectLive()" in hsrc, True)
+check("S68 the release drops the stale identities from memory too",
+      "ticket = 0; pendTicket = 0; posId = 0; bornAt = 0;" in hsrc
+      and hsrc.index("recoveryBlocked = false;") < hsrc.index("trade: stale identity memory cleared"), True)
+check("S68 the release is never silent (its own journal row)",
+      'recovery released: ' in hsrc, True)
+check("S68 a live forecast / a tracked ticket still holds manual review",
+      hsrc.count("recoveryBlocked = true") >= 8
+      and 'trade: recovery identity uncertain - manual review required' in hsrc, True)
+
+print("=== S69: THE FROZEN FORECAST (v5.16, the user's deeper report) ===")
+# The user's finding: a stale forecast stays on the FORECAST rows while
+# AUTOTRADING (and the terminal) hold no trade. Root cause - the decision
+# engine was gated by broker identity, so every door froze with it.
+asrc = open("AUTOBOT.mq5").read()
+hsrc = open("Modules/Hands.mqh").read()
+loop = asrc[asrc.index("for(int i=0; i<3; i++)"):]
+seg = asrc[asrc.index("bool idOK = (g_clkState != CS_CLOSED)"):]
+seg = seg[:seg.index("// Ch5.7: the hands act ONLY")]
+check("S69 the forecast Update() is UNCONDITIONAL (no identity gate)",
+      "g_dec[i].Update(g_eye[i], g_hunt[i], g_clkState);   // ALWAYS: its own clock" in seg
+      and "if(idOK)\n        {\n         long prePid" in seg, True)
+check("S69 the gate now guards ONLY the adaptive stop",
+      seg.index("g_dec[i].Update(") < seg.index("if(!idOK) continue;")
+      and "if(!idOK) continue;" in seg
+      and "IdentityResolved" in seg, True)
+check("S69 identity is read ONCE per tick (it can send requests)",
+      seg.count("IdentityResolved(g_dec[i])") == 1, True)
+# a NEW story still waits for identity (no order is ever sent on a guess);
+# the RUNNING story's doors never do.
+dsrc2 = open("Modules/Decision.mqh").read()
+check("S69 allowNew gates NEW declarations (both the birth and the swap door)",
+      "bool     allowNew;" in dsrc2
+      and dsrc2.count("allowNew && hunt.fireNow") == 2
+      and "g_dec[i].allowNew = idOK;" in asrc, True)
+# the real proof: allowNew never appears inside the lifecycle at all -
+# it exists only as a field, its Configure default, and the two birth gates.
+runlive = dsrc2[dsrc2.index("void RunLive(CPerception &eye)"):]
+check("S69 allowNew does NOT gate any exit door (absent from RunLive entirely)",
+      "allowNew" not in runlive
+      and all(d in dsrc2 for d in ['Terminate("DEAD:', 'Terminate("WITHDRAWN:',
+                                   'Terminate("EXITED chandelier', 'TIME UP'])
+      and dsrc2.count("allowNew") == 4, True)
+check("S69 Hands exposes the money-side gate separately",
+      "bool IdentityResolved(CDecision &dec)" in hsrc
+      and hsrc.index("bool DecisionReady(CDecision &dec)") < hsrc.index("return(IdentityResolved(dec));"), True)
+# hands off must still LOOK (read-only) or a broker-closed trade is never seen
+off = hsrc[hsrc.index("      if(!enabled)\n        {\n         // v5.16 FIX"):]
+off = off[:off.index("      if(!hedgeOK)")]
+check("S69 hands OFF still reads a vanished position (read-only)",
+      "if(ticket > 0 && !PositionSelectByTicket(ticket))\n            OnPositionGone(dec);" in off, True)
+check("S69 hands OFF sends nothing (no order call in that block)",
+      off.count("trade.") == 0, True)
+check("S69 the terminal-fault / review reason reaches the panel row",
+      "identity under review - the forecast still runs" in asrc
+      and "terminal link down - the forecast still runs" in asrc, True)
+
+print("=== S70: THE TERMINAL GATE SPLIT BY RISK (v5.16 self-audit) ===")
+hsrc = open("Modules/Hands.mqh").read()
+# permission gates everything; a FRESH QUOTE gates new risk only. A close
+# or a protective stop must never wait for a tick (a quiet symbol would
+# otherwise abandon an open position to its old stops).
+check("S70 two gates exist: permission vs. permission+quote",
+      "bool TerminalCanSend()" in hsrc and "bool TerminalReady()" in hsrc
+      and hsrc.index("bool TerminalCanSend()") < hsrc.index("bool TerminalReady()"), True)
+can = hsrc[hsrc.index("bool TerminalCanSend()"):hsrc.index("bool TerminalReady()")]
+ready = hsrc[hsrc.index("bool TerminalReady()"):hsrc.index("bool TerminalReady()") + 300]
+check("S70 TerminalCanSend needs NO quote (permission + connection only)",
+      "TerminalQuote" not in can and "SymbolInfoTick" not in can
+      and "TERMINAL_CONNECTED" in can and "TerminalTradingAllowed" in can, True)
+check("S70 TerminalReady is permission AND a verified quote",
+      "TerminalQuote(quote)" in ready or "TerminalQuote(q)" in ready, True)
+# and in the flow: the coarse gate uses the permission-only one
+coupling = hsrc[hsrc.index("//--- THE TERMINAL LINK (v5.15; SPLIT BY RISK"):]
+coupling = coupling[:coupling.index("//--- did the position vanish")]
+check("S70 the coupling is gated by permission only",
+      "if(!TerminalCanSend())" in coupling and "if(!TerminalReady())" in coupling, True)
+check("S70 the fresh-quote gate wraps OpenFor (new risk) only",
+      coupling.index("if(!TerminalReady())") < coupling.index("OpenFor(dec);")
+      and coupling.index("if(!TerminalReady())") > coupling.index("if(ticket == 0 && pendTicket == 0)"), True)
+check("S70 a refused close is journaled once per bar, not silently dropped",
+      'CLOSE OWED but the terminal refuses: ' in hsrc
+      and "lastBlockedCloseBar" in hsrc, True)
+check("S70 OpenFor still re-proves BOTH gates at the order",
+      "if(!TerminalQuote(quote))" in hsrc and "if(!TerminalTradingAllowed())" in hsrc, True)
+
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
 raise SystemExit(0 if CHECKS[1] == 0 else 1)

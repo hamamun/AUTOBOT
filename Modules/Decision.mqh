@@ -53,6 +53,20 @@
 #define DC_RAT_K    1.0     // the ratchet wall: 1.0 x ATR behind the best price seen
 #define DC_WH_RAIL  0.3     // the health slider's floor: 0.3 x ATR beyond the water mark
 
+// THE PLAN IN PLAIN WORDS (v5.15 - the user's question: "what is ALT?").
+// The internal branch codes BASE/ALT are the strategic vocabulary; the
+// FACE never prints them. The panel asks this function what the plan
+// actually does, so a forecast row can never read like a code word.
+//   BASE = act NOW on the trigger's own close (market execution)
+//   ALT  = the improving-pullback branch: a limit order that waits for
+//          price to come back to the entry level (the re-kiss)
+string Decision_BranchWords(string branch)
+  {
+   if(branch == "ALT")  return("enter on a pullback - limit waits");
+   if(branch == "BASE") return("enter now at close - market order");
+   return("");
+  }
+
 // Stable server fingerprint for terminal-global persistence isolation.
 long Decision_ServerHash()
   {
@@ -111,6 +125,8 @@ public:
    datetime lastWitBar;   // the witness's once-per-bar guard (v5.12: the door under measurement)
    double   lockEntry;    // matched broker fill, or forecast entry in advisor mode; 0 = unavailable
    bool     healthOn;     // v5.13: the health slider input (false = the TP stays the birth target)
+   bool     allowNew;     // v5.16: broker identity resolved? gates NEW stories only,
+                          // never the lifecycle of the one already running
    bool     adaptiveOn;
    double   adaptiveMinR, adaptiveMaxR, adaptiveCostPoints;
    SForecast f;
@@ -126,6 +142,7 @@ public:
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass; trailOn = a_trail;
       healthOn = a_health;
       adaptiveOn=false; adaptiveMinR=0.25; adaptiveMaxR=0.50; adaptiveCostPoints=0;
+      allowNew = true;
       lockEntry = 0;
       lastEyeDir = 0;
       lastWitBar = 0;
@@ -273,7 +290,7 @@ public:
       //    are protected; a REFUSED reversal was never real - the old
       //    story is untouched (the atomic order: declare first, retire
       //    only on success).
-      if(f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar
+      if(f.live && allowNew && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar
          && hunt.fireBull != (f.dirn > 0)
          && iBarShift(_Symbol, tf, f.born) >= DC_MINAGE)
         {
@@ -305,7 +322,7 @@ public:
         }
 
       //--- declaration: a fire on the last closed bar, not yet consumed
-      if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
+      if(!f.live && allowNew && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
         {
          lastFireUsed = fireBar;
          if(TryDeclare(eye, hunt))

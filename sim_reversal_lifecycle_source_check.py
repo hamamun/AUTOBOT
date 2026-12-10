@@ -28,7 +28,7 @@ template<class T> int ArraySize(vector<T>&v){return v.size();} bool MathIsValidN
 struct Rate{double open=0,close=0;long time=0;};struct Verdict{bool ready=true;};struct CPerception{Verdict v;int n=20;vector<Rate> r=vector<Rate>(20);vector<double> atr=vector<double>(20,1);};
 struct CHunt{bool fireNow=false,fireBull=false;long fireT=0;};struct MqlTick{double bid,ask;};
 struct F{bool live=true,trigged=true,markSeeded=false;int dirn=1,votes=3;string branch="BASE",grade="B",lastEvent,voteTxt,gateTxt,treeTxt,line;double entry=100,breakoutLevel=0,waterMark=100,markCandidate=0;long born=10,journalSeq=1,markBar=0;};
-struct CDecision{F f;double lockEntry=100;int reversalState=0,reversalDir=0,tf=1;bool reversalActive=false;long reversalBar=0,reversalRejection=0,breakoutJournalBar=0,lastFireUsed=0;string tfName="M5";bool declared=false;int run=0;
+struct CDecision{F f;double lockEntry=100;int reversalState=0,reversalDir=0,tf=1;bool reversalActive=false;bool allowNew=true;long reversalBar=0,reversalRejection=0,breakoutJournalBar=0,lastFireUsed=0;string tfName="M5";bool declared=false;int run=0;
  bool barsOK=true; bool ValidDecisionBars(CPerception&){return barsOK;} void ReadInstruments(CPerception&){} void RunLive(CPerception&){run++;} void Persist(){} void Terminate(string s){f.live=false;f.lastEvent=s;} bool TryDeclare(CPerception&,CHunt&){return declared;}
  UPDATE
  MARK

@@ -831,3 +831,150 @@ source-function ASCII CSV roundtrips passed. C++ grammar parsing reported
 zero errors on TradeHistory. None is MetaEditor: the user must rerun F7
 and supply its output to confirm the compiler error is gone. The earlier
 TrailStop and TP-side blockers remain unresolved.
+
+---
+
+## FIX-P27 (user-ordered, 2026-12-10): THE PLAIN-WORD PLAN + THE TERMINAL LINK
+## + THE STALE-IDENTITY RELEASE (v5.15)
+
+**The user's three findings (his words, 2026-12-10):**
+
+1. *"see the plan it says ALT buy what is that"* - the PLAN printed an
+   internal branch CODE. The user should never have to ask what his own
+   panel means.
+2. *"the autotrading should connect directly to mt5 terminal trading section
+   from where real time data it should get not from anywhere else"* - the
+   hands must trade on the TERMINAL's own live trading section.
+3. The picture still read `M5 trade: recovery identity uncertain - manual
+   review required` - a permanent freeze with no live forecast and no M5
+   object held by the broker.
+
+**BUILT:**
+
+- **PLAN IN PLAIN WORDS.** `Decision_BranchWords()` (Decision.mqh) is the
+  ONE owner of what a branch means in words: BASE = "enter now at the
+  trigger close - market order", ALT = "enter only on a pullback - a limit
+  waits at the entry". The PLAN rows now read
+  `plan: ALT buy - death: above ... | enter only on a pullback - a limit
+  waits at the entry (waiting)`. The branch name is kept (the exam grades
+  BASE vs ALT) but can never travel alone again. No numbers added; the
+  words-not-numbers law stands.
+- **THE TERMINAL LINK.** Every price the hands act on now passes
+  `TerminalQuote()` - the terminal's own `SymbolInfoTick` for this symbol,
+  validated (present, connected, numeric, bid <= ask, not EMPTY) AND
+  *fresh* (older than `HD_QUOTE_MAX_AGE` = 60 s against `TimeCurrent()` is
+  a frozen price, not a market). `TerminalTradingAllowed()` reads the
+  terminal's own permission switches (`TERMINAL_TRADE_ALLOWED`,
+  `MQL_TRADE_ALLOWED`, `ACCOUNT_TRADE_EXPERT`). `TerminalReady()` combines
+  both and gates EVERY money action (open, close, cancel, stop sync) at
+  one point in `Update()` immediately before the coupling. Read-only broker
+  reconciliation is deliberately NOT gated - a dead link must still be able
+  to REPORT what the broker holds. `OpenFor()` re-proves the same gate at
+  the order. `ObservePosition()` uses the same door. Nothing is cached and
+  no other source exists.
+- **THE TERMINAL ROW.** The AUTOTRADING section carries one new dim line
+  (`TerminalLinkText()`, rendered live every paint):
+  `Terminal: connected | Algo on | tick HH:MM:SS | XAUUSDm bid ... ask ...`
+  and names the exact fault when it is broken ("stale (n s old)",
+  "Algo Trading is off in the Trade tab", "DISCONNECTED").
+- **THE WAITING ROW.** A live forecast with no ticket is no longer a bare
+  "-": an untriggered ALT reads
+  `waiting: the pullback has not reached E:3800.00`; a live forecast with
+  the hands off reads `(forecast live, auto trading off)`; a netting
+  account reads `(netting account - hedging required)`.
+- **THE STALE-IDENTITY RELEASE.** `recoveryBlocked` keeps its full meaning
+  for a RUNNING order (manual review, never a guess). It now releases -
+  with a `SYSTEM` journal row - only when it protects nothing: no tracked
+  ticket, no live forecast, and no broker object of our own symbol+magic
+  (`AnyOwnBrokerObject()`). The row then reads
+  `trade: stale identity memory cleared - hands free` instead of freezing
+  the timeframe forever.
+
+**Recheck (all green):** decision model 329/329 (S68 pins all three fixes),
+filter 73/73, history 21/21, journal model 42/42, hunt ALL PASS; sim_deepfix
+7/7; the two C++ scope/type shims (Hands, Decision); the real-order quote
+gate sim now ALSO exercises the terminal link (live tick accepted, frozen
+tick refused, tick-ahead skew refused, disconnect refused); and the NEW
+`sim_recovery_release_source_check.py` compiles the ACTUAL release + terminal
+row methods and drives six cases - the user's screenshot frees itself, a
+live-but-unopened forecast frees itself, a TRIGGED story stays manual, our
+own live position/order protects the block, a foreign magic never releases
+it, and the terminal row names every fault while quoting no frozen price.
+25 check scripts pass. These are not a MetaEditor compile: the user must
+rerun F7 and supply its output.
+
+---
+
+## FIX-P28 (user-ordered, 2026-12-10): THE FROZEN FORECAST - ROOT CAUSE
+## (v5.16)
+
+**The user's order:** "recheck what you write you did it correctly and also
+check more deeply for this stale old forecast remain at forecast whereas
+autotrading section has no trading left as well as terminal."
+
+**The v5.15 answer was INCOMPLETE, and the user was right to push.** v5.15
+released only ONE of the states that can freeze a timeframe (an ambiguous
+memory with nothing tracked). The deeper audit found the structural cause.
+
+**ROOT CAUSE (proven from the code):** `AUTOBOT.mq5` called
+`g_dec[i].Update(...)` ONLY inside `if(g_hands[i].DecisionReady(...))`, and
+`DecisionReady()` returns false while any broker identity is unresolved
+(`recoveryBlocked`, disconnected, a stuck open-intent memory, an
+unreconciled pending, a tracked ticket that will not select). `Update()` is
+the ONLY place that contains DEATH, WITHDRAWN, the chandelier exit, TIME UP
+and the half-life EXPIRY. So while the money side was unresolved the
+forecast stopped aging, stopped expiring and stopped dying - it kept its
+last painted row forever, exactly the user's picture (FORECAST live,
+AUTOTRADING empty, terminal flat). The old gate also called
+`CancelFilterPendings()`/`ReconcilePending()`, which SEND broker requests -
+once per state per tick.
+
+**BUILT:**
+
+1. **THE FORECAST IS NEVER GATED.** `Update()` now runs unconditionally in
+   its own loop; `IdentityResolved()` (the money-side question, renamed from
+   `DecisionReady`) is read ONCE per tick and gates only the adaptive stop.
+   A forecast is an opinion - it lives and dies on its own clock.
+2. **NEW STORIES STILL WAIT FOR IDENTITY.** The loosening is closed
+   precisely: `CDecision::allowNew` (set from `IdentityResolved()` by the
+   orchestrator) gates the birth declaration and the swap door only. No
+   order is ever sent on a guess, and `allowNew` appears nowhere inside
+   `RunLive()` - the exits are untouched.
+3. **HANDS OFF IS NOT EYES OFF.** Turning Auto Trading off returned before
+   any reconciliation, so a position the broker closed (SL/TP/manual) was
+   never noticed and its forecast stayed live beside an empty trade row. The
+   `!enabled` path now READS the broker (`OnPositionGone`) - it sends
+   nothing - and reports what is still held.
+4. **THE PHANTOM TICKET.** A restored tracked ticket that is not a live
+   position and whose history the terminal will not produce was retried
+   silently forever: that timeframe could never trade again. It now counts
+   (`goneWaits`) and, when clearly not a settle-in-progress (`HD_GONE_WAITS`
+   = 20 updates) and no live forecast owes it, the phantom identity is
+   dropped WITH a journal row and its memory rewritten. A proven-foreign
+   history still blocks for manual review; ownership is never guessed.
+5. **THE TERMINAL GATE SPLIT BY RISK (a defect found in MY OWN v5.15).**
+   v5.15 gated the whole coupling with `TerminalReady()`, which demands a
+   FRESH quote - so on a quiet symbol the bot would have REFUSED to close a
+   retired forecast's position and refused to sync a protective stop. That
+   is worse than no gate. Now: `TerminalCanSend()` (connection + the three
+   permission switches) gates close / cancel / stop-sync; `TerminalReady()`
+   (permission + a fresh verified quote) gates NEW risk only, and `OpenFor()`
+   re-proves both. A refused close is journaled once per bar ("CLOSE OWED
+   but the terminal refuses") so a blocked close can never look quiet.
+6. **THE PANEL ALWAYS ANSWERS "why is there no trade?"** - the empty
+   AUTOTRADING row now names: the pullback not reached, auto trading off,
+   netting account, identity under review, terminal link down, the hands
+   gave up, a phantom dropped, or a vanished ticket being read.
+
+**VERIFICATION (all green, 26 scripts):** decision 345/345 (S68-S70 pin all
+of the above), filter 73/73, history 21/21, journal 42/42, hunt ALL PASS,
+deepfix 7/7, both C++ scope/type shims, quote-gate and recovery-release
+sims (now also driving the risk-split gates), and the NEW
+`sim_frozen_forecast_check.py`: 36 hand-computed checks that port the
+shipped control flow and prove - among six scenario groups - that a
+`recoveryBlocked`, a disconnect or a stuck open-intent memory can no longer
+stop the forecast aging/expiring (and that the OLD gate provably left it
+frozen, so the test can fail), that the adaptive stop still refuses to run
+blind, that a phantom ticket is dropped at the limit but never while a live
+forecast owes it, and that every no-trade row explains itself. Brace/paren
+balance re-verified. **Still not a MetaEditor compile: F7 output required.**

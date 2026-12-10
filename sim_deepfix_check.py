@@ -104,8 +104,14 @@ class DeepFixTests(unittest.TestCase):
         self.assertIn('ORDER_POSITION_ID', reconcile)
         open_body = method(HANDS, 'void OpenFor(CDecision &dec)')
         self.assertLess(open_body.index('GlobalVariableSet(TrackKey("open")'), open_body.index('trade.BuyLimit('))
-        self.assertLess(open_body.index('SymbolInfoTick(_Symbol, quote)'), open_body.index('GlobalVariableSet(TrackKey("open")'))
-        self.assertIn('quote.ask < quote.bid', open_body)
+        # v5.14: the quote now comes through THE TERMINAL LINK - the terminal
+        # check must stand BEFORE the order intent is written, exactly as the
+        # direct SymbolInfoTick did (and the bid/ask sanity moved into
+        # TerminalQuote with it - the malformed quote is still refused).
+        self.assertLess(open_body.index('TerminalQuote(quote)'),
+                        open_body.index('GlobalVariableSet(TrackKey("open")'))
+        self.assertIn('TerminalTradingAllowed()', open_body)
+        self.assertIn('q.bid > q.ask', HANDS)   # the same sanity, inside TerminalQuote
         self.assertIn('no automatic retry', open_body)
         restore = method(HANDS, 'bool RestoreTracked(CDecision &dec)')
         self.assertIn('recoveryBlocked = true', restore)
