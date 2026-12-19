@@ -349,7 +349,7 @@ public:
 void Hunt_Append(CHunt &h, string &rows[], color &cols[], int &n)
   {
    if(h.sWatch != "") { rows[n] = h.tfName + "  " + h.sWatch; cols[n] = h.cw; n++; }
-   if(h.sNeed  != "") { rows[n] = "   " + h.sNeed;            cols[n] = h.cn; n++; }
+   if(h.sNeed  != "") { rows[n] = Panel_Pad(P_HEADW) + h.sNeed; cols[n] = h.cn; n++; }
    if(h.sEvent != "") { rows[n] = h.tfName + "  " + h.sEvent; cols[n] = h.ce; n++; }
   }
 

@@ -29,6 +29,7 @@ string _Symbol="X"; long long bar=10;
 long long iTime(string, int, int) { return bar; }
 string IntegerToString(int n) { return std::to_string(n); }
 void Journal_Log(string,string,string) {}
+string Panel_Clean(string s) { return s; }   // v5.20: markers stripped for the journal
 struct Rate { datetime time=0; };
 struct Eye { bool ready=true; int dir=1; };
 struct CPerception { Eye v; Rate r[2]; };

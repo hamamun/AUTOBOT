@@ -209,7 +209,7 @@ def parse(text):
                 if nm in PRIM or nm in KEYWORDS: continue
                 members[nm] = typ
         u.classes[name] = {'members': members, 'methods': methods, 'range': (o+1, c)}
-    for m in re.finditer(r'(?m)^(?:static\s+)?(?:const\s+)?([A-Za-z_]\w*)\s+(g_\w+)\s*(?:\[[^\]]*\])?\s*[;=]', text):
+    for m in re.finditer(r'(?m)^(?:static\s+)?(?:const\s+)?([A-Za-z_]\w*)\s+(g_\w+)\s*(?:\[[^\]]*\]\s*)*[;=]', text):
         if m.group(1) not in KEYWORDS: u.globals[m.group(2)] = m.group(1)
     for m in re.finditer(r'(?m)^(?:const\s+)?([A-Za-z_]\w*)\s+(\w+)\s*\(', text):
         if m.group(1) in KEYWORDS: continue

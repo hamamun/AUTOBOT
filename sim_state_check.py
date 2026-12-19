@@ -466,8 +466,10 @@ check("E14 the memory is loaded AFTER the engines are wired",
 check("E15 the entry filter is applied AFTER the restore",
       app_code.index("g_hands[i].entriesAllowed = TradingEntryAllowed(i)") >
       app_code.index(LOAD_CALL), True)
+deinit_body = app_code[app_code.index("void OnDeinit("):]
+deinit_body = deinit_body[:deinit_body.index("\n  }\n")]
 check("E16 OnDeinit saves before the panel is wiped",
-      app_code.index("State_SaveAll(true)") < app_code.index("Panel_Wipe();"), True)
+      deinit_body.index("State_SaveAll(true)") < deinit_body.index("Panel_Wipe();"), True)
 check("E17 a failed OnInit cannot overwrite a good memory",
       "g_wired && State_SaveAll(true)" in app_code, True)
 timer_body = app_code[app_code.index("void OnTimer()"):app_code.index("void OnTick()")]
@@ -489,8 +491,9 @@ check("E22 State.mqh is included LAST (it reads Decision/Hands/Hunt)",
       app_code.index('#include "Modules/Hands.mqh"'), True)
 check("E23 a reload never places a second order (adopt before open)",
       "if(AdoptExposure(dec)) return;" in hands_code, True)
-check("E24 the recovered forecast is marked on the row",
-      'f.line += " (recovered)"' in dec_code, True)
+check("E24 the recovered forecast is marked on the row (grade slot says R)",
+      '(f.recovered ? "R"' in dec_code and
+      'f.line += " (recovered)"' not in dec_code, True)
 check("E25 the recovered forecast invents no duration",
       "f.durBars   = 0;" in dec_code, True)
 check("E26 no time prophecy is added (no new expiry path)",

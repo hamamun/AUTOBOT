@@ -304,7 +304,7 @@ public:
            {
             lastTrend = eye.v.dir;
             lastRefusal = "";              // a real forecast: the next refusal is news
-            Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
+            Journal_Log("FORECAST", tfName + " declared: " + Panel_Clean(f.line) + " [" +
                         f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
                         "/5]", f.voteTxt + " | " + f.gateTxt);
            }
@@ -596,15 +596,31 @@ public:
 
    void ComposeLine()
      {
-      string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format
-      string dw = (f.dirn > 0 ? "buy" : "sell");
-      string tpPart = StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney);
-      f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s",
-                            bl, dw, f.entry, f.lots, f.sl, tpPart);
+      // v5.20 THE CONTRACT ROW (the user's order, exact):
+      // A/B/C | Buy/sell [Open/Limit] | E: x | L: x | SL: x | TP: x | P/L: $x | ~nBar
+      // The markers colour only the two words the user named; Panel_Clean()
+      // turns this back into plain text for the journal and the memory file.
+      bool   buy  = (f.dirn > 0);
+      string gr   = (f.recovered ? "R" : (f.grade == "" ? "-" : f.grade));
+      // [Open] = the entry is in the market (a recovered position ALWAYS is);
+      // [Limit] = the entry is still a level waiting to be reached (an ALT
+      // before it triggers). f.trigged already means "the entry was reached".
+      string kind = ((f.recovered || f.trigged) ? "Open" : "Limit");
+      double c1   = iClose(_Symbol, tf, 1);
+      double curR = (f.riskDist > 0 && c1 > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
+      double pl   = curR * f.oneRmoney;
+      string money = (pl >= 0 ? "+$" : "-$") + DoubleToString(MathAbs(pl), 2);
+      string mk = gr + " | " +
+                  (buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()
+                       : Panel_MkDn() + "Sell" + Panel_MkEnd()) +
+                  " [" + kind + "] | E: " + DoubleToString(f.entry, _Digits) +
+                  " | L: " + DoubleToString(f.lots, 2) +
+                  " | SL: " + DoubleToString(f.sl, _Digits) +
+                  " | TP: " + DoubleToString(f.tp, _Digits) +
+                  " | P/L: " + (pl >= 0 ? Panel_MkUp() : Panel_MkDn()) + money + Panel_MkEnd();
       if(f.durBars > 0)
-         f.line += " ~" + IntegerToString(f.durBars) + "b";
-      if(f.recovered)                       // 5.8: honest label, like "(real)"
-         f.line += " (recovered)";
+         mk += " | ~" + IntegerToString(f.durBars) + "Bar";
+      f.line = mk;
      }
   };
 #endif // DECISION_MQH

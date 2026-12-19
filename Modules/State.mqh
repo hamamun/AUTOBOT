@@ -118,7 +118,7 @@ void State_BuildDec(string &s, string p, CDecision &d)
    State_PutB(s, p + ".trig",     d.f.trigged);
    State_PutB(s, p + ".quote",    d.f.quoteTriggered);
    State_PutB(s, p + ".rec",      d.f.recovered);
-   State_PutS(s, p + ".line",     d.f.line);
+   State_PutS(s, p + ".line",     Panel_Clean(d.f.line));   // 5.20: no colour markers on disk
    State_PutS(s, p + ".event",    d.f.lastEvent);
    State_PutS(s, p + ".tree",     d.f.treeTxt);
    State_PutS(s, p + ".vote",     d.f.voteTxt);

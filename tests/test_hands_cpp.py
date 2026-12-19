@@ -59,7 +59,7 @@ public:
  bool placementUnconfirmed=false,prevLive=false,enabled=true,hedgeOK=true,entriesAllowed=true; int tries=0, opens=0, syncs=0;
  CTrade trade;
  void AdoptPosition(CDecision&,string){ if(pos) {ticket=101;posId=101;} }
- void OpenFor(CDecision&) {opens++;} void SyncStops(CDecision&) {syncs++;} void Compose() {}
+ void OpenFor(CDecision&) {opens++;} void SyncStops(CDecision&) {syncs++;} void Compose(CDecision&) {}
  void JournalClosed(long,string) {}
 ''' + gone + methods + r'''
 };

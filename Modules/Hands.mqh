@@ -151,14 +151,14 @@ public:
         {
          line = "";
          if(lastEvent == "") lastEvent = "hands off (advisor only)";
-         Compose();          // 5.8: a real position still shows (never hidden)
+         Compose(dec);       // 5.8: a real position still shows (never hidden)
          return;
         }
       if(!hedgeOK)
         {
          line = "";
          lastEvent = "netting account - hedging required, hands refuse";
-         Compose();          // 5.8: broker truth is always shown
+         Compose(dec);       // 5.8: broker truth is always shown
          return;
         }
 
@@ -301,7 +301,7 @@ public:
             OnPositionGone(dec);
         }
 
-      Compose();
+      Compose(dec);
      }
 
    //----------------------------------------------------------------
@@ -559,24 +559,50 @@ public:
    // THE ROW - the real trade; ONE price at the end: ask for buys,
    // bid for sells (the user's law)
    //----------------------------------------------------------------
-   void Compose()
+   void Compose(CDecision &dec)
      {
+      // v5.20 THE TRADE ROW (the user's order, exact):
+      // A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~n/nBar | Ask/Bid: x real time
+      // Broker values win; the forecast supplies the grade, the contract
+      // numbers and the duration. Markers colour only buy/sell and money.
+      line = "";
+      int    done = 0;
+      if(dec.f.born > 0)
+        {
+         int age = iBarShift(_Symbol, dec.tf, dec.f.born);
+         done = (age > 1 ? age - 1 : 0);
+        }
+      string gr = (dec.f.recovered ? "R" : (dec.f.grade == "" ? "-" : dec.f.grade));
+      // a recovered trade has NO planned duration: say the elapsed bars only,
+      // and say nothing at all when there is nothing true to say
+      string dur = "";
+      if(dec.f.durBars > 0)
+         dur = "~" + IntegerToString(done) + "/" + IntegerToString(dec.f.durBars) + "Bar";
+      else if(done > 0)
+         dur = "~" + IntegerToString(done) + "Bar";
+
       if(ticket > 0 && PositionSelectByTicket(ticket))
         {
          double op = PositionGetDouble(POSITION_PRICE_OPEN);
          double vl = PositionGetDouble(POSITION_VOLUME);
          double sl = PositionGetDouble(POSITION_SL);
          double tp = PositionGetDouble(POSITION_TP);
-         double pf = PositionGetDouble(POSITION_PROFIT);
-         long   pt = PositionGetInteger(POSITION_TYPE);
-         bool   buy = (pt == POSITION_TYPE_BUY);
+         double pf = PositionGetDouble(POSITION_PROFIT);      // real money, broker truth
+         bool   buy = ((long)PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
          double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                            : SymbolInfoDouble(_Symbol, SYMBOL_BID));
-         line = tfName + "  " + (buy ? "B buy " : "S sell ") +
-                DoubleToString(op, _Digits) + " " + DoubleToString(vl, 2) +
-                " SL" + DoubleToString(sl, _Digits) + " TP" + DoubleToString(tp, _Digits) +
-                (pf >= 0 ? " +$" : " -$") + DoubleToString(MathAbs(pf), 2) +
-                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+         string money = (pf >= 0 ? "+$" : "-$") + DoubleToString(MathAbs(pf), 2);
+         line = tfName + "  " + gr + " | " +
+                (buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()
+                     : Panel_MkDn() + "Sell" + Panel_MkEnd()) +
+                " [Open] | E: " + DoubleToString(op, _Digits) +
+                " | L: " + DoubleToString(vl, 2) +
+                " | SL: " + DoubleToString(sl, _Digits) +
+                " | TP: " + DoubleToString(tp, _Digits) +
+                " | P/L: " + (pf >= 0 ? Panel_MkUp() : Panel_MkDn()) + money + Panel_MkEnd() +
+                (dur == "" ? "" : " | " + dur) +
+                " | " + (buy ? "Ask: " : "Bid: ") +
+                DoubleToString(px, _Digits) + " real time";
         }
       else if(pendTicket > 0 && OrderSelect(pendTicket))
         {
@@ -588,13 +614,18 @@ public:
          bool   buy = (otype == ORDER_TYPE_BUY_LIMIT);
          double px  = (buy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                            : SymbolInfoDouble(_Symbol, SYMBOL_BID));
-         line = tfName + "  " + (buy ? "B buy pending " : "S sell pending ") +
-                DoubleToString(opx, _Digits) + " " + DoubleToString(ovl, 2) +
-                " SL" + DoubleToString(osl, _Digits) + " TP" + DoubleToString(otp, _Digits) +
-                (buy ? " a" : " b") + DoubleToString(px, _Digits);
+         line = tfName + "  " + gr + " | " +
+                (buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()
+                     : Panel_MkDn() + "Sell" + Panel_MkEnd()) +
+                " [Limit] | E: " + DoubleToString(opx, _Digits) +
+                " | L: " + DoubleToString(ovl, 2) +
+                " | SL: " + DoubleToString(osl, _Digits) +
+                " | TP: " + DoubleToString(otp, _Digits) +
+                " | P/L: +$0.00" +                       // a resting order earns nothing yet
+                (dur == "" ? "" : " | " + dur) +
+                " | " + (buy ? "Ask: " : "Bid: ") +
+                DoubleToString(px, _Digits) + " real time";
         }
-      else
-         line = "";                        // the blank stays, like forecast
      }
   };
 #endif // HANDS_MQH

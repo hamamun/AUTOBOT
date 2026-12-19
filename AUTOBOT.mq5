@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.18"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.21"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -194,8 +194,9 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
+         g_dec[i].ComposeLine();          // v5.20: P/L is live, so is the row
          rows[n] = g_dec[i].tfName + "  " + g_dec[i].f.line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         cols[n] = CLR_TEXT;              // the words carry the colour, not the row
          n++;
         }
       else
@@ -290,12 +291,12 @@ void rows2hdr(string &rows[], color &cols[], int &n)
           " - " + g_dec[i].f.treeTxt) :
          "tree: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
-      rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
+      rows[n] = Panel_Pad(P_HEADW) + "votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
                  g_dec[i].f.voteTxt + " -> " +
                  (g_dec[i].f.grade == "" ? "" : g_dec[i].f.grade + " ") +
                  IntegerToString(g_dec[i].f.votes) + "/5");
       cols[n] = CLR_DIM; n++;
-      rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
+      rows[n] = Panel_Pad(P_HEADW) + "gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
       cols[n] = CLR_DIM; n++;
      }
   }
@@ -318,7 +319,7 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
       if(g_hands[i].line != "")
         {
          rows[n] = g_hands[i].line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         cols[n] = CLR_TEXT;              // v5.20: buy/sell + money carry the colour
          n++;
         }
       else
@@ -355,6 +356,11 @@ int OnInit()
       Print("AUTOBOT: InpVotesRequired must be from 1 to 5.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+
+   // v5.21: a clean face on every attach. Objects left behind by an older
+   // build would otherwise keep THEIR colours (the palette is not stored
+   // inside them), so the panel could look like the old version forever.
+   Panel_Wipe();
 
    //-----------------------------------------------------------------
    // 1) WIRE. Configure() now runs on EVERY init and carries NO memory:
