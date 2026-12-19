@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.16"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.17"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -156,6 +156,9 @@ bool TFAllowed()
 //--------------------------------------------------------------------
 void ComposeTrend(string &rows[], color &cols[], int &n)
   {
+   // never write past the panel array - a full panel drops the rest, it
+   // never crashes the EA (5.8b: the row budget is a hard limit)
+   if(n + 7 > P_MAXROWS) return;
    rows[n] = "T R E N D";            cols[n] = CLR_HEAD; n++;
    for(int i=0; i<3; i++)
      {
@@ -183,6 +186,9 @@ void ComposeTrend(string &rows[], color &cols[], int &n)
 //--------------------------------------------------------------------
 void ComposeForecast(string &rows[], color &cols[], int &n)
   {
+   // never write past the panel array - a full panel drops the rest, it
+   // never crashes the EA (5.8b: the row budget is a hard limit)
+   if(n + 7 > P_MAXROWS) return;
    rows[n] = "F O R E C A S T"; cols[n] = CLR_HEAD; n++;
    for(int i=0; i<3; i++)
      {
@@ -303,6 +309,9 @@ void rows2hdr(string &rows[], color &cols[], int &n)
 //--------------------------------------------------------------------
 void ComposeAuto(string &rows[], color &cols[], int &n)
   {
+   // never write past the panel array - a full panel drops the rest, it
+   // never crashes the EA (5.8b: the row budget is a hard limit)
+   if(n + 7 > P_MAXROWS) return;
    rows[n] = "A U T O T R A D I N G"; cols[n] = CLR_HEAD; n++;
    for(int i=0; i<3; i++)
      {

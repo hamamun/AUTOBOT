@@ -26,7 +26,14 @@
 #define P_FONT    10
 #define P_ROWH    (P_FONT + 7)
 #define P_CHARW   10                                 // FALLBACK per-char px (see WIDTH LAW)
-#define P_MAXROWS 26
+// P_MAXROWS is the row capacity of one panel. The MAIN face needs 27 in the
+// worst case (header 1 + out-of-range 1 + market 1 + note 1 + divider 1 +
+// TREND 6 + divider 1 + FORECAST 7 + divider 1 + AUTOTRADING 7). It was 26 -
+// one row short, so a 24/7 symbol (clock note "24/7 market") on a non-M5/15/30
+// chart wrote row 27 into a 26-row array ("array out of range", the EA dies).
+// 34 = that worst case plus headroom; the composers also stop cleanly when the
+// panel is full, so a future extra row can never crash the face again.
+#define P_MAXROWS 34
 
 #define CLR_TITLE C'224,168,82'                      // brand header - amber
 #define CLR_HEAD  C'224,168,82'                      // section headers - amber

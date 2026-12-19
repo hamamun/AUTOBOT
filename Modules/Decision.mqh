@@ -406,7 +406,9 @@ public:
       double vMin  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
       double vMax  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
       double vStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
-      if(tSize <= 0 || tVal <= 0)
+      // vStep/vMin too: a zero step would divide the lot by zero (inf, then a
+      // clamped nonsense size) - an invalid symbol spec is not a tradeable one
+      if(tSize <= 0 || tVal <= 0 || vStep <= 0 || vMin <= 0)
         { f.lastEvent = "refused: tick facts unavailable"; return(false); }
       double lossPerLot = risk / tSize * tVal;
       double riskMoney = AccountInfoDouble(ACCOUNT_EQUITY) * DC_RISK / 100.0;
