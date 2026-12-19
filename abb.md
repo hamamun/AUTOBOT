@@ -903,3 +903,50 @@ The law:
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*
+
+### 4.9 THE FACE (v5.20 - the user's picture, the user's rows)
+
+The user supplied a screenshot (image-3.png) and one order: make the face
+LOOK like it, and make the two live rows say exactly what they listed.
+
+PALETTE (sampled from the picture, not guessed):
+- background C'0,43,54' (a darker title strip C'7,54,66', border C'30,70,84');
+- ALL text one grey, C'131,148,150' - every row, no second grey;
+- group headers keep their amber C'224,168,82' (text AND colour untouched);
+- "Buy" is green C'72,187,133', "Sell" is red C'231,111,92';
+- a money amount is green when it is >= 0, red when it is < 0.
+One font size for the whole face: Consolas 10 pt. No hierarchy.
+
+THE TWO CONTRACT ROWS (field order fixed by the user, never reordered):
+  FORECAST     grade | Buy/sell [Open/Limit] | E: x | L: x | SL: x | TP: x |
+               P/L: $x | ~nBar
+  AUTOTRADING  grade | Buy/sell [Open/Limit] | E: x | L: x | SL: x | TP: x |
+               P/L: $x | ~n/nBar | Ask|Bid: x real time
+- grade is the letter A/B/C; a RECOVERED position says R (it has no grade,
+  and no invented one is allowed) - the "(recovered)" suffix is gone from
+  the row because the grade slot now carries the honesty;
+- [Open] = a filled position, [Limit] = a resting order;
+- E/L/SL/TP/P/L come from the broker for a trade and from the forecast for
+  a declaration; a resting order earns nothing, so its P/L is +$0.00;
+- the forecast P/L is LIVE: recomputed from the last close against the
+  entry and one R (it used to be frozen at declaration);
+- AUTOTRADING ends with the quote the trade would fill at - Ask for a buy,
+  Bid for a sell; FORECAST has no quote because nothing is placed.
+
+THE PIPE RULE: a row built from "|" fields is cut AT THE PIPE, so the row
+breaks into its own fields and every continuation line starts at the body
+column with "|". A plain sentence still breaks on its last space.
+
+THE SEGMENTS (how colour inside one line is possible): an MT5 label has ONE
+colour, so a coloured word would need a label of its own. A row therefore
+carries invisible markers - CharToString(1) = green, (2) = red, (3) = back
+to the row colour - which the wrap does not count, the painter never draws,
+and Panel_Clean() strips for the journal, the memory file and any other
+reader. The painter splits a line into runs and draws each run at its own
+pixel column, exact because Consolas is monospaced.
+
+THE MEASURE BUG (found while doing this, the reason the old panel was ~75%
+too wide): TextGetSize measures the font set by TextSetFont, NOT the font
+of the first label. The old code never called TextSetFont, so it sized a
+Consolas 10 row in the terminal's default font. It now sets the font first
+and keeps the sub-pixel advance for the columns.

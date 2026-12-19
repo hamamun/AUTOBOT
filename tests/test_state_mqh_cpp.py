@@ -217,6 +217,7 @@ void Print() {}
 void Print(const string &) {}
 template <class... T> void Print(const string &, const T&...) {}
 void Journal_Log(string, string, string) {}
+string Panel_Clean(string s) { return s; }   // v5.20: markers stripped for the file
 
 #define AB_VER "5.15"
 

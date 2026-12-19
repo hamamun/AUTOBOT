@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.19"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.20"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -194,8 +194,9 @@ void ComposeForecast(string &rows[], color &cols[], int &n)
      {
       if(g_dec[i].f.live && g_dec[i].f.line != "")
         {
+         g_dec[i].ComposeLine();          // v5.20: P/L is live, so is the row
          rows[n] = g_dec[i].tfName + "  " + g_dec[i].f.line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         cols[n] = CLR_TEXT;              // the words carry the colour, not the row
          n++;
         }
       else
@@ -318,7 +319,7 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
       if(g_hands[i].line != "")
         {
          rows[n] = g_hands[i].line;
-         cols[n] = (g_dec[i].f.dirn > 0 ? CLR_UP : CLR_DN);
+         cols[n] = CLR_TEXT;              // v5.20: buy/sell + money carry the colour
          n++;
         }
       else

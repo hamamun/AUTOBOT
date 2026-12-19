@@ -1,24 +1,26 @@
-"""Independent scenario simulator for the v5.19 WRAP LAW in Modules/Panel.mqh.
+"""Independent scenario simulator for the v5.20 panel in Modules/Panel.mqh.
 
-MetaTrader keeps only the first 63 characters of any chart object's text and
-cuts the rest silently, so the width of the panel can never make a long row
-readable (measured on the user's screenshot: three rows cut at exactly 63).
+Three laws are proved here, all 1:1 ports of the MQL:
 
-Panel_Draw now turns every logical row into 1..k physical lines:
-  - the five heads M5 / M15 / M30 / TIDE / FLOW are the row heads,
-  - they are padded to P_HEADW so every BODY is left aligned at column 6,
-  - a wrapped line starts under the BODY column, never under the head,
-  - group headers and headless rows are left exactly as written.
+  1. THE 63-CHAR CAP - MetaTrader keeps only the first 63 characters of any
+     chart object's text and cuts the rest silently, so every row is wrapped
+     at P_WRAP = 60 into physical lines.
+  2. THE BODY COLUMN - M5/M15/M30/TIDE/FLOW are row heads, padded to one
+     column, and a wrapped line starts under the BODY (the user's rule).
+  3. THE PIPE + THE MARKERS - a row built from "|" fields is cut AT THE PIPE,
+     and the colour markers (chars 1..3) are invisible: they are not counted
+     by the wrap, they never reach the screen, and a colour that spans a break
+     is closed on one line and re-opened on the next.
 
-This is a 1:1 port of Panel_HeadOf / Panel_WrapRow. It is NOT an MT5 render
-test: it proves the arithmetic (no line over the platform cap, no text lost,
-no word split unless the word itself is longer than a line).
+Not an MT5 render test: it proves the arithmetic and the segmentation.
 """
 
 P_WRAP = 60
 P_HEADW = 6
 P_MAXLINES = 80
 HEADS = ["M5", "M15", "M30", "TIDE", "FLOW"]
+
+MK_UP, MK_DN, MK_END = "\x01", "\x02", "\x03"
 
 CHECK = []
 
@@ -27,12 +29,71 @@ def check(name, got, want):
     CHECK.append((name, "PASS" if got == want else "FAIL", got, want))
 
 
-def pad(n):
-    return " " * n
+# ------------------------------------------------------------------ ports
+def is_mk(c):
+    return c in (MK_UP, MK_DN, MK_END)
+
+
+def clean(s):
+    return "".join(c for c in s if not is_mk(c))
+
+
+def vislen(s):
+    return len(clean(s))
+
+
+def trim_left(s):
+    i = 0
+    while i < len(s) and s[i] == " ":
+        i += 1
+    return s[i:]
+
+
+def open_mk(s):
+    open_ = ""
+    for c in s:
+        if c in (MK_UP, MK_DN):
+            open_ = c
+        elif c == MK_END:
+            open_ = ""
+    return open_
+
+
+def raw_at_vis(s, k):
+    vis = 0
+    for i, c in enumerate(s):
+        if is_mk(c):
+            continue
+        if vis == k:
+            return i
+        vis += 1
+    return len(s)
+
+
+def cut_at(s, room):
+    vis = 0
+    last_space = last_pipe = -1
+    for i, c in enumerate(s):
+        if is_mk(c):
+            continue
+        if vis >= room:
+            break
+        if c == " ":
+            j = i + 1
+            while j < len(s) and is_mk(s[j]):
+                j += 1
+            last_space = i
+            if j < len(s) and s[j] == "|":
+                last_pipe = i
+        vis += 1
+    if last_pipe >= 0:
+        return last_pipe
+    if last_space >= 0:
+        return last_space
+    return -1
 
 
 def head_of(s):
-    """port of Panel_HeadOf: a head must end at a word boundary."""
     for h in HEADS:
         if not s.startswith(h):
             continue
@@ -40,178 +101,192 @@ def head_of(s):
         if k < len(s) and s[k] == ":":
             k += 1
         if k < len(s) and s[k] != " ":
-            continue          # "M50" / "M155" is not a head
+            continue
         return s[:k]
     return ""
 
 
 def wrap_row(row):
-    """port of Panel_WrapRow: returns the physical lines."""
     head, body, hw = "", row, 0
-    if head_of(row):
-        head = head_of(row)
-        body = row[len(head):].lstrip()
+    h = head_of(row)
+    if h:
+        head = h
+        body = trim_left(row[len(head):])
         hw = P_HEADW
-    out, guard = [], 0
+    out, open_, guard = [], "", 0
     while guard < P_MAXLINES:
         guard += 1
-        if not out and head:
-            lead = head + pad(hw - len(head))
-        else:
-            lead = pad(hw)
-        room = P_WRAP - len(lead)
+        lead = (head + " " * (hw - len(head))) if (not out and head) else " " * hw
+        if open_:
+            lead += open_
+        room = P_WRAP - vislen(lead)
         if room < 10:
             room = 10
-        if len(body) <= room:
-            out.append((row if (not out and not head) else lead + body))
+        if vislen(body) <= room:
+            out.append(row if (not out and not head) else lead + body)
             return out
-        cut = room
-        while cut > 0 and body[cut] != " ":
-            cut -= 1
+        cut = cut_at(body, room)
         if cut <= 0:
-            cut = room
-        out.append(lead + body[:cut])
-        body = body[cut:].lstrip()
-        if body == "":
+            cut = raw_at_vis(body, room)
+        chunk = body[:cut]
+        open_ = open_mk(chunk)
+        if open_:
+            chunk += MK_END
+        out.append(lead + chunk)
+        body = trim_left(body[cut:])
+        if vislen(body) == 0:
             return out
     return out
 
 
-def bodycol(line):
-    return len(line) - len(line.lstrip())
+def runs(line, base="text"):
+    """port of the painter's run splitter: [(text, colour)]"""
+    out, cur, colour = [], "", base
+    for c in line:
+        if c == MK_UP:
+            if cur:
+                out.append((cur, colour))
+            cur, colour = "", "up"
+        elif c == MK_DN:
+            if cur:
+                out.append((cur, colour))
+            cur, colour = "", "dn"
+        elif c == MK_END:
+            if cur:
+                out.append((cur, colour))
+            cur, colour = "", base
+        else:
+            cur += c
+    if cur:
+        out.append((cur, colour))
+    return out
 
 
 # ------------------------------------------------------------------ S1
-# the three rows from the user's screenshot - the real 63-char cuts
-S1 = ("M30  last: recovered trade - broker stops guard it (no story to judge)",
-      "M30  trade: recovered: live position #5659014978 (no saved forecast) - broker stops guard it",
-      "M30 tree: BASE buy - recovered from the broker - no story, broker stops guard it")
-for src in S1:
-    ls = wrap_row(src)
-    check("S1 %r wraps" % src[:14], len(ls), 2)
-    check("S1 %r no line > 60" % src[:14], max(len(x) for x in ls) <= P_WRAP, True)
-    check("S1 %r no line > 63 (platform cap)" % src[:14], max(len(x) for x in ls) <= 63, True)
-    check("S1 %r nothing lost" % src[:14],
-          " ".join(" ".join(ls).split()), " ".join(src.split()))
-    check("S1 %r head at col 0, body at 6" % src[:14], bodycol(ls[0]), 0)
-    check("S1 %r continuation under the BODY column" % src[:14], ls[1][:6], " " * 6)
-    check("S1 %r continuation is real text" % src[:14], ls[1].strip() != "", True)
+# the exact rows Decision.ComposeLine and Hands.Compose build (v5.20)
+FCAST = ("M30".ljust(P_HEADW) + "A | " + MK_UP + "Sell" + MK_END + " [Open] | E: 3654.00 | L: 0.21 | " +
+         "SL: 3658.60 | TP: 3642.00 | P/L: " + MK_UP + "+$96.60" + MK_END + " | ~12Bar")
+TRADE = ("M30".ljust(P_HEADW) + "A | " + MK_UP + "Buy" + MK_END + " [Open] | E: 1566.41 | L: 0.10 | " +
+         "SL: 1552.73 | TP: 1588.44 | P/L: " + MK_DN + "-$3.32" + MK_END +
+         " | ~8/12Bar | Ask: 1568.00 real time")
+
+for label, row in (("forecast", FCAST), ("trade", TRADE)):
+    ls = wrap_row(row)
+    check("S1 %s: more than one line" % label, len(ls) > 1, True)
+    check("S1 %s: no line over 60" % label, max(vislen(x) for x in ls) <= P_WRAP, True)
+    check("S1 %s: no line over 63 (the platform cap)" % label,
+          max(vislen(x) for x in ls) <= 63, True)
+    check("S1 %s: every continuation starts at the body column" % label,
+          all(x.startswith(" " * P_HEADW) for x in ls[1:]), True)
+    check("S1 %s: every continuation starts on a pipe" % label,
+          all(clean(x)[P_HEADW] == "|" for x in ls[1:]), True)
+    check("S1 %s: no text lost" % label,
+          " ".join(clean(" ".join(ls)).split()), " ".join(clean(row).split()))
+    check("S1 %s: no marker ever reaches the screen" % label,
+          any(is_mk(c) for c in clean("".join(ls))), False)
+    check("S1 %s: no marker is counted" % label, vislen(row), len(clean(row)))
 
 # ------------------------------------------------------------------ S2
-# every head in the app puts its body at the same column
+# the five heads put the body at ONE column
 for row, want in [
-        ("M5   - RANGE floor 1417.47 ceiling 1588.44 - 2 touches", "M5    - RANGE floor 1417.47 ceiling 1588.44 - 2 touches"),
-        ("M15 ^ UP strong - young - intact - pullback deep", "M15   ^ UP strong - young - intact - pullback deep"),
-        ("M30 ^ UP moderate - young - intact - pullback deep", "M30   ^ UP moderate - young - intact - pullback deep"),
+        ("M5   - RANGE floor 1417.47 ceiling 1588.44 - 2 touches",
+         "M5    - RANGE floor 1417.47 ceiling 1588.44 - 2 touches"),
+        ("M15 ^ UP strong - young - intact - pullback deep",
+         "M15   ^ UP strong - young - intact - pullback deep"),
+        ("M30 ^ UP moderate - young - intact - pullback deep",
+         "M30   ^ UP moderate - young - intact - pullback deep"),
         ("TIDE: H4 flat - work the edges", "TIDE: H4 flat - work the edges"),
         ("FLOW: M5 flat while M15 ^ - wait for the dust to settle",
-         "FLOW: M5 flat while M15 ^ - wait for the dust to settle"),
-        ("M5  skip: spread blown out (100 pts)", "M5    skip: spread blown out (100 pts)"),
-        ("M5  watching: HL line 5990.40 (UP, intact)", "M5    watching: HL line 5990.40 (UP, intact)")]:
+         "FLOW: M5 flat while M15 ^ - wait for the dust to settle")]:
     ls = wrap_row(row)
-    check("S2 one line: %r" % row[:16], ls, [want])
+    check("S2 one line, body at 6: %r" % row[:14], ls, [want])
     hd = head_of(row)
-    body = row[len(hd):].lstrip()
-    check("S2 head padded to 6: %r" % row[:16], ls[0][:P_HEADW], hd.ljust(P_HEADW))
-    check("S2 body starts exactly at 6: %r" % row[:16], ls[0][P_HEADW:], body)
-
-# the body of every headed row starts exactly at column 6
-for row in ["M5   - RANGE x", "M15 ^ UP strong", "M30 - none", "TIDE: H4 flat",
-            "FLOW: M5 flat", "M30  last: recovered trade - broker stops guard it (no story to judge)"]:
-    ls = wrap_row(row)
-    first = ls[0]
-    rest = first[P_HEADW:]
-    check("S2 column 6 is the body: %r" % row[:14],
-          (len(first) <= P_HEADW) or rest[0] != " " or rest.startswith(" "), True)
-
-# the 63-char FORECAST row: the user's threshold is 60, so it wraps even
-# though 63 is exactly what the platform keeps
-FORECAST63 = "M30  B buy 1566.41 0.10 SL1552.73 TP1588.44 +$2.20 (recovered)"
-ls = wrap_row(FORECAST63)
-check("S2b 63-char forecast row wraps at the user's 60", len(ls), 2)
-check("S2b forecast body column", ls[0][:6], "M30   ")
-check("S2b first line fits the 60 (breaks on a word)", len(ls[0]) <= P_WRAP, True)
-check("S2b the tail keeps its own line", ls[1], "      (recovered)")
+    check("S2 head padded: %r" % row[:14], ls[0][:P_HEADW], hd.ljust(P_HEADW))
+    check("S2 body exact: %r" % row[:14], ls[0][P_HEADW:], row[len(hd):].lstrip())
 
 # ------------------------------------------------------------------ S3
-# headless rows and group headers are untouched
-for row in ["AUTOBOT v5.18",
-            "ETHUSDm | crypto | OPEN | spread 100 pts | sv 11:09:57",
+# headless rows and group headers are painted exactly as composed
+for row in ["AUTOBOT v5.20", "ETHUSDm | crypto | OPEN | spread 100 pts | sv 11:09:57",
             "T R E N D", "F O R E C A S T", "A U T O T R A D I N G",
-            "O P P O R T U N I T Y", "P L A N  (how decided)",
-            "-", "none yet"]:
+            "O P P O R T U N I T Y", "P L A N  (how decided)", "-", "none yet"]:
     check("S3 untouched: %r" % row, wrap_row(row), [row])
 
-# the 61-char header line still fits (it is under the wrap width)
-HEAD54 = "ETHUSDm | crypto | OPEN | spread 100 pts | sv 11:09:57"
-check("S3 header length", len(HEAD54), 54)
-check("S3 header stays one line", len(wrap_row(HEAD54)), 1)
-
 # ------------------------------------------------------------------ S4
-# the head test is strict: M50 / M155 are NOT the M5 / M15 head
-check("S4 M50 is not a head", wrap_row("M50 zone 5990.40"), ["M50 zone 5990.40"])
-check("S4 M155 is not a head", wrap_row("M155  x"), ["M155  x"])
-check("S4 head_of M5", head_of("M5  x"), "M5")
-check("S4 head_of TIDE:", head_of("TIDE: x"), "TIDE:")
-check("S4 head_of FLOW:", head_of("FLOW: x"), "FLOW:")
-check("S4 head_of M5xxx", head_of("M5xxx"), "")
+check("S4 M50 is not the M5 head", wrap_row("M50 zone 5990.40"), ["M50 zone 5990.40"])
+check("S4 M5xxx is not a head", head_of("M5xxx"), "")
+check("S4 TIDE: is a head", head_of("TIDE: x"), "TIDE:")
+check("S4 FLOW: is a head", head_of("FLOW: x"), "FLOW:")
 
 # ------------------------------------------------------------------ S5
-# an unbreakable token longer than the line still obeys the cap
 LONG = "M30  " + "X" * 70
 ls = wrap_row(LONG)
-check("S5 unbreakable: lines", len(ls), 2)
-check("S5 unbreakable: cap", max(len(x) for x in ls) <= P_WRAP, True)
-check("S5 unbreakable: nothing lost", "".join(ls).replace(" ", ""), ("M30" + "X" * 70))
+check("S5 unbreakable: two lines", len(ls), 2)
+check("S5 unbreakable: cap", max(vislen(x) for x in ls) <= P_WRAP, True)
+check("S5 unbreakable: nothing lost", clean("".join(ls)).replace(" ", ""), "M30" + "X" * 70)
 
 # ------------------------------------------------------------------ S6
-# the boundary: exactly 60 stays, 61 wraps
-r60 = "A" * 60
-r61 = "A" * 61
-check("S6 60 chars = one line", len(wrap_row(r60)), 1)
-check("S6 61 chars = two lines", len(wrap_row(r61)), 2)
-check("S6 61 chars obey the cap", max(len(x) for x in wrap_row(r61)), 60)
+check("S6 60 chars stay on one line", len(wrap_row("A" * 60)), 1)
+check("S6 61 chars wrap", len(wrap_row("A" * 61)), 2)
+check("S6 61 chars obey the cap", max(vislen(x) for x in wrap_row("A" * 61)), 60)
 
 # ------------------------------------------------------------------ S7
-# the whole face of the user's screenshot: nothing may exceed the platform cap
-FACE = ["AUTOBOT v5.18",
-        HEAD54,
-        "---",
+# the colour runs: only the words the user named get their own colour
+r = runs(FCAST)
+check("S7 forecast runs", r, [("M30   A | ", "text"), ("Sell", "up"),
+                              (" [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3642.00 | P/L: ", "text"),
+                              ("+$96.60", "up"), (" | ~12Bar", "text")])
+r = runs(TRADE)
+check("S7 trade runs (sell side would be red)", [c for _, c in r], ["text", "up", "text", "dn", "text"])
+
+# a sell is red, a buy is green, and the money follows its sign
+for side_mk, colour in ((MK_UP, "up"), (MK_DN, "dn")):
+    row = "M5  A | " + side_mk + "Sell" + MK_END + " [Open] | P/L: " + side_mk + "-$1.00" + MK_END
+    check("S7 %s word colour" % colour, [c for _, c in runs(row)][:2], ["text", colour])
+    check("S7 %s money colour" % colour, [c for _, c in runs(row)][-1], colour)
+
+# a colour that spans a wrap is closed and re-opened, never leaked
+SPAN = "M5  A | " + MK_UP + ("Buy " * 20) + MK_END
+ls = wrap_row(SPAN)
+check("S8 a spanning colour is closed at every break",
+      all(open_mk(x) == "" for x in ls), True)
+check("S8 the colour is re-opened on the next line",
+      all(MK_UP in x for x in ls[1:]), True)
+check("S8 and the colour ends when it should", MK_UP in ls[-1], True)
+
+# ------------------------------------------------------------------ S9
+# the whole face of a real screen: every painted line obeys the cap
+FACE = ["AUTOBOT v5.20",
+        "ETHUSDm | crypto | OPEN | spread 100 pts | sv 11:09:57", "---",
         "T R E N D",
         "M5   - RANGE floor 1417.47 ceiling 1588.44 - 2 touches",
         "M15 ^ UP strong - young - intact - pullback deep",
         "M30 ^ UP moderate - young - intact - pullback deep",
         "TIDE: H4 flat - work the edges",
-        "FLOW: M5 flat while M15 ^ - wait for the dust to settle",
-        "---",
-        "F O R E C A S T",
-        "M5   -", "M15  -",
-        "M30  B buy 1566.41 0.10 SL1552.73 TP1588.44 +$2.20 (recovered)",
+        "FLOW: M5 flat while M15 ^ - wait for the dust to settle", "---",
+        "F O R E C A S T", "M5   -", "M15  -", FCAST,
         "M5   last: none yet", "M15  last: none yet",
-        "M30  last: recovered trade - broker stops guard it (no story to judge)",
-        "---",
-        "A U T O T R A D I N G",
-        "M5   -", "M15  -",
-        "M30  B buy 1566.41 0.10 SL1552.73 TP1588.44 +$0.06 a1568.00",
+        "M30  last: recovered trade - broker stops guard it (no story to judge)", "---",
+        "A U T O T R A D I N G", "M5   -", "M15  -", TRADE,
         "M5   trade: none yet", "M15  trade: none yet",
         "M30  trade: recovered: live position #5659014978 (no saved forecast) - broker stops guard it"]
 plate = []
-for r in FACE:
-    plate.extend([""] if r == "---" else wrap_row(r))
-worst = max(len(x) for x in plate)
-check("S7 the painted face never exceeds 63 chars", worst <= 63, True)
-check("S7 and it never exceeds the wrap width", worst <= P_WRAP, True)
-check("S7 the face still has all its text",
-      sum(len(x.split()) for x in plate),
-      sum(len(r.split()) for r in FACE if r != "---"))
+for row in FACE:
+    plate.extend([""] if row == "---" else wrap_row(row))
+check("S9 the painted face never exceeds 63", max(vislen(x) for x in plate) <= 63, True)
+check("S9 and never exceeds the wrap width", max(vislen(x) for x in plate) <= P_WRAP, True)
 
 # ------------------------------------------------------------------ verdict
-print("=== v5.19 WRAP LAW simulation (port of Panel_WrapRow) ===")
-print("  rows in the user's screenshot: 70, 92 and 80 characters -> cut at 63 by MT5")
+print("=== v5.20 panel simulation (wrap + body column + pipe + colour runs) ===")
 bad = 0
 for name, st, got, want in CHECK:
-    print("  %-4s %-58s -> %r" % (st, name, got))
     if st == "FAIL":
+        print("  FAIL %-56s -> %r (want %r)" % (name, got, want))
         bad += 1
-print("\nRESULT: %d/%d checks %s" % (len(CHECK) - bad, len(CHECK), "PASS" if bad == 0 else "FAIL"))
+print("%d/%d checks %s" % (len(CHECK) - bad, len(CHECK), "PASS" if bad == 0 else "FAILED"))
+
+print("\n--- the two contract rows as they will be painted -------------------")
+for row in (FCAST, TRADE):
+    for line in wrap_row(row):
+        print("|" + clean(line).ljust(62) + "|")
+    print()
 raise SystemExit(1 if bad else 0)

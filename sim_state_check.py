@@ -489,8 +489,9 @@ check("E22 State.mqh is included LAST (it reads Decision/Hands/Hunt)",
       app_code.index('#include "Modules/Hands.mqh"'), True)
 check("E23 a reload never places a second order (adopt before open)",
       "if(AdoptExposure(dec)) return;" in hands_code, True)
-check("E24 the recovered forecast is marked on the row",
-      'f.line += " (recovered)"' in dec_code, True)
+check("E24 the recovered forecast is marked on the row (grade slot says R)",
+      '(f.recovered ? "R"' in dec_code and
+      'f.line += " (recovered)"' not in dec_code, True)
 check("E25 the recovered forecast invents no duration",
       "f.durBars   = 0;" in dec_code, True)
 check("E26 no time prophecy is added (no new expiry path)",
