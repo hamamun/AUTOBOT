@@ -57,6 +57,7 @@ public:
 
    int      lastJournaledDir;     // evidence law: journal direction flips
    int      lastDir;              // the PREVIOUS bar's staircase direction (age tracking)
+   bool     handlesCreated;       // Configure may run again on a chart change: release first
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, int a_slot)
      {
@@ -65,9 +66,18 @@ public:
       Zero();
       lastJournaledDir = 99;
       lastDir = 0;
+      // 5.8: Configure now runs on EVERY init (a full reload must rebuild the
+      // handles), so an earlier copy is released instead of leaked.
+      if(handlesCreated)
+        {
+         if(hE20 != INVALID_HANDLE) IndicatorRelease(hE20);
+         if(hE50 != INVALID_HANDLE) IndicatorRelease(hE50);
+         if(hATR != INVALID_HANDLE) IndicatorRelease(hATR);
+        }
       hE20 = iMA(_Symbol, tf, 20, 0, MODE_EMA, PRICE_CLOSE);
       hE50 = iMA(_Symbol, tf, 50, 0, MODE_EMA, PRICE_CLOSE);
       hATR = iATR(_Symbol, tf, 14);
+      handlesCreated = true;
      }
 
    void Zero()

@@ -151,12 +151,14 @@ public:
         {
          line = "";
          if(lastEvent == "") lastEvent = "hands off (advisor only)";
+         Compose();          // 5.8: a real position still shows (never hidden)
          return;
         }
       if(!hedgeOK)
         {
          line = "";
          lastEvent = "netting account - hedging required, hands refuse";
+         Compose();          // 5.8: broker truth is always shown
          return;
         }
 
@@ -303,10 +305,37 @@ public:
      }
 
    //----------------------------------------------------------------
+   // ADOPT EXPOSURE - whatever the broker already holds with our magic
+   // (position first, then a resting order). 5.8: used before every open
+   // and after a reload, so a lost ticket can never become a duplicate.
+   //----------------------------------------------------------------
+   bool AdoptExposure(CDecision &dec)
+     {
+      if(ticket > 0 || pendTicket > 0) return(true);
+      AdoptPosition(dec, "existing exposure found");
+      if(ticket > 0) return(true);
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong t = OrderGetTicket(i);
+         if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+            OrderGetInteger(ORDER_MAGIC) != magic) continue;
+         pendTicket = t;
+         lastEvent = "trade: pending order #" + IntegerToString((long)t) + " adopted";
+         Journal_Log("TRADE", tfName + " pending order adopted",
+                     "broker exposure already existed - no second order");
+         return(true);
+        }
+      return(false);
+     }
+
+   //----------------------------------------------------------------
    // OPEN - only a live forecast can reach this line of code
    //----------------------------------------------------------------
    void OpenFor(CDecision &dec)
      {
+      //--- 5.8: never a second order for the same slot - if the broker
+      //    already holds our exposure, follow that instead
+      if(AdoptExposure(dec)) return;
       //--- close-only symbols: never open, still able to close
       if((ENUM_SYMBOL_TRADE_MODE)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE)
          != SYMBOL_TRADE_MODE_FULL)
@@ -432,6 +461,17 @@ public:
    void SyncStops(CDecision &dec)
      {
       if(!PositionSelectByTicket(ticket)) return;
+      // 5.8: a RESTORED ticket must still be OUR position before it is touched
+      // (the hands never modify a foreign position)
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol ||
+         PositionGetInteger(POSITION_MAGIC) != magic)
+        {
+         ticket = 0; posId = 0;
+         lastEvent = "trade: restored ticket is not ours - released";
+         Journal_Log("TRADE", tfName + " restored ticket released",
+                     "symbol/magic mismatch - nothing was modified");
+         return;
+        }
       double wantTp = NormalizeDouble(dec.f.tp, _Digits);
       double wantSl = NormalizeDouble(dec.f.sl, _Digits);
       double pTp = PositionGetDouble(POSITION_TP);

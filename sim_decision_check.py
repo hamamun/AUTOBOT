@@ -41,7 +41,7 @@ class F:
         s.live = False; s.dirn = 0; s.branch = ""; s.grade = ""; s.votes = 0
         s.entry = s.sl = s.tp = s.lots = s.riskDist = 0.0
         s.oneRmoney = s.tpMoney = s.death = 0.0
-        s.born = 0; s.durBars = 0; s.trigged = False
+        s.born = 0; s.durBars = 0; s.trigged = False; s.recovered = False
         s.line = ""; s.lastEvent = ""; s.treeTxt = ""
         s.voteTxt = ""; s.gateTxt = ""
 
@@ -62,12 +62,15 @@ def read_instruments(eye, dec):
 
 
 def compose_line(f):
-    # mirrors ComposeLine (the 5.5-FINAL law format)
+    # mirrors ComposeLine (5.5-FINAL law format; v5.15 adds the honest labels)
     bl = "B" if f.branch == "BASE" else "A"
     dw = "buy" if f.dirn > 0 else "sell"
     tp_part = "TP%.2f +$%.2f" % (f.tp, f.tpMoney)
-    f.line = "%s %s %.2f %.2f SL%.2f %s ~%db" % (bl, dw, f.entry, f.lots, f.sl,
-                                                 tp_part, f.durBars)
+    f.line = "%s %s %.2f %.2f SL%.2f %s" % (bl, dw, f.entry, f.lots, f.sl, tp_part)
+    if f.durBars > 0:
+        f.line += " ~%db" % f.durBars
+    if f.recovered:
+        f.line += " (recovered)"
 
 
 def try_declare(eye, hunt, dec, sym, sv_left=0):
@@ -197,6 +200,10 @@ def term(f, dec, ev):
 
 def run_live(eye, f, dec, age):
     # mirrors RunLive (post-recheck state, incl. the SL-before-TP order)
+    if f.recovered:
+        # 5.8: no story -> no invented exit; the broker stops guard it
+        f.lastEvent = "recovered trade - broker stops guard it (no story to judge)"
+        return "RUNNING"
     if eye["n"] < 20:
         return "GUARD"
     atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
@@ -462,20 +469,66 @@ ok = try_declare(mk_eye(closes=CLOSES_TREND, swLo=(3652.6,)), HUNT_SELL_ENG, dec
 check("S26 room gate survives bypass", (ok, dec["f"].lastEvent),
       (False, "refused: no room to breathe (0.3R < 1R)"))
 
-print("=== S27: the persistence law - the restore decision (v5.05) ===")
-# port of AUTOBOT.mq5:  restore = (g_lastDeinit == REASON_CHARTCHANGE && g_lastSym == _Symbol)
-# hand-computed truth table over every MT5 lifecycle path:
-def should_restore(last_reason, last_sym, cur_sym):
-    REASON_CHARTCHANGE = 3
-    return (last_reason == REASON_CHARTCHANGE and last_sym == cur_sym)
-check("S27a TF switch M5->H1 restores", should_restore(3, "XAUUSDm", "XAUUSDm"), True)
-check("S27b back H1->M5 restores again", should_restore(3, "XAUUSDm", "XAUUSDm"), True)
-check("S27c SYMBOL switch starts clean", should_restore(3, "XAUUSDm", "EURUSDm"), False)
-check("S27d input change starts clean (REASON_PARAMETERS=5)", should_restore(5, "XAUUSDm", "XAUUSDm"), False)
-check("S27e fresh attach starts clean (g_lastDeinit=-1)", should_restore(-1, "XAUUSDm", "XAUUSDm"), False)
-check("S27f recompile starts clean (REASON_RECOMPILE=2)", should_restore(2, "XAUUSDm", "XAUUSDm"), False)
-check("S27g chart close->reattach starts clean (REASON_CHARTCLOSE=4)", should_restore(4, "XAUUSDm", "XAUUSDm"), False)
-check("S27h first ever attach (no symbol recorded)", should_restore(-1, "", "XAUUSDm"), False)
+print("=== S27: the memory law (5.8) - what the DECISION owns ===")
+# The restore decision itself moved to Modules/State.mqh and is graded there
+# (sim_state_check.py, 87 checks: terminal restart / remove+re-attach / TF
+# change / recompile all resume; a foreign symbol, a foreign account, a
+# changed rule, a stale file or a corrupt file do not).
+# Here: what a restored or broker-recovered forecast must look like.
+def adopt_recovered(dirn, entry, sl, tp, lots, pending=False, tsize=0.1, tval=50.0):
+    # mirrors AdoptRecovered (broker truth, never an invented story)
+    f = F()
+    f.live = True; f.recovered = True; f.dirn = dirn
+    f.branch = "ALT" if pending else "BASE"
+    f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots
+    f.trigged = not pending; f.durBars = 0
+    f.riskDist = abs(entry - sl) if sl > 0 else 0.0
+    f.death = sl if sl > 0 else (0.0 if dirn > 0 else 1e15)
+    f.oneRmoney = (f.riskDist / tsize * tval * lots
+                   if (tsize > 0 and tval > 0 and f.riskDist > 0) else 0.0)
+    f.tpMoney = (abs(tp - entry) / tsize * tval * lots
+                 if (tsize > 0 and tval > 0 and tp > 0) else 0.0)
+    f.treeTxt = "recovered from the broker - no story, broker stops guard it"
+    f.gateTxt = "recovered: M5 position #777"
+    compose_line(f)
+    f.lastEvent = "RECOVERED M5 position #777 - no saved forecast"
+    return f
+
+# hand: XAU numbers (tick 0.1 = $50), 0.05 lots, entry 3655, SL 3650, TP 3665
+f27 = adopt_recovered(1, 3655.0, 3650.0, 3665.0, 0.05)
+check("S27a recovered row: no invented duration, honestly marked", f27.line,
+      "B buy 3655.00 0.05 SL3650.00 TP3665.00 +$250.00 (recovered)")
+check("S27b recovered 1R in money", round(f27.oneRmoney, 2), 125.0)
+check("S27c never declared: no grade, no votes", (f27.grade, f27.votes), ("", 0))
+check("S27d a recovered resting order stays ALT and untriggered",
+      (adopt_recovered(-1, 3651.2, 3658.6, 3642.0, 0.12, True).branch,
+       adopt_recovered(-1, 3651.2, 3658.6, 3642.0, 0.12, True).trigged), ("ALT", False))
+check("S27e no stop: the buy sentinel is never crossed", f27.__class__ is F and
+      adopt_recovered(1, 3655.0, 0.0, 0.0, 0.01).death, 0.0)
+check("S27f no stop: the sell sentinel sits above any price",
+      adopt_recovered(-1, 3655.0, 0.0, 0.0, 0.01).death, 1e15)
+# a DECLARED forecast's row must be byte-identical to the 5.6 contract - the
+# new labels may never leak into a normal row
+f27b = F()
+f27b.live = True; f27b.dirn = -1; f27b.branch = "ALT"; f27b.grade = "A"; f27b.votes = 4
+f27b.entry = 3650.4; f27b.sl = 3658.6; f27b.tp = 3642.0; f27b.lots = 0.12
+f27b.tpMoney = 100.8; f27b.durBars = 10
+compose_line(f27b)
+check("S27g a declared row is unchanged by 5.8",
+      f27b.line, "A sell 3650.40 0.12 SL3658.60 TP3642.00 +$100.80 ~10b")
+check("S27h a declared row never says (recovered)", "(recovered)" in f27b.line, False)
+
+# a recovered trade is never closed by an invented judgement: the story line
+# may be crossed, the duration may look exceeded, a chandelier may sit above -
+# the broker's SL/TP decide, not a story the bot no longer has
+dec = new_dec(); f = adopt_recovered(1, 3655.0, 3650.0, 3665.0, 0.05)
+eye = mk_eye(r1=bar(3630.0, 3631.0, 3629.0, 3630.0),      # deep below the "death"
+             r0=bar(3630.0, 3631.0, 3629.0, 3630.0))
+check("S27i recovered trade survives a crossed story line", run_live(eye, f, dec, 99), "RUNNING")
+check("S27j recovered trade survives a long age (no invented duration)",
+      f.live, True)
+check("S27k recovered last-event says what guards it", f.lastEvent,
+      "recovered trade - broker stops guard it (no story to judge)")
 
 print("=== S28-S29: the ATR REACH target (v5.06 - every contract complete) ===")
 # S28: SELL with NO structure below (price left the map) -> reach target.

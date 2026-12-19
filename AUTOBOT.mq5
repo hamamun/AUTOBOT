@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.14"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.15"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -32,6 +32,7 @@
 #include "Modules/Hunt.mqh"        // needs Perception + Panel palette (both above)
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
+#include "Modules/State.mqh"       // 5.8 THE MEMORY: needs Decision+Hands+Hunt (all above)
 
 // One timeframe may be excluded from new automatic entries. Forecasts
 // and management of existing positions/orders continue normally.
@@ -44,6 +45,7 @@ enum EBlockedTradeTF
   };
 
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
+input bool InpResetState     = false;   // forget the saved forecast/trade memory on attach (DANGER - a running trade is still adopted from the broker)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
 input EBlockedTradeTF InpAutoTradingNotAllowedTF = BLOCK_TF_NONE; // Autotrading not allowed TF
@@ -51,6 +53,7 @@ input int  InpVotesRequired  = 2;       // minimum supporting votes required to 
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
+bool        g_wired = false;      // true once Configure ran (a failed init must not erase memory)
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
@@ -60,13 +63,52 @@ CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 //--------------------------------------------------------------------
 // the F1 guard, AUTOBOT edition (abb.md Ch1.5)
 //--------------------------------------------------------------------
-int    g_lastDeinit = -1;     // the previous OnDeinit reason (persistence law)
-string g_lastSym    = "";    // and the symbol it happened on
-// Preserve state when ONLY the new entry-exclusion input changes.
-bool g_savedInputs = false;
-bool g_prevSecondary = false, g_prevBypass = false, g_prevAuto = false;
-int g_prevVotes = 0;
-long g_prevMagic = 0;
+// 5.8: the reason-based memory (g_lastDeinit / g_lastSym) is GONE. It
+// only survived the one lifecycle path where MT5 keeps the EA in
+// memory; every other path (terminal restart, remove/re-attach,
+// recompile, template, account) is a full reload with fresh globals.
+// Modules/State.mqh now owns the memory instead.
+
+//--------------------------------------------------------------------
+// 5.8 THE MEMORY (Modules/State.mqh): the bot's forecasts, tickets,
+// retry budgets and cooldowns are written to
+// Common\Files\AUTOBOT\state_<login>_<symbol>_<magic>.csv and read
+// back in OnInit. MT5 reloads the EA on terminal start, remove/re-attach,
+// recompile, profile/template switch and account change - and a full
+// reload zeroes every program global. The old g_lastDeinit trick only
+// covered the ONE path where MT5 keeps the EA in memory (chart symbol/
+// period change, input change). A file covers them all.
+//--------------------------------------------------------------------
+string State_Fingerprint()
+  {
+   // the rules that give a contract its meaning. Deliberately ABSENT:
+   // InpAutoTradingNotAllowedTF (gates new entries only) and
+   // InpSecondaryPanel (display only) - changing those keeps the memory.
+   return(StringFormat("auto %s|votes %d|bypass %s|magic %d",
+                       (InpAutoTrade ? "1" : "0"), InpVotesRequired,
+                       (InpBypassRisk ? "1" : "0"), (int)InpMagicBase));
+  }
+
+bool State_SaveAll(bool force)
+  {
+   return(State_Save(g_dec[0], g_dec[1], g_dec[2],
+                     g_hands[0], g_hands[1], g_hands[2],
+                     g_hunt[0], g_hunt[1], g_hunt[2],
+                     State_Fingerprint(), (int)InpMagicBase, force));
+  }
+
+// Broker truth for exposure the memory never saw: a live position or a
+// resting order with our magic is ADOPTED, never swept away as an orphan.
+void ReconcileExposure()
+  {
+   if(State_Recover(g_dec[0], g_dec[1], g_dec[2],
+                    g_hands[0], g_hands[1], g_hands[2]) > 0)
+     {
+      Print("AUTOBOT: live broker exposure adopted (no saved forecast).");
+      Journal_Log("RECOVER", "broker exposure adopted",
+                  "the trade is now followed by the hands - nothing was closed");
+     }
+  }
 
 bool TradingEntryAllowed(int slot)
   {
@@ -274,93 +316,113 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
      }
 
-   // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
-   // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
-   // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
-   // skip every Configure wipe and resume with eyes, hunts and the live
-   // FORECAST intact. A symbol switch or a fresh attach starts clean
-   // (a forecast belongs to one market; an input change needs re-read).
-   bool sameSymbol = (g_lastSym == _Symbol);
-   bool entryFilterOnly = (g_lastDeinit == REASON_PARAMETERS && sameSymbol &&
-                           g_savedInputs && g_prevSecondary == InpSecondaryPanel &&
-                           g_prevBypass == InpBypassRisk && g_prevAuto == InpAutoTrade &&
-                           g_prevVotes == InpVotesRequired && g_prevMagic == InpMagicBase);
-   bool restore = (g_lastDeinit == REASON_CHARTCHANGE && sameSymbol) || entryFilterOnly;
-   g_lastDeinit = -1;                       // consume once
-   if(!restore)
+   //-----------------------------------------------------------------
+   // 1) WIRE. Configure() now runs on EVERY init and carries NO memory:
+   //    a full reload must rebuild the indicator handles and re-read the
+   //    rules, so it always starts from a clean slate. What survives is
+   //    not in RAM - it is in the state file (step 2).
+   //-----------------------------------------------------------------
+   g_eye[0].Configure(PERIOD_M5,  "M5",  0);
+   g_eye[1].Configure(PERIOD_M15, "M15", 1);
+   g_eye[2].Configure(PERIOD_M30, "M30", 2);
+   g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
+   g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
+   g_hunt[1].Configure(PERIOD_M15, "M15", 1);
+   g_hunt[2].Configure(PERIOD_M30, "M30", 2);
+   g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpVotesRequired);
+   g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpVotesRequired);
+   g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpVotesRequired);
+   g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
+   g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
+   g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
+   g_wired = true;                  // from here on this program owns the memory file
+
+   //-----------------------------------------------------------------
+   // 2) REMEMBER (5.8). One memory file, one owner: it is applied only
+   //    when it belongs to this market and these rules (format, symbol,
+   //    login, input fingerprint, age). Everything else is a clean
+   //    start - and the bot says which one happened, and why.
+   //-----------------------------------------------------------------
+   string fp  = State_Fingerprint();
+   string why = "";
+   bool   resumed = false;
+   if(InpResetState)
      {
-      g_eye[0].Configure(PERIOD_M5,  "M5",  0);
-      g_eye[1].Configure(PERIOD_M15, "M15", 1);
-      g_eye[2].Configure(PERIOD_M30, "M30", 2);
-      g_eye[3].Configure(PERIOD_H4,  "H4",  3);   // step 6: the bigger flow
-      g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
-      g_hunt[1].Configure(PERIOD_M15, "M15", 1);
-      g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpVotesRequired);
-      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpVotesRequired);
-      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpVotesRequired);
-      g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
-      g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
-      g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
+      State_Erase((int)InpMagicBase);
+      why = "state reset input is ON";
+      Journal_Log("SYSTEM", "state reset by input",
+                  "a fresh start was requested; live broker exposure is still adopted");
      }
    else
-     {
-      Print("AUTOBOT v", AB_VER, " state restored (forecasts and tickets kept).");
-      Journal_Log("SYSTEM", entryFilterOnly ? "entry filter changed - state restored" :
-                                            "chart TF switch - state restored",
-                  "existing forecasts and trades remain managed");
-     }
+      resumed = State_Load(g_dec[0], g_dec[1], g_dec[2],
+                           g_hands[0], g_hands[1], g_hands[2],
+                           g_hunt[0], g_hunt[1], g_hunt[2],
+                           fp, (int)InpMagicBase, why);
+   Print("AUTOBOT v", AB_VER, resumed ? " memory: " : " memory: clean start - ", why);
+   Journal_Log("SYSTEM", resumed ? "memory restored" : "clean start",
+               why + " (fingerprint " + fp + ")");
 
-   // The filter only gates new entries; do not disable the hands, since
-   // they must continue to manage and close already existing exposure.
+   // The entry filter only gates NEW entries: it is today's rule, never
+   // restored, and it never disables the hands - they must keep managing
+   // and closing whatever is already open.
    for(int i=0; i<3; i++) g_hands[i].entriesAllowed = TradingEntryAllowed(i);
-   g_prevSecondary = InpSecondaryPanel; g_prevBypass = InpBypassRisk;
-   g_prevAuto = InpAutoTrade; g_prevVotes = InpVotesRequired;
-   g_prevMagic = InpMagicBase; g_savedInputs = true;
 
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
 
    Clock_Update();
-   if(!restore)                             // a birth record, not a switch record
+   if(!resumed)                             // a birth record, not a resume record
       Journal_Log("CLOCK", "initial state: " + Clock_StateText(g_clkState),
                   "the market clock is watching");
    JournalIdentityDaily();
 
-   if(!TFAllowed())
-     {
-      EventSetTimer(1);
-      UpdateFace();
-      return(INIT_SUCCEEDED);          // stay attached, say why, self-restore
-     }
+   //-----------------------------------------------------------------
+   // 3) TRUTH. A live position or a resting order with our magic that
+   //    the memory does not know is ADOPTED as a recovered forecast -
+   //    never left unmanaged and never swept away as an orphan. This
+   //    also runs on every heartbeat, so exposure that appears after
+   //    OnInit (server sync lag) is caught too.
+   //-----------------------------------------------------------------
+   ReconcileExposure();
 
    EventSetTimer(1);
    Print("AUTOBOT v", AB_VER, " started on ", _Symbol, " [", g_id.typeName,
          "] chart ", EnumToString(_Period),
          " - eyes M5/M15/M30 + H4 tide, hunt ", (InpSecondaryPanel ? "ON" : "OFF"),
-         (restore ? " (restored)." :
+         (resumed ? " (memory restored)." :
           (InpAutoTrade ? " (HANDS ON - real orders on live forecasts)." :
                           " (advisor only, no orders).")));
    UpdateFace();
-   return(INIT_SUCCEEDED);
+   return(INIT_SUCCEEDED);                  // stay attached, say why, self-restore
   }
 
 void OnDeinit(const int reason)
   {
-   g_lastDeinit = reason;               // a chart switch comes back through OnInit
-   g_lastSym    = _Symbol;              // a symbol switch must NOT restore (new market)
+   // 5.8: write the memory FIRST - this is the last moment the bot is
+   // alive. Every door lands here (terminal close, remove from chart,
+   // recompile, chart close, input change, account, template), so the
+   // memory is current whichever way the bot is taken away.
+   // A failed OnInit never wrote a valid memory - never overwrite the
+   // good one with zeros.
+   bool saved = (g_wired && State_SaveAll(true));
    EventKillTimer();
    Panel_Wipe();
-   Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ").");
+   Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ")",
+         saved ? " - memory saved." : " - memory not saved (nothing new).");
+   Journal_Log("SYSTEM", "stopped: reason " + IntegerToString(reason),
+               saved ? "forecasts and tickets saved - they resume on the next attach"
+                     : "no new state to save (or the file was unavailable)");
   }
 
 void OnTimer()                         // 1-second heartbeat: clock + hands + face
   {
    JournalIdentityDaily();
    Clock_Update();
+   ReconcileExposure();                // adopt exposure that appeared after init
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
    g_hands[2].Update(g_dec[2], g_clkState);
+   State_SaveAll(false);               // dirty-checked: writes only when memory changed
    UpdateFace();
   }
 
@@ -373,6 +435,10 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_hunt[0].Update(g_eye[0], g_eye[1], g_eye[2], g_eye[3], g_clkState);
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
+   // 5.8: never let the hands meet an unowned position with no forecast -
+   // adopt it first, so the retirement sweep can only ever close what the
+   // bot actually declared.
+   ReconcileExposure();
    // Ch5: the decision turns fires into validated forecasts (advisor only)
    g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState, g_hands[0].CanDeclare(),
                    g_hands[0].BrokerTracksEntry(), g_hands[0].HasConfirmedPosition(g_dec[0].f.dirn));

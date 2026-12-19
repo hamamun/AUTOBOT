@@ -33,7 +33,7 @@ struct Rate { datetime time=0; };
 struct Eye { bool ready=true; int dir=1; };
 struct CPerception { Eye v; Rate r[2]; };
 struct CHunt { bool fireNow=false, fireBull=false; datetime fireT=0; };
-struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; };
+struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; bool recovered=false; };
 class CDecision {
 public:
  Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5";
@@ -69,6 +69,16 @@ int main() {
  both.Update(e,h,CS_OPEN,true,false,false);assert(both.f.lastEvent=="REVERSED: opposite opportunity");
  // moving into range alone does not close
  CDecision y; y.f.live=true; e.v.dir=0; h.fireNow=false; y.Update(e,h,CS_OPEN,true,false,false); assert(y.f.live);
+ // 5.8: a RECOVERED trade has no story to reverse - an opposite opportunity,
+ // an opposite trend and a range score are all refused as retirement doors.
+ CDecision rec; rec.f.live=true; rec.f.recovered=true; rec.lastTrend=1;
+ e.v.dir=-1; h.fireNow=true; h.fireT=11; h.fireBull=true; rec.rangeSignal=true;
+ rec.Update(e,h,CS_OPEN,true,false,false);
+ assert(rec.f.live && rec.reversalBar==0);
+ // but a DECLARED forecast in the same position IS retired by that opposite trend
+ CDecision decl; decl.f.live=true; decl.lastTrend=1; e.v.dir=-1; h.fireNow=false;
+ decl.Update(e,h,CS_OPEN,true,false,false);
+ assert(!decl.f.live && decl.f.lastEvent=="REVERSED: opposite trend");
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
