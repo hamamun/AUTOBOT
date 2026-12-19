@@ -58,6 +58,7 @@ struct SForecast
    int      durBars;
    bool     trigged;      // ALT: entry has been confirmed
    bool     quoteTriggered; // ALT confirmed hypothetically in advisor mode
+   bool     recovered;    // 5.8: adopted from the broker - no story, no duration
    string   line;         // the MAIN FORECAST row
    string   lastEvent;    // the MAIN last-event row
    string   treeTxt;      // the tree in WORDS (amendment 1: no numbers on the PLAN)
@@ -108,8 +109,50 @@ public:
       f.live = false; f.dirn = 0; f.branch = ""; f.grade = ""; f.votes = 0;
       f.entry = 0; f.sl = 0; f.tp = 0; f.lots = 0; f.riskDist = 0;
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
-      f.trigged = false; f.quoteTriggered = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
+      f.trigged = false; f.quoteTriggered = false; f.recovered = false;
+      f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
+     }
+
+   //----------------------------------------------------------------
+   // 5.8 PERSISTENCE: adopt a live broker trade the memory never saw.
+   // Broker truth, not a forecast: the contract is what the position
+   // already carries (entry/lots/broker SL/TP), the story is unknown
+   // (no duration, no invented branch), and the broker stops guard it.
+   // The hands follow it exactly like any live forecast.
+   //----------------------------------------------------------------
+   void AdoptRecovered(int dirn, double entry, double sl, double tp, double lots,
+                       datetime born, bool pending, string what)
+     {
+      ZeroF();
+      f.live      = true;
+      f.recovered = true;
+      f.dirn      = (dirn < 0 ? -1 : 1);
+      f.branch    = (pending ? "ALT" : "BASE");
+      f.entry     = entry;
+      f.sl        = sl;
+      f.tp        = tp;
+      f.lots      = lots;
+      f.born      = born;
+      f.trigged   = !pending;
+      f.durBars   = 0;                       // duration unknown - never invent one
+      f.riskDist  = (sl > 0 ? MathAbs(entry - sl) : 0);
+      // the falsifier is the broker stop; when there is none, a sentinel
+      // that price can never cross (0 for a buy, a huge number for a sell)
+      f.death     = (sl > 0 ? sl : (f.dirn > 0 ? 0.0 : 1e15));
+      double tSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+      double tVal  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+      f.oneRmoney = ((tSize > 0 && tVal > 0 && f.riskDist > 0) ?
+                     f.riskDist / tSize * tVal * lots : 0.0);
+      f.tpMoney   = ((tSize > 0 && tVal > 0 && tp > 0) ?
+                     MathAbs(tp - entry) / tSize * tVal * lots : 0.0);
+      f.treeTxt   = "recovered from the broker - no story, broker stops guard it";
+      f.voteTxt   = "";
+      f.gateTxt   = "recovered: " + what;
+      ComposeLine();
+      f.lastEvent = "RECOVERED " + what + " - no saved forecast";
+      Journal_Log("RECOVER", tfName + " " + what + " declared live from broker truth",
+                  "no saved forecast existed - the trade is managed, never abandoned");
      }
 
    //----------------------------------------------------------------
@@ -209,10 +252,14 @@ public:
       // opportunity; the opportunity itself is sufficient to retire.
       if(f.live)
         {
-         bool oppositeFire = hunt.fireNow && hunt.fireT == fireBar &&
-                             (hunt.fireBull ? 1 : -1) == -f.dirn;
-         bool trendFlip = eye.v.dir != 0 && eye.v.dir == -f.dirn &&
-                          eye.v.dir != lastTrend;
+         // 5.8: a RECOVERED trade (adopted from the broker, no saved forecast)
+         // has no story, so there is nothing to reverse: it is never retired by
+         // an opposite opportunity or a trend flip invented at the instant of
+         // adoption. Only broker truth (SL/TP/manual) or the user ends it.
+         bool oppositeFire = (!f.recovered && hunt.fireNow && hunt.fireT == fireBar &&
+                              (hunt.fireBull ? 1 : -1) == -f.dirn);
+         bool trendFlip = (!f.recovered && eye.v.dir != 0 && eye.v.dir == -f.dirn &&
+                           eye.v.dir != lastTrend);
          lastTrend = eye.v.dir;
          // Keep existing stop/target/exit precedence, but still block this
          // candle when a reversal happens at the same time as another exit.
@@ -229,7 +276,7 @@ public:
            }
          if(!f.live) return;
          int rangeScore = 0; string rangeDetails = "";
-         if(SidewaysReversal(eye, rangeScore, rangeDetails))
+         if(!f.recovered && SidewaysReversal(eye, rangeScore, rangeDetails))
            {
             Journal_Log("REVERSAL", tfName + " sideways reversal", rangeDetails);
             Terminate("REVERSED: sideways score " + IntegerToString(rangeScore));
@@ -359,7 +406,9 @@ public:
       double vMin  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
       double vMax  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
       double vStep = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
-      if(tSize <= 0 || tVal <= 0)
+      // vStep/vMin too: a zero step would divide the lot by zero (inf, then a
+      // clamped nonsense size) - an invalid symbol spec is not a tradeable one
+      if(tSize <= 0 || tVal <= 0 || vStep <= 0 || vMin <= 0)
         { f.lastEvent = "refused: tick facts unavailable"; return(false); }
       double lossPerLot = risk / tSize * tVal;
       double riskMoney = AccountInfoDouble(ACCOUNT_EQUITY) * DC_RISK / 100.0;
@@ -418,6 +467,14 @@ public:
      {
       if(eye.n < 20) return;   // data-hiccup guard: never touch a stale/empty
                                // rate array (the v2 out-of-range halt lesson)
+      // 5.8: a RECOVERED trade has no story, no falsifier and no invented
+      // duration - the broker's own SL/TP guard it, and the hands end it when
+      // the broker reports the closure. The bot never invents an exit for it.
+      if(f.recovered)
+        {
+         f.lastEvent = "recovered trade - broker stops guard it (no story to judge)";
+         return;
+        }
       int age = iBarShift(_Symbol, tf, f.born);
       // born is the signal candle, already closed when declared. It is not
       // one of the candles completed after the forecast became active.
@@ -527,8 +584,12 @@ public:
       string bl = (f.branch == "BASE" ? "B" : "A");   // the 5.5-FINAL row format
       string dw = (f.dirn > 0 ? "buy" : "sell");
       string tpPart = StringFormat("TP%.2f +$%.2f", f.tp, f.tpMoney);
-      f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s ~%db",
-                            bl, dw, f.entry, f.lots, f.sl, tpPart, f.durBars);
+      f.line = StringFormat("%s %s %.2f %.2f SL%.2f %s",
+                            bl, dw, f.entry, f.lots, f.sl, tpPart);
+      if(f.durBars > 0)
+         f.line += " ~" + IntegerToString(f.durBars) + "b";
+      if(f.recovered)                       // 5.8: honest label, like "(real)"
+         f.line += " (recovered)";
      }
   };
 #endif // DECISION_MQH

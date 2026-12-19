@@ -196,6 +196,8 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch4 polish v4.03 (from the user's FIRST LIVE SCREENSHOT) | **BUILT** - (1) WIDTH LAW upgraded: per-char width MEASURED once via TextGetSize (v2-proven API) with safe fallback to 10px - the fixed 8px guess cut real text on DPI-scaled Windows; cap 900->1100. (2) FLOW wording: a RANGE eye is now 'M15 flat while M5 ^' - 'against' is reserved for true opposition. |
 | Ch.5 THE DECISION | **APPROVED (7-amendment panel contract) + BUILT v5.00** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only)  - RECHECKED (different-way law): capture verified (every consumed Perception/Hunt field exact); law-vs-code audit fixed 9 deviations (row format "B sell ..." per 5.5-FINAL, ADX>25 strict per 5.2, chop veto added per 5.2 "kills momentum", HORIZON ENDED removed per 5.4 "no time prophecy" - live contracts end reactive only, PLAN words-not-numbers per amendment 1, SL-before-TP touch order per No-Promise, 5.3(b) session sanity note via Clock_SecondsLeft, dead code removed); behavioral sim (sim_decision_check.py, 66/66 PASS) found 2 more MQL bugs - fixed: money sign in TP/STOPPED events per the 5.5-FINAL format line, chandelier exit was dead code (trail seeded with the judging bar itself -> trail now the 12 bars BEFORE the judging close, bars 2..13); F7-oracle compile fix (post-merge): fireBar was a local of Update() but TryDeclare() read it - f.born now reads hunt.fireT (same value, proven by the call-site guard fireT==fireBar); a scope-aware per-function identifier check joins the standing verification set (the pooled-locals audit masked this error class) - v5.01 (user screen finding, approved): PLAN votes row names each instrument PASS/FAIL explicitly, and votes+grade are stored at vote time so REFUSED attempts show their true count (the user's gold screen caught a refused M30 displaying a false 0/5) - v5.02 (user approved): new input InpBypassRisk default false; when true it unhooks ONLY the min-lot money gate - the forecast declares at the broker minimum, PLAN/journal mark it loud ("RISK BYPASSED - min 0.01 = 2.3% of equity (user override)") so the exam can grade bypassed forecasts separately; the jury, chop veto, zero-distance sanity and the room gate are NOT bypassable; sim 78/78 - DEEP CHECK v5.02 (all green): bypass proven to touch ONLY the money gate (3 identifier occurrences; jury/veto/room segments clean), input default false, wiring arity + include order verified, versions synced, journal carries the bypass marking, balance/ASCII 10 files, sim 78/78; checker lesson recorded: literal-scan audits must strip comments but KEEP strings (the old strip dropped literals and could silently green-light string checks) - v5.03 (user approved after the FIRST LIVE forecast: a bypassed C 2/5 gold forecast ran and STOPPED -1R -$3.32): bypass wording shortened to fit the 1100px cap on high-DPI screens -> "BYPASSED min 0.01 = 6.8% eq (user)"; declare last-event now carries the grade + short bypass note; open items reported to the user: 5-PASS votes row (64 chars) clips 1 char, ALT tree row (74 chars) clips - proposals pending approval - v5.04 (user chose the format, not the shortening: "i liked above" on the full votes row): WIDTH LAW v2 - the panel caps to the real chart pixel width (ChartGetInteger CHART_WIDTH_IN_PIXELS, x0-aware for the secondary column, fallback 1100) instead of the fixed 1100 cap; every string byte-identical, votes 62ch=1115px and tree 73ch=1308px both fit a ~1900px chart - v5.05 PERSISTENCE LAW (user bug report: the forecast vanished on any chart-TF switch, even after returning): root cause = OnInit blindly re-Configured all engines on every chart change (MT5 keeps the EA loaded on REASON_CHARTCHANGE - globals survive, so we were erasing our own memory) + the out-of-range face dropped the forecast rows. Fix: OnDeinit records reason+symbol; OnInit restores (skips ALL Configure wipes) when reason==REASON_CHARTCHANGE && same symbol - symbol switches/input changes/fresh attaches still start clean; the OUT OF RANGE banner now sits ON TOP of the full live face (the engines run on their own clocks - only the chart moved); identity/clock moved before the TFAllowed gate so the banner face carries identity; restore is journaled (SYSTEM tag); fresh CLOCK row stays a birth record - RECONFIRMED (different-way): final code re-read line-by-line (OnDeinit records reason+symbol, OnInit consumes once, restore guard exact); the restore DECISION ported to the sim as an 8-case hand-computed truth table (TF switch same symbol = restore; symbol switch/input change/fresh attach/recompile/chart-close = clean) - 87/87 PASS; known honest corners: a fire in the exact second of a switch is not re-declared (one-bar cooldown), an input change deliberately re-reads the rules (forecast contracts belong to the inputs that made them) - v5.06 (USER CHALLENGE -> law amendment: "a forecast with entry/lot/SL/duration but no TP is a half-contract - if we know the duration the data must tell the target"): every forecast now carries a target. STRUCTURE stays first and boss (found swing wins, unmarked); when price has left all confirmed structure behind, the target is the ATR REACH - DC_REACH 5 x measured pace (5.3: the forecastable part is HOW FAST), falsifiable like any line, marked "target: ATR reach" on the PLAN so the exam grades structure-targets vs reach-targets separately; the ROOM GATE is armed in BOTH cases (S29: a reach vs wide 12.6 risk = 0.8R -> refused - no laundering); duration is now always true arithmetic (reach = exactly 2x5 = 10 - the ~10b lie becomes a computed truth); TP-react removed from the vocabulary; sim 94/94 (S28 sell-reach full hand numbers, S29 reach-vs-room refusal)
 
+| Ch.5.8 THE MEMORY (persistence law) | **BUILT v5.15, RE-AUDITED v5.16, HARDENED v5.17** (user bug report: a placed forecast/trade is lost when the terminal is closed and reopened, when the bot is removed from the chart and re-attached, or when the timeframe changes). ROOT CAUSE: the v5.05 memory was RAM-only (g_lastDeinit / g_lastSym), and MT5 keeps an EA in memory - globals intact - ONLY on a chart symbol/period change and an input change. Every other door (terminal start, remove, recompile, profile/template, account change) is a FULL reload that zeroes every program global, so the bot woke up with no forecast and no tickets - and the hands' retirement sweep then treated the still-open position as an orphan and closed it. FIX: Modules/State.mqh - one memory file per account+symbol+magic (Common\Files\AUTOBOT\state_<login>_<symbol>_<magic>.csv), written atomically (temp + FileMove) on every change (1s dirty-check) and in OnDeinit for every reason, read back in OnInit. Configure() now ALWAYS runs (a reload must rebuild handles) and carries no memory; the file is applied on top. A snapshot is applied only for the same format + symbol + login + input fingerprint (auto-trade, votes, bypass, magic base - the entry-exclusion TF and the secondary panel deliberately excluded) and only if younger than 7 PC days; a snapshot that can never be read again is erased, while one that merely does not apply (other market/account, changed inputs, older than 7 days) is refused and left on disk - refusing must never cost a good memory - and either way the reason is journaled. BROKER TRUTH OUTRANKS THE FILE: any our-magic position/order the memory does not know is ADOPTED as a 'recovered' forecast (broker entry/lots/SL/TP, no invented duration, row marked '(recovered)') on every heartbeat while connected - the hands may never close what they cannot prove they own; and OpenFor() adopts existing exposure instead of ever sending a second order. New input InpResetState (default false) forgets the memory on attach but still adopts live exposure. VERIFIED: sim_state_check.py 102/102 - format round trip, the restore decision across all lifecycle paths (+foreign symbol/account, changed rules, stale, corrupt, clock-went-backwards), the recovery rules, the four reported scenarios end to end with the OLD build reproduced as the failing case (trade swept) and the new one keeping it (restored / adopted), plus MQL source audits (save=load key symmetry 26+8+3, call order, save-after-read gate, deferred-load retry, every g_* global declared, no blind tick/heartbeat, no old hack); tests/test_state_mqh_cpp.py compiles the real State.mqh with C++ stubs and asserts a field-for-field save/wipe/load round trip (mutation-tested: any dropped field fails); sim_decision_check.py 121/121 (S27 rewritten to 5.8: recovered row has no invented duration, sentinels, declared rows byte-identical); tests/test_state_fingerprint_cpp.py compiles the real fingerprint function; v5.17 DEEP PASS: a poor-man's-compiler audit (sim_source_check.py: balance, ASCII, member resolution, call arity, undeclared identifiers, definition ordering, duplicates, panel row budget) proved clean and is itself mutation-proven 12/12 by tests/test_source_audit.py; it found a latent CRASH - the MAIN panel array was one row short of its own worst case (24/7 symbol on a non-M5/15/30 chart: 27 rows into 26 = "array out of range") - fixed with P_MAXROWS 34 + bounds guards in every composer, and a zero volume-step guard in the lot math) |
+
 ### 5.7 THE HANDS (user asked; approved with corrections) - v5.07
 
 THE COUPLING LAW (the user's own words, now code): the trade fully connects
@@ -403,7 +405,187 @@ risk 1% | plan expiry N=10 bars | SL buffer 0.3 ATR | horizon x2 |
 entry-on-close for the working branch, pending for the alt branch.
 | Chapters 4+ (to be named by the user's learning path) | EMPTY - will be written one question at a time |
 
+### 5.8 THE MEMORY (persistence law) - v5.15, re-audited in v5.16
+
+**The user's report (the law's reason):** "trade limit/open placed but user close
+terminal and reopen, user remove bot from chart and reattach, user change
+timeframe - for all cases autobot unable to find out running forecast and trade."
+That is a persistence failure, and it was total: after a reload the panel showed
+no forecast, the hands held no ticket, and - the dangerous part - the retirement
+sweep closed the live position it could no longer recognize.
+
+**Why v5.05 was not enough (the exact MT5 law):** an Expert Advisor does NOT go
+through a full reload on a chart symbol/period change or on an input change -
+global and static variables keep their values there. It DOES go through a full
+reload (fresh globals) on: launching the program, terminal start, template or
+profile switch, recompile, account change - and on remove/chart-close. v5.05
+kept the memory in RAM (g_lastDeinit + g_lastSym) and therefore covered exactly
+the one path where RAM survives. Every other path lost everything.
+
+**The memory (one owner, one file):**
+`Common\Files\AUTOBOT\state_<login>_<symbol>_<magic>.csv`, a flat key=value
+list (forecast fields per TF, tickets/posId/retry budget per TF, hunt fire
+memory, header). Written:
+- in `OnDeinit` for EVERY reason (the last moment the bot is alive), and
+- every heartbeat when the text changed (dirty check). Writes go to a temp file
+  and are moved into place (`FileMove`) so a crash never leaves half a line.
+
+Read once in `OnInit`, AFTER the engines are wired. `Configure()` now always
+runs and carries NO memory: a reload must rebuild the indicator handles, so
+reset-then-restore is the only order that works on every path.
+
+**The restore decision (5 conditions, all hand-graded):** same file format, same
+symbol, same login, same input fingerprint, age <= 7 PC days (a weekend plus a
+holiday). The fingerprint is the rules that give a contract its meaning -
+`auto-trade`, `votes required`, `risk bypass`, `magic base`. Deliberately NOT in
+it: the entry-exclusion TF (it gates new entries only) and the secondary panel
+(display only) - changing those never erases memory. A rejected snapshot is
+ERASED so it can never be resurrected by a later change of mind, and the reason
+is journaled (SYSTEM row) and printed.
+
+**Broker truth outranks the file (never abandon, never destroy):** on every
+heartbeat while connected, any position or resting order carrying our magic that
+the memory does not know is ADOPTED as a `recovered` forecast - the contract is
+what the position already carries (entry, lots, broker SL/TP), the story is
+unknown (no duration is invented; the death line is the broker stop), and the
+panel row says `(recovered)` exactly like trades say `(real)`, and a position
+without a broker stop is journaled as a WARNING (the bot reports it, it does not
+invent a stop). The hands then follow it like any live forecast - but with NO
+invented judgement: a recovered trade has no story to reverse, so it is never
+retired by an opposite opportunity, a trend flip, a sideways score, a
+chandelier, a structure line or an invented duration. Only broker truth
+(TP/SL/manual close) ends it. `OpenFor()` also adopts existing exposure
+before it ever sends an order, so a lost ticket can never become a duplicate.
+Disconnected = the bot guesses nothing: no adoption, no sweep.
+
+**New input:** `InpResetState` (default false) - forget the memory on attach
+without deleting files by hand; a running trade is still adopted from the
+broker.
+
+**The re-audit (same version, second pass - what it found):** the first build
+was re-read against the official MQL5 documentation and the source was
+re-checked line by line. Four real defects were found and fixed, none of them
+visible from the outside until the exact door was walked through:
+
+1. `FileMove(tmp, FILE_COMMON, fn, FILE_REWRITE)` was WRONG and would have
+   broken persistence on every single save. In `FileMove` the second argument
+   says where the SOURCE lives; the DESTINATION's folder comes from
+   `mode_flags`. Without `FILE_COMMON` in the flags the temp file would have
+   been moved into the terminal sandbox instead of `Common\Files\AUTOBOT`, so
+   the memory would have been written and never found again. Correct call:
+   `FileMove(tmp, FILE_COMMON, fn, FILE_COMMON|FILE_REWRITE)` (the documented
+   form in the MQL5 reference). Audit E6 now asserts that exact text.
+2. SAVE BEFORE READ (a data-loss hazard, not a bug yet): `OnInit` returns early
+   when the account is not connected/logged in, and `OnDeinit` then wrote a
+   snapshot of an all-zero bot over a perfectly good memory file. A memory is
+   now written only after it has been READ this session (`g_memRead`), and
+   `OnDeinit` says so plainly instead of pretending it saved.
+3. The load was deferred but never retried: a bot attached while the terminal
+   was still connecting would run the whole session with a clean start. Now
+   `MemoryLoad()` is the single entry point, `OnTimer` retries it on the first
+   heartbeat, and only then are exposure and the face reconciled - so the hands
+   never act on a half-known world.
+4. REFUSE, NEVER DESTROY: a snapshot whose fingerprint had changed, or one
+   older than 7 days, used to be erased. A wrong theory about inputs, or a PC
+   clock that jumped (a laptop waking up with a bad date), would then have cost
+   a real memory. Only a snapshot that can never be read again (empty, or a
+   format this version cannot parse) is erased; every other refusal leaves the
+   file on disk and just starts clean.
+
+5. A COMPILE-FATAL slip: the save gate was used in five places but the flag was
+   never declared (`g_memRead`). Nothing in the source-text checks noticed it -
+   a grep "does the guard exist" passes happily on an undeclared name. The
+   audit now proves every `g_*` global the program uses has a top-level
+   declaration (E35), and that check fails if the declaration is deleted.
+6. THE BLIND WINDOW: when the account is unknown at init the load is deferred,
+   and a *tick* could arrive before the first heartbeat - a tick that reaches
+   the decision engines and the hands with an empty memory, which is exactly
+   the sweep that closed the user's trade. `OnTick` now retries the load and
+   returns (market read, panel shown, nothing acted on) while the memory is
+   still unread; `OnTimer` does the same - no reconcile, no hands, no save
+   while blind. Audits E36/E37 pin the order of those statements.
+
+Also removed: an unused `vals` parameter in `State_Find` (real compilers warn;
+it is `State_Find(keys, k)` now).
+
+**How the re-audit was checked without MetaEditor:** `tests/test_state_mqh_cpp.py`
+compiles the ACTUAL text of `Modules/State.mqh` with g++ behind MQL-shaped stubs
+(in-memory file system, broker simulator) and then asserts the memory
+field-for-field: every persisted field of the three decisions, the three hands
+and the three hunts must come back byte-identical after a save -> wipe -> load,
+plus the dirty check, the fingerprint/login/age gates, the refuse-without-
+destroy rule, and adoption of a position and of a resting order. The harness was
+mutation-tested: deleting any one persisted field in the loader or the builder
+(dot.tries, .posid, .recovered, .prev, .firelvl, .death) makes it fail, naming
+the key and both values. That is the strongest mechanical proof available
+outside MetaEditor - and it is still not a MetaEditor F7 compile (no MQL5
+compiler exists in this sandbox), which stays the one check the user must run.
+
+**The second deep pass (v5.17) - what reading and machines each found.**
+The v5.16 re-audit was still mostly grep and reading. v5.17 added a real static
+audit (5.8b) and turned it on the whole repository. Two findings, one of them a
+crash:
+
+1. THE PANEL WAS ONE ROW SHORT - a latent crash, not a cosmetic bug. The MAIN
+   face array was `string rows[P_MAXROWS]` with P_MAXROWS = 26, and the worst
+   case is exactly 26 rows: brand 1 + market 1 + clock note 1 + 3 dividers +
+   TREND 6 + FORECAST 7 + AUTOTRADING 7, plus the "OUT OF RANGE" banner when the
+   chart is not M5/M15/M30. So on a 24/7 symbol (whose clock note is always
+   "24/7 market") attached to, say, an H1 chart, the panel wrote row 27 into a
+   26-row array: "array out of range" - MQL5 stops the EA. That is the user's
+   exact symptom ("the bot is gone") arriving by a completely different road
+   than the memory bug. Fixed: P_MAXROWS = 34 (worst case plus headroom) and
+   every composer now refuses to write past the array (`if(n + 7 > P_MAXROWS)
+   return;`), so a full panel drops rows instead of killing the program. The
+   audit now checks both invariants (budget + guard) on every run.
+2. A ZERO VOLUME-STEP would have divided the lot by zero (`MathFloor(risk /
+   lossPerLot / vStep)`) - inf, clamped to a nonsense size. The tick-fact gate
+   now also requires vStep > 0 and vMin > 0.
+
+**Known honest corners:** the memory is per account+symbol+magic, so one bot
+instance per symbol is the supported layout; a recovered forecast's duration and
+grade are genuinely unknown and are shown as unknown, not guessed.
+
 ---
+
+### 5.8b THE SOURCE AUDIT - a poor man's compiler (v5.17)
+
+THE PROBLEM IT SOLVES: there is no MQL5 compiler in the agent's sandbox. Every
+"verified" claim about the sources rests on ports (sim_*.py), C++ stubs
+(tests/*_cpp.py) or grep. All three can green-light a typo: the v5.16 pass found
+a flag used in five places and declared in none - a straight compile error - and
+the v5.15 pass found a FileMove that wrote to the wrong folder. Both were found
+by reading, not by any check.
+
+THE TOOL: `sim_source_check.py` parses the REAL sources in textual include order
+(include guards honoured, each module expanded exactly where its `#include`
+sits - so ordering bugs are visible) and checks:
+
+| check | what a violation means |
+|---|---|
+| balance | an unbalanced brace/paren/bracket - the file will not parse |
+| ascii | a non-ASCII byte in the file (MetaEditor mangles them silently) |
+| member | `x.field` where the class/struct has no such field (typos, renames) |
+| arity | a call to our own function/method with the wrong argument count |
+| undeclared | an identifier used inside a body that is not a param, local, member, global, macro or known built-in (`slott = a_slot;`) |
+| order | our macros/types used before their definition (the preprocessor is textual) or used but never defined at all |
+| dupe | the same function defined twice (MQL rejects it) |
+| panel | the face's row budget and the bounds guards (the v5.17 crash above) |
+
+NOT A COMPILE, AND THE CHARTER SAYS SO OUT LOUD: it checks names, shapes and
+ordering - not types, not the broker API, not runtime behaviour. A clean run
+raises confidence; it never replaces the user's F7.
+
+WHY IT CAN BE TRUSTED: a checker nobody has broken on purpose is decoration.
+`tests/test_source_audit.py` mutates a throwaway copy of the tree twelve ways -
+a renamed struct field, a misspelled access, two arity breaks, two undeclared
+identifiers, a macro that never exists, a lost closing brace, a non-ASCII dash,
+a duplicated function, a shrunk panel array and a removed bounds guard - and
+REQUIRES every one to be reported. If a mutation slips through, the test fails:
+the audit went blind where it claimed to see.
+
+CURRENT RESULT on the repository: 0 problems (99 function/method bodies, 63
+functions, 48 macros, 8 classes, 19 globals), 12/12 mutations caught.
 
 ## Chapter 2 - ARCHITECTURE: one brain, many files (the module decision)
 
