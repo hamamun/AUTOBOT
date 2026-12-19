@@ -37,10 +37,11 @@ struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", bran
 class CDecision {
 public:
  Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5";
- bool shouldExit=false; int calls=0;
+ bool shouldExit=false, rangeSignal=false; int calls=0;
  void ReadInstruments(CPerception&) {}
+ bool SidewaysReversal(CPerception&, int &score, string &detail) { score=80; detail="range"; return rangeSignal; }
  void RunLive(CPerception&,bool,bool) { if(shouldExit) { f.live=false; f.lastEvent="EXIT"; } }
- void Terminate(string reason) { f.live=false; f.lastEvent=reason; }
+ void Terminate(string reason) { reversalBar=bar; f.live=false; f.lastEvent=reason; }
  bool TryDeclare(CPerception&, CHunt &h) { calls++; f.live=true; f.dirn=h.fireBull?1:-1; return true; }
 ''' + method + retire_method + r'''
 };
@@ -59,6 +60,13 @@ int main() {
  CDecision z; z.f.live=true; z.RetireOnTradeClosed("manual");
  assert(!z.f.live && z.f.line.empty() && z.reversalBar==12);
  h.fireNow=true;h.fireT=11;z.Update(e,h,CS_OPEN,true,false,false);assert(z.calls==0);
+ // New range reversal retires once and blocks another declaration on this bar.
+ CDecision range;range.f.live=true;range.rangeSignal=true;e.v.dir=0;h.fireNow=false;
+ range.Update(e,h,CS_OPEN,true,false,false);assert(!range.f.live && range.f.line.empty() && range.reversalBar==12);
+ h.fireNow=true;h.fireT=11;range.Update(e,h,CS_OPEN,true,false,false);assert(range.calls==0);
+ // Existing opposite opportunity has precedence over a simultaneous range signal.
+ CDecision both;both.f.live=true;both.rangeSignal=true;h.fireBull=false;
+ both.Update(e,h,CS_OPEN,true,false,false);assert(both.f.lastEvent=="REVERSED: opposite opportunity");
  // moving into range alone does not close
  CDecision y; y.f.live=true; e.v.dir=0; h.fireNow=false; y.Update(e,h,CS_OPEN,true,false,false); assert(y.f.live);
 }

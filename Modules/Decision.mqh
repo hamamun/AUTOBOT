@@ -69,7 +69,9 @@ class CDecision
 public:
    ENUM_TIMEFRAMES tf;
    string   tfName;
-   int      hADX, hRSI;
+   int      hADX, hRSI, hBands, hCCI;
+   bool     reversalHandlesCreated;
+   double   rsiBuyLevel, rsiSellLevel;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    int      votesRequired; // minimum passing instrument votes (1..5)
    SForecast f;
@@ -82,6 +84,19 @@ public:
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       votesRequired = a_votesRequired;
+      string marketType = Identity_Classify(_Symbol);
+      bool selective = (marketType == "crypto" || marketType == "metals" || marketType == "energy");
+      rsiBuyLevel = (selective ? 30.0 : 35.0);
+      rsiSellLevel = (selective ? 70.0 : 65.0);
+      Print("AUTOBOT ", tfName, " RSI profile ", marketType, " ", rsiBuyLevel, "/", rsiSellLevel);
+      if(reversalHandlesCreated)
+        {
+         if(hBands != INVALID_HANDLE) IndicatorRelease(hBands);
+         if(hCCI != INVALID_HANDLE) IndicatorRelease(hCCI);
+        }
+      hBands = iBands(_Symbol, tf, 20, 0, 2.0, PRICE_CLOSE);
+      hCCI = iCCI(_Symbol, tf, 14, PRICE_TYPICAL);
+      reversalHandlesCreated = true;
       ZeroF();
       lastFireUsed = 0; reversalBar = 0; lastTrend = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -136,6 +151,47 @@ public:
       return(dirn > 0 ? ext - DC_CH_K*atr : ext + DC_CH_K*atr);
      }
 
+   // A fully closed-bar, additive range reversal. The score is a rule,
+   // not a probability. All three core conditions are mandatory.
+   bool SidewaysReversal(CPerception &eye, int &score, string &details)
+     {
+      score = 0; details = "";
+      if(!f.live || !eye.v.ready || eye.v.dir != 0 || eye.n < 3 ||
+         eye.r[1].time <= f.born || (f.dirn != 1 && f.dirn != -1) ||
+         hADX == INVALID_HANDLE || hBands == INVALID_HANDLE || hCCI == INVALID_HANDLE)
+         return(false);
+      double av[1], cci[2], upper[2], lower[2];
+      // CopyBuffer stores the oldest copied value first, regardless of series flags.
+      if(CopyBuffer(hADX, 0, 1, 1, av) != 1 ||
+         CopyBuffer(hCCI, 0, 1, 2, cci) != 2 ||
+         CopyBuffer(hBands, 1, 1, 2, upper) != 2 ||
+         CopyBuffer(hBands, 2, 1, 2, lower) != 2) return(false);
+      if(!MathIsValidNumber(av[0]) || av[0] == EMPTY_VALUE || av[0] < 0 ||
+         !MathIsValidNumber(cci[0]) || !MathIsValidNumber(cci[1]) ||
+         !MathIsValidNumber(upper[0]) || !MathIsValidNumber(upper[1]) ||
+         !MathIsValidNumber(lower[0]) || !MathIsValidNumber(lower[1]) ||
+         cci[0] == EMPTY_VALUE || cci[1] == EMPTY_VALUE ||
+         upper[0] == EMPTY_VALUE || upper[1] == EMPTY_VALUE ||
+         lower[0] == EMPTY_VALUE || lower[1] == EMPTY_VALUE) return(false);
+      double ceiling = (tf == PERIOD_M5 ? 20.0 : (tf == PERIOD_M15 ? 22.0 : 25.0));
+      if(av[0] >= ceiling) return(false);
+      bool touched = (f.dirn > 0 ? (eye.r[1].high >= upper[1] || eye.r[2].high >= upper[0]) :
+                                   (eye.r[1].low <= lower[1] || eye.r[2].low <= lower[0]));
+      bool inside = (f.dirn > 0 ? eye.r[1].close < upper[1] : eye.r[1].close > lower[1]);
+      bool crossed = (f.dirn > 0 ? (cci[0] >= 100 && cci[1] < 100) :
+                                   (cci[0] <= -100 && cci[1] > -100));
+      if(!touched || !inside || !crossed) return(false);
+      bool candle = (f.dirn > 0 ? eye.r[1].close < eye.r[1].open :
+                                  eye.r[1].close > eye.r[1].open);
+      score = (av[0] < 20 ? 20 : 10) + 25 + 35 + (candle ? 20 : 0);
+      details = "ADX=" + DoubleToString(av[0], 2) + " CCI=" +
+                DoubleToString(cci[0], 2) + "->" + DoubleToString(cci[1], 2) +
+                " bands=" + DoubleToString(lower[1], _Digits) + "/" +
+                DoubleToString(upper[1], _Digits) + " candle=" + (candle ? "yes" : "no") +
+                " score=" + IntegerToString(score);
+      return(score >= 80);
+     }
+
    //----------------------------------------------------------------
    // THE UPDATE - per tick; declarations and lifecycle on closed bars
    //----------------------------------------------------------------
@@ -172,6 +228,14 @@ public:
             return;
            }
          if(!f.live) return;
+         int rangeScore = 0; string rangeDetails = "";
+         if(SidewaysReversal(eye, rangeScore, rangeDetails))
+           {
+            Journal_Log("REVERSAL", tfName + " sideways reversal", rangeDetails);
+            Terminate("REVERSED: sideways score " + IntegerToString(rangeScore));
+            f.line = "";
+            return;
+           }
         }
 
       // Signals observed while cleanup is blocked must not be opened later
@@ -215,7 +279,7 @@ public:
       bool vADX   = (adx > DC_ADX_LVL && (bull ? pdi > mdi : mdi > pdi));
       bool vER    = (er >= DC_ER_LVL);
       bool vEMA   = (eye.v.dir == dirn);
-      bool vRSI   = (bull ? rsi <= 35 : rsi >= 65);   // exhaustion at edges
+      bool vRSI   = (bull ? rsi <= rsiBuyLevel : rsi >= rsiSellLevel);   // exhaustion at edges
       int votes = (vVol?1:0) + (vADX?1:0) + (vER?1:0) + (vEMA?1:0) + (vRSI?1:0);
       f.voteTxt = "vol " + (vVol?"PASS":"FAIL") + " adx " + (vADX?"PASS":"FAIL") +
                   " er " + (vER?"PASS":"FAIL") + " ema " + (vEMA?"PASS":"FAIL") +
