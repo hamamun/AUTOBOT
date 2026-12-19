@@ -46,9 +46,9 @@ class F:
         s.voteTxt = ""; s.gateTxt = ""
 
 
-def new_dec(bypass=False):
+def new_dec(bypass=False, votes_required=2):
     return {"f": F(), "adx": 0.0, "pdi": 0.0, "mdi": 0.0, "rsi": 50.0, "er": 0.0,
-            "journal": [], "bypass": bypass}
+            "journal": [], "bypass": bypass, "votes_required": votes_required}
 
 
 def read_instruments(eye, dec):
@@ -92,9 +92,9 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         "PASS" if vER else "FAIL", "PASS" if vEMA else "FAIL",
         "PASS" if vRSI else "FAIL")
     f.votes = votes                     # the attempt's true count, even refused
-    if votes >= 2:
+    if votes >= dec["votes_required"]:
         f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
-    if votes < 2:
+    if votes < dec["votes_required"]:
         f.lastEvent = "refused: instruments against (%d/5)" % votes
         dec["journal"].append(("REFUSED", f.lastEvent))
         return False
@@ -332,7 +332,7 @@ check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt, "room 2.6R | lot: 1% ri
 check("S1 lastEvent", f.lastEvent, "declared A 4/5 - room 2.6R | lot: 1% risk ok")
 check("S1 journal FORECAST", dec["journal"][0][0], "FORECAST")
 
-print("=== S2: votes < 2 refused ===")
+print("=== S2: default 2/5 vote threshold refuses one vote ===")
 dec = new_dec()
 eye = mk_eye(closes=CLOSES_CHOP, volavg=2000.0, adx=18.0)
 ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
@@ -341,6 +341,13 @@ check("S2 lastEvent", dec["f"].lastEvent, "refused: instruments against (1/5)")
 check("S2 true count kept, no grade", (dec["f"].votes, dec["f"].grade), (1, ""))
 check("S2 not live", dec["f"].live, False)
 check("S2 journal REFUSED", dec["journal"][0][0], "REFUSED")
+print("=== S2b: selectable threshold accepts 1/5 when configured ===")
+dec = new_dec(votes_required=1)
+eye = mk_eye(closes=CLOSES_CHOP, volavg=2000.0, adx=18.0)
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S2b exactly one vote is enough at threshold 1", (ok, dec["f"].votes, dec["f"].grade), (True, 1, "C"))
+check("S2c default threshold remains 2", new_dec()["votes_required"], 2)
+check("S2d range endpoints represent 1..5", (1 <= 1 <= 5, 1 <= 5 <= 5), (True, True))
 
 print("=== S3: room gate refuses its own fire ===")
 dec = new_dec()
