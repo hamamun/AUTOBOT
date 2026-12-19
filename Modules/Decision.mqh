@@ -70,13 +70,15 @@ public:
    string   tfName;
    int      hADX, hRSI;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
+   int      votesRequired; // minimum passing instrument votes (1..5)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, int a_votesRequired)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
+      votesRequired = a_votesRequired;
       ZeroF();
       lastFireUsed = 0;
       hADX = iADX(_Symbol, tf, 14);
@@ -181,9 +183,9 @@ public:
                   " er " + (vER?"PASS":"FAIL") + " ema " + (vEMA?"PASS":"FAIL") +
                   " rsi " + (vRSI?"PASS":"FAIL");
       f.votes = votes;                        // the attempt's true count, even refused
-      if(votes >= 2)                          // a grade exists only from 2 votes up
+      if(votes >= votesRequired)              // grade scale reflects the total evidence
          f.grade = (votes >= 4 ? "A" : (votes == 3 ? "B" : "C"));
-      if(votes < 2)
+      if(votes < votesRequired)
         {
          f.lastEvent = "refused: instruments against (" + IntegerToString(votes) + "/5)";
          return(false);

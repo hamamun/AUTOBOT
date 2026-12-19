@@ -36,6 +36,7 @@
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
+input int  InpVotesRequired  = 2;       // minimum supporting votes required to declare a forecast (1-5)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
@@ -246,6 +247,12 @@ void JournalIdentityDaily()
 
 int OnInit()
   {
+   if(InpVotesRequired < 1 || InpVotesRequired > 5)
+     {
+      Print("AUTOBOT: InpVotesRequired must be from 1 to 5.");
+      return(INIT_PARAMETERS_INCORRECT);
+     }
+
    // PERSISTENCE LAW (the user's rule): a chart timeframe switch must not
    // erase the bot's memory. MT5 keeps the EA loaded on chart changes -
    // globals survive - so on REASON_CHARTCHANGE with the SAME symbol we
@@ -263,9 +270,9 @@ int OnInit()
       g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
       g_hunt[1].Configure(PERIOD_M15, "M15", 1);
       g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk);
-      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk);
-      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk);
+      g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpVotesRequired);
+      g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpVotesRequired);
+      g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpVotesRequired);
       g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
       g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
       g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
