@@ -56,7 +56,8 @@ struct SForecast
    double   death;        // the story-death line (the falsifier)
    datetime born;
    int      durBars;
-   bool     trigged;      // ALT: the pending has been touched
+   bool     trigged;      // ALT: entry has been confirmed
+   bool     quoteTriggered; // ALT confirmed hypothetically in advisor mode
    string   line;         // the MAIN FORECAST row
    string   lastEvent;    // the MAIN last-event row
    string   treeTxt;      // the tree in WORDS (amendment 1: no numbers on the PLAN)
@@ -73,6 +74,8 @@ public:
    int      votesRequired; // minimum passing instrument votes (1..5)
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
+   datetime reversalBar;     // current bar when reversal was detected
+   int lastTrend;            // last observed trend while forecast is live
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, int a_votesRequired)
@@ -80,7 +83,7 @@ public:
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       votesRequired = a_votesRequired;
       ZeroF();
-      lastFireUsed = 0;
+      lastFireUsed = 0; reversalBar = 0; lastTrend = 0;
       hADX = iADX(_Symbol, tf, 14);
       hRSI = iRSI(_Symbol, tf, 14, PRICE_CLOSE);
      }
@@ -90,7 +93,7 @@ public:
       f.live = false; f.dirn = 0; f.branch = ""; f.grade = ""; f.votes = 0;
       f.entry = 0; f.sl = 0; f.tp = 0; f.lots = 0; f.riskDist = 0;
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
-      f.trigged = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
+      f.trigged = false; f.quoteTriggered = false; f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
      }
 
@@ -136,29 +139,64 @@ public:
    //----------------------------------------------------------------
    // THE UPDATE - per tick; declarations and lifecycle on closed bars
    //----------------------------------------------------------------
-   void Update(CPerception &eye, CHunt &hunt, EClockState clk)
+   void Update(CPerception &eye, CHunt &hunt, EClockState clk, bool canDeclare,
+               bool brokerTracksEntry, bool brokerFilled)
      {
-      if(!eye.v.ready) { if(f.live) RunLive(eye); return; }
+      if(!eye.v.ready) { if(f.live) RunLive(eye, brokerTracksEntry, brokerFilled); return; }
       if(clk == CS_CLOSED) return;
 
       ReadInstruments(eye);
 
-      //--- declaration: a fire on the last closed bar, not yet consumed
       datetime fireBar = eye.r[1].time;
-      if(!f.live && hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
+      datetime currentBar = iTime(_Symbol, tf, 0);
+      // A qualified opposite forecast necessarily starts with an opposite
+      // opportunity; the opportunity itself is sufficient to retire.
+      if(f.live)
+        {
+         bool oppositeFire = hunt.fireNow && hunt.fireT == fireBar &&
+                             (hunt.fireBull ? 1 : -1) == -f.dirn;
+         bool trendFlip = eye.v.dir != 0 && eye.v.dir == -f.dirn &&
+                          eye.v.dir != lastTrend;
+         lastTrend = eye.v.dir;
+         // Keep existing stop/target/exit precedence, but still block this
+         // candle when a reversal happens at the same time as another exit.
+         RunLive(eye, brokerTracksEntry, brokerFilled);
+         if(oppositeFire || trendFlip)
+           {
+            reversalBar = currentBar;
+            if(oppositeFire) lastFireUsed = fireBar;
+            if(f.live)
+               Terminate(oppositeFire ? "REVERSED: opposite opportunity" :
+                                        "REVERSED: opposite trend");
+            f.line = "";
+            return;
+           }
+         if(!f.live) return;
+        }
+
+      // Signals observed while cleanup is blocked must not be opened later
+      // in the same bar after their original decision time has passed.
+      if(!f.live && !canDeclare && hunt.fireNow && hunt.fireT == fireBar)
+         lastFireUsed = fireBar;
+
+      // Never declare on the bar where a reversal was detected or until
+      // the previous broker exposure has been reconciled.
+      if(!f.live && canDeclare && currentBar != 0 && currentBar != reversalBar &&
+         hunt.fireNow && hunt.fireT == fireBar && lastFireUsed != fireBar)
         {
          lastFireUsed = fireBar;
          if(TryDeclare(eye, hunt))
+           {
+            lastTrend = eye.v.dir;
             Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
                         f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
                         "/5]", f.voteTxt + " | " + f.gateTxt);
+           }
          else if(f.lastEvent != "")
             Journal_Log("REFUSED", tfName + ": " + f.lastEvent, "the gate refused its own fire");
          return;
         }
 
-      //--- lifecycle: the eye never leaves the chart
-      if(f.live) RunLive(eye);
      }
 
    //----------------------------------------------------------------
@@ -291,6 +329,7 @@ public:
       //--- declare (votes + grade were stored when the jury voted)
       f.live = true; f.dirn = dirn;
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
+      f.quoteTriggered = false;
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
       f.riskDist = risk; f.oneRmoney = oneRm; f.tpMoney = tpM;
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
@@ -311,12 +350,14 @@ public:
    //----------------------------------------------------------------
    // THE LIVE EYE - withdrawal, touches, exits, expiry, running state
    //----------------------------------------------------------------
-   void RunLive(CPerception &eye)
+   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)
      {
       if(eye.n < 20) return;   // data-hiccup guard: never touch a stale/empty
                                // rate array (the v2 out-of-range halt lesson)
-      double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
       int age = iBarShift(_Symbol, tf, f.born);
+      // born is the signal candle, already closed when declared. It is not
+      // one of the candles completed after the forecast became active.
+      int completed = (age > 0 ? age - 1 : 0);
       double c1 = eye.r[1].close;
       double curR = (f.riskDist > 0 ? (f.entry - c1)*f.dirn/f.riskDist : 0);
 
@@ -333,7 +374,7 @@ public:
       if(f.tp > 0 && ((f.dirn < 0 && eye.r[0].low <= f.tp) || (f.dirn > 0 && eye.r[0].high >= f.tp)))
         {
          Terminate("TP REACHED +$" + DoubleToString(f.tpMoney, 2) +
-                   " in " + IntegerToString(age) + " bars (forecast ~" +
+                   " in " + IntegerToString(completed) + " bars (forecast ~" +
                    IntegerToString(f.durBars) + ")");
          return;
         }
@@ -351,28 +392,66 @@ public:
          return;
         }
 
-      //--- ALT trigger: the pending re-kiss (real-time price fact)
-      if(f.branch == "ALT" && !f.trigged &&
-         ((f.dirn < 0 && eye.r[0].low <= f.entry) || (f.dirn > 0 && eye.r[0].high >= f.entry)))
+      // Retire at the close of the estimated number of active candles.
+      // Do not reuse a signal in the candle where expiry was detected.
+      if(age > 0 && f.durBars > 0 && completed >= f.durBars)
         {
-         f.trigged = true;
-         f.lastEvent = "TRIGGERED at pending - contract live";
+         reversalBar = iTime(_Symbol, tf, 0);
+         Terminate("EXPIRED duration (" + IntegerToString(completed) + "/" +
+                   IntegerToString(f.durBars) + " completed bars)");
+         f.line = "";
          return;
         }
 
-      //--- expiry: ONLY the pending that never re-kissed dies by the
-      //    clock (plan expiry, 5.4). A live contract ends reactive -
-      //    never by time ("no time prophecy"); running x may pass y
-      if(f.branch == "ALT" && !f.trigged && age >= DC_EXPIRY)
+      // An actual automatic entry is triggered only when MT5 shows the
+      // matching filled position. In advisor mode, use the executable side
+      // of the current quote (ask for buy limits, bid for sell limits).
+      if(f.branch == "ALT" && !f.trigged)
+        {
+         bool entryConfirmed = false;
+         if(brokerTracksEntry)
+            entryConfirmed = brokerFilled;
+         else
+           {
+            MqlTick tick;
+            if(SymbolInfoTick(_Symbol, tick))
+               entryConfirmed = (f.dirn > 0 ? (tick.ask > 0 && tick.ask <= f.entry) :
+                                              (tick.bid > 0 && tick.bid >= f.entry));
+           }
+         if(entryConfirmed)
+           {
+            f.trigged = true;
+            f.quoteTriggered = !brokerTracksEntry;
+            f.lastEvent = (brokerTracksEntry ? "TRIGGERED - broker fill confirmed" :
+                                             "TRIGGERED - entry quote reached (advisor)");
+            return;
+           }
+        }
+
+      //--- The existing 10-bar expiry for an unfilled ALT also remains.
+      //    It may occur before the estimated-duration expiry.
+      if(f.branch == "ALT" && !f.trigged && completed >= DC_EXPIRY)
         { Terminate("EXPIRED untriggered (" + IntegerToString(DC_EXPIRY) + " bars)"); return; }
 
       //--- the running state (real time, every closed bar)
-      f.lastEvent = "running " + IntegerToString(age) + "/" + IntegerToString(f.durBars) +
+      f.lastEvent = "running " + IntegerToString(completed) + "/" + IntegerToString(f.durBars) +
                     "b " + (curR >= 0 ? "+" : "") + DoubleToString(curR, 2) + "R";
+     }
+
+   // A confirmed broker-side closure ends the same forecast as well.
+   // Hold new declarations until a later candle, just like a reversal.
+   void RetireOnTradeClosed(string reason)
+     {
+      if(!f.live) return;
+      reversalBar = iTime(_Symbol, tf, 0);
+      Terminate("TRADE CLOSED: " + reason);
+      f.line = "";
      }
 
    void Terminate(string ev)
      {
+      // A retired forecast must not be replaced during this same candle.
+      reversalBar = iTime(_Symbol, tf, 0);
       f.live = false;
       f.lastEvent = ev;
       Journal_Log("EVENT", tfName + " " + ev, "forecast " + f.branch + "/" + f.grade +

@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.07"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.13"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -33,9 +33,20 @@
 #include "Modules/Decision.mqh"    // needs Hunt + Perception (both above) - Ch5
 #include "Modules/Hands.mqh"       // needs Decision (the forecasts) + <Trade\Trade.mqh> - Ch5.7
 
+// One timeframe may be excluded from new automatic entries. Forecasts
+// and management of existing positions/orders continue normally.
+enum EBlockedTradeTF
+  {
+   BLOCK_TF_NONE = 0, // None
+   BLOCK_TF_M5   = 1, // M5
+   BLOCK_TF_M15  = 2, // M15
+   BLOCK_TF_M30  = 3  // M30
+  };
+
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
+input EBlockedTradeTF InpAutoTradingNotAllowedTF = BLOCK_TF_NONE; // Autotrading not allowed TF
 input int  InpVotesRequired  = 2;       // minimum supporting votes required to declare a forecast (1-5)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
@@ -51,6 +62,16 @@ CDecision   g_dec[3];            // Ch5: one decision engine per working TF
 //--------------------------------------------------------------------
 int    g_lastDeinit = -1;     // the previous OnDeinit reason (persistence law)
 string g_lastSym    = "";    // and the symbol it happened on
+// Preserve state when ONLY the new entry-exclusion input changes.
+bool g_savedInputs = false;
+bool g_prevSecondary = false, g_prevBypass = false, g_prevAuto = false;
+int g_prevVotes = 0;
+long g_prevMagic = 0;
+
+bool TradingEntryAllowed(int slot)
+  {
+   return((int)InpAutoTradingNotAllowedTF != slot + 1);
+  }
 
 bool TFAllowed()
   {
@@ -259,7 +280,12 @@ int OnInit()
    // skip every Configure wipe and resume with eyes, hunts and the live
    // FORECAST intact. A symbol switch or a fresh attach starts clean
    // (a forecast belongs to one market; an input change needs re-read).
-   bool restore = (g_lastDeinit == REASON_CHARTCHANGE && g_lastSym == _Symbol);
+   bool sameSymbol = (g_lastSym == _Symbol);
+   bool entryFilterOnly = (g_lastDeinit == REASON_PARAMETERS && sameSymbol &&
+                           g_savedInputs && g_prevSecondary == InpSecondaryPanel &&
+                           g_prevBypass == InpBypassRisk && g_prevAuto == InpAutoTrade &&
+                           g_prevVotes == InpVotesRequired && g_prevMagic == InpMagicBase);
+   bool restore = (g_lastDeinit == REASON_CHARTCHANGE && sameSymbol) || entryFilterOnly;
    g_lastDeinit = -1;                       // consume once
    if(!restore)
      {
@@ -279,10 +305,18 @@ int OnInit()
      }
    else
      {
-      Print("AUTOBOT v", AB_VER, " chart switch - state restored (forecast kept, hands keep their tickets).");
-      Journal_Log("SYSTEM", "chart TF switch - state restored, forecast kept",
-                  "the persistence law: the eye never leaves the chart");
+      Print("AUTOBOT v", AB_VER, " state restored (forecasts and tickets kept).");
+      Journal_Log("SYSTEM", entryFilterOnly ? "entry filter changed - state restored" :
+                                            "chart TF switch - state restored",
+                  "existing forecasts and trades remain managed");
      }
+
+   // The filter only gates new entries; do not disable the hands, since
+   // they must continue to manage and close already existing exposure.
+   for(int i=0; i<3; i++) g_hands[i].entriesAllowed = TradingEntryAllowed(i);
+   g_prevSecondary = InpSecondaryPanel; g_prevBypass = InpBypassRisk;
+   g_prevAuto = InpAutoTrade; g_prevVotes = InpVotesRequired;
+   g_prevMagic = InpMagicBase; g_savedInputs = true;
 
    if(!Identity_Build(g_id))
       Print("AUTOBOT: identity facts incomplete (tick size/value zero) - continuing honestly");
@@ -340,9 +374,12 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    g_hunt[1].Update(g_eye[1], g_eye[0], g_eye[2], g_eye[3], g_clkState);
    g_hunt[2].Update(g_eye[2], g_eye[0], g_eye[1], g_eye[3], g_clkState);
    // Ch5: the decision turns fires into validated forecasts (advisor only)
-   g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState);
-   g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState);
-   g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState);
+   g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState, g_hands[0].CanDeclare(),
+                   g_hands[0].BrokerTracksEntry(), g_hands[0].HasConfirmedPosition(g_dec[0].f.dirn));
+   g_dec[1].Update(g_eye[1], g_hunt[1], g_clkState, g_hands[1].CanDeclare(),
+                   g_hands[1].BrokerTracksEntry(), g_hands[1].HasConfirmedPosition(g_dec[1].f.dirn));
+   g_dec[2].Update(g_eye[2], g_hunt[2], g_clkState, g_hands[2].CanDeclare(),
+                   g_hands[2].BrokerTracksEntry(), g_hands[2].HasConfirmedPosition(g_dec[2].f.dirn));
    // Ch5.7: the hands act ONLY on the live declared forecasts above
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);

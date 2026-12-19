@@ -39,12 +39,14 @@ public:
    string   tfName;
    long     magic;
    bool     enabled;        // the master input
+   bool     entriesAllowed; // this timeframe is not excluded from new entries
    bool     hedgeOK;        // hedging account?
    string   line;           // the AUTOTRADING row ("" = blank)
    string   lastEvent;      // the trade event row
    ulong    ticket;         // open position ticket (0 = none)
    ulong    pendTicket;     // pending order ticket (0 = none)
    long     posId;          // position identifier (history lookups)
+   bool     placementUnconfirmed; // fail closed if broker outcome is uncertain
    bool     prevLive;       // the forecast's life sign last update
    int      tries;          // attempts spent on the current forecast
    datetime lastTryBar;     // one attempt per closed bar
@@ -56,6 +58,7 @@ public:
       slot = a_slot; tfName = a_name; magic = a_magic; enabled = a_enabled;
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
+      entriesAllowed = true; placementUnconfirmed = false;
       prevLive = false; tries = 0; lastTryBar = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
@@ -64,8 +67,73 @@ public:
       if((fm & SYMBOL_FILLING_FOK) != 0)      trade.SetTypeFilling(ORDER_FILLING_FOK);
       else if((fm & SYMBOL_FILLING_IOC) != 0) trade.SetTypeFilling(ORDER_FILLING_IOC);
       else                                    trade.SetTypeFilling(ORDER_FILLING_RETURN);
-      hedgeOK = ((ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE)
-                 == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+      // Record the exact startup reading used by the existing safety gate.
+      // Do not infer that every non-hedging value means a netting account.
+      ResetLastError();
+      long accountMode = AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+      int accountModeError = GetLastError();
+      hedgeOK = ((ENUM_ACCOUNT_MARGIN_MODE)accountMode == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+      string modeName = EnumToString((ENUM_ACCOUNT_MARGIN_MODE)accountMode);
+      string accountCheck = tfName + " account mode=" + modeName +
+                            " raw=" + IntegerToString(accountMode) +
+                            " error=" + IntegerToString(accountModeError) +
+                            " hedging=" + (hedgeOK ? "yes" : "no") +
+                            " autotrade=" + (enabled ? "on" : "off") +
+                            " version=" + AB_VER;
+      Print("AUTOBOT: ", accountCheck);
+      Journal_Log("ACCOUNT_CHECK", accountCheck,
+                  "startup reading used by hedging safety gate; error 0 means no error recorded");
+     }
+
+   // A fresh forecast must never inherit an earlier same-symbol/TF trade.
+   bool HasExposure()
+     {
+      for(int i=PositionsTotal()-1; i>=0; i--)
+        {
+         ulong t = PositionGetTicket(i);
+         if(t != 0 && PositionGetString(POSITION_SYMBOL) == _Symbol &&
+            PositionGetInteger(POSITION_MAGIC) == magic) return(true);
+        }
+      for(int i=OrdersTotal()-1; i>=0; i--)
+        {
+         ulong t = OrderGetTicket(i);
+         if(t != 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+            OrderGetInteger(ORDER_MAGIC) == magic) return(true);
+        }
+      return(false);
+     }
+
+   // Actual automatic entries require a broker-visible position before
+   // the ALT forecast is marked filled. Excluded/advisor timeframes with
+   // no outstanding exposure use the hypothetical quote instead.
+   bool BrokerTracksEntry()
+     {
+      if(!enabled || !hedgeOK) return(false);
+      return(entriesAllowed || ticket != 0 || pendTicket != 0 ||
+             placementUnconfirmed || HasExposure());
+     }
+
+   bool HasConfirmedPosition(int dirn)
+     {
+      if(!TerminalInfoInteger(TERMINAL_CONNECTED) || dirn == 0) return(false);
+      for(int i=PositionsTotal()-1; i>=0; i--)
+        {
+         ulong t = PositionGetTicket(i);
+         if(t == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
+            PositionGetInteger(POSITION_MAGIC) != magic) continue;
+         long type = PositionGetInteger(POSITION_TYPE);
+         if((dirn > 0 && type == POSITION_TYPE_BUY) ||
+            (dirn < 0 && type == POSITION_TYPE_SELL)) return(true);
+        }
+      return(false);
+     }
+
+   bool CanDeclare()
+     {
+      if(!enabled) return(true); // advisor-only forecasts remain available
+      if(!TerminalInfoInteger(TERMINAL_CONNECTED) || placementUnconfirmed ||
+         ticket != 0 || pendTicket != 0) return(false);
+      return(!HasExposure());
      }
 
    //----------------------------------------------------------------
@@ -92,73 +160,143 @@ public:
          return;
         }
 
+      if(!TerminalInfoInteger(TERMINAL_CONNECTED))
+        {
+         lastEvent = "trade: connection unavailable - broker state unconfirmed";
+         return;
+        }
       if(clk != CS_CLOSED)
         {
-         //--- a pending may have filled (order gone -> adopt the position)
+         // Resolve a submitted order only from broker-visible evidence.
+         if(placementUnconfirmed && HasExposure())
+           {
+            placementUnconfirmed = false;
+            AdoptPosition(dec, "broker confirmed");
+            if(ticket == 0)
+               for(int i=OrdersTotal()-1; i>=0; i--)
+                 {
+                  ulong t = OrderGetTicket(i);
+                  if(t != 0 && OrderGetString(ORDER_SYMBOL) == _Symbol &&
+                     OrderGetInteger(ORDER_MAGIC) == magic) { pendTicket = t; break; }
+                 }
+           }
+         // Reconcile disappeared orders before opening anything else.
+         // An unfilled cancellation/expiry retires the matching forecast;
+         // a fill is adopted, never mistaken for a cancellation.
          if(pendTicket > 0 && !OrderSelect(pendTicket))
            {
-            pendTicket = 0;
-            AdoptPosition(dec, "pending filled");
+            ulong missing = pendTicket;
+            bool known = HistoryOrderSelect(missing);
+            long state = (known ? HistoryOrderGetInteger(missing, ORDER_STATE) : -1);
+            long pendingPosId = (known ? HistoryOrderGetInteger(missing, ORDER_POSITION_ID) : 0);
+            if(known && (state == ORDER_STATE_CANCELED || state == ORDER_STATE_EXPIRED ||
+                         state == ORDER_STATE_REJECTED))
+              {
+               pendTicket = 0;
+               AdoptPosition(dec, "pending partially filled");
+               dec.RetireOnTradeClosed("pending order canceled or expired");
+               lastEvent = "trade: pending order closed - forecast retired";
+               Journal_Log("TRADE", tfName + " pending closed", "matching forecast retired");
+              }
+            else
+              {
+               AdoptPosition(dec, "pending filled");
+               if(known && state == ORDER_STATE_FILLED && ticket > 0)
+                  pendTicket = 0;
+               else if(known && state == ORDER_STATE_FILLED && pendingPosId > 0 &&
+                       HasClosingDeal(pendingPosId))
+                 {
+                  pendTicket = 0;
+                  dec.RetireOnTradeClosed("filled position closed");
+                  lastEvent = "trade: filled position closed - forecast retired";
+                  Journal_Log("TRADE", tfName + " filled position closed", "matching forecast retired");
+                 }
+               else
+                  lastEvent = "trade: pending outcome unconfirmed - waiting for broker";
+              }
            }
+
+         // Position closure must be processed before OpenFor: otherwise a
+         // manually/broker-closed trade could be reopened for the old forecast.
+         if(ticket > 0 && !PositionSelectByTicket(ticket))
+            OnPositionGone(dec);
 
          //--- THE COUPLING: birth opens; retirement closes (below)
          if(dec.f.live)
            {
-            if(ticket == 0 && pendTicket == 0) OpenFor(dec);
-            else if(ticket > 0)                SyncStops(dec);
+            if(ticket == 0 && pendTicket == 0 && !placementUnconfirmed)
+              {
+               if(!entriesAllowed)
+                  lastEvent = "hands: new entries disabled for " + tfName;
+               else if(dec.f.branch == "ALT" && dec.f.trigged && dec.f.quoteTriggered)
+                  lastEvent = "hands: advisor-only entry passed - wait for fresh forecast";
+               else
+                  OpenFor(dec);
+              }
+            else if(ticket > 0) SyncStops(dec);
            }
          else
            {
-            //--- THE RETIREMENT SWEEP (the strongest form of the safety
-            //    net): with no live forecast, NO trade of ours may exist
-            //    - tracked or not. An orphan left by a clean start is
-            //    still ours and still illegal; the broker's own SL/TP
-            //    close is caught by the found-flag and reported from
-            //    the deal history - the truth is never lost.
-            bool found = false;
+            // Cancel pending orders first: they can fill during retirement.
+            for(int i=OrdersTotal()-1; i>=0; i--)
+              {
+               ulong t = OrderGetTicket(i);
+               if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+                  OrderGetInteger(ORDER_MAGIC) != magic) continue;
+               bool sent = trade.OrderDelete(t);
+               uint rc = trade.ResultRetcode();
+               if(sent && rc == TRADE_RETCODE_DONE && !OrderSelect(t))
+                 {
+                  lastEvent = "trade: pending cancellation confirmed";
+                  Journal_Log("TRADE", tfName + " pending cancellation confirmed", "forecast retired");
+                 }
+               else
+                 {
+                  // A missing order may have filled while cancellation was
+                  // in flight. Block new entries until the broker outcome is
+                  // visible instead of treating disappearance as cancellation.
+                  if(!OrderSelect(t))
+                    {
+                     bool known = HistoryOrderSelect(t);
+                     long state = (known ? HistoryOrderGetInteger(t, ORDER_STATE) : -1);
+                     if(!known || state == ORDER_STATE_FILLED || state == ORDER_STATE_PARTIAL)
+                        placementUnconfirmed = true;
+                    }
+                  lastEvent = "trade: cancel unconfirmed " + IntegerToString((int)rc);
+                  Journal_Log("TRADE", tfName + " cancel unconfirmed " + IntegerToString((int)rc),
+                              "will recheck and retry while order exists");
+                 }
+              }
+            // Scan positions after cancellations so fills are also closed.
             for(int i=PositionsTotal()-1; i>=0; i--)
               {
                ulong t = PositionGetTicket(i);
-               if(t == 0) continue;
-               if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-               if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
-               if(t == ticket) found = true;
+               if(t == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
+                  PositionGetInteger(POSITION_MAGIC) != magic) continue;
                long pid = (long)PositionGetInteger(POSITION_IDENTIFIER);
-               if(trade.PositionClose(t))
+               bool sent = trade.PositionClose(t);
+               uint rc = trade.ResultRetcode();
+               if(sent && rc == TRADE_RETCODE_DONE && !PositionSelectByTicket(t))
                  {
-                  lastEvent = "trade: CLOSED by the forecast (forecast retired)";
+                  lastEvent = "trade: close confirmed (forecast retired)";
                   JournalClosed(pid, "forecast retired");
                  }
                else
                  {
-                  lastEvent = "trade: close FAILED " + IntegerToString((int)trade.ResultRetcode()) +
-                              " (" + trade.ResultRetcodeDescription() + ")";
-                  Journal_Log("TRADE", tfName + " close failed: " +
-                              IntegerToString((int)trade.ResultRetcode()), "retry on the next update");
+                  lastEvent = "trade: close unconfirmed " + IntegerToString((int)rc);
+                  Journal_Log("TRADE", tfName + " close unconfirmed " + IntegerToString((int)rc),
+                              "will recheck and retry while position exists");
                  }
               }
-            bool foundP = false;
-            for(int i=OrdersTotal()-1; i>=0; i--)
-              {
-               ulong t = OrderGetTicket(i);
-               if(t == 0) continue;
-               if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
-               if(OrderGetInteger(ORDER_MAGIC) != magic)   continue;
-               if(t == pendTicket) foundP = true;
-               if(trade.OrderDelete(t))
-                  lastEvent = "trade: pending canceled (forecast retired)";
-               else
-                  lastEvent = "trade: cancel FAILED " + IntegerToString((int)trade.ResultRetcode()) +
-                              " (" + trade.ResultRetcodeDescription() + ")";
-              }
-            if(ticket > 0 && !found)     OnPositionGone();   // the broker beat us to it
-            if(pendTicket > 0 && !foundP) pendTicket = 0;    // vanished: filled->adopt above, or gone
-            ticket = 0; posId = 0; pendTicket = 0;
+            // Never discard a ticket while its broker-side item still exists.
+            if(ticket > 0 && !PositionSelectByTicket(ticket)) OnPositionGone(dec);
+            // A missing pending ticket is retained until history confirms its
+            // final state; the next update performs that reconciliation.
            }
 
          //--- did the position vanish broker-side (TP/SL/manual)?
          if(ticket > 0 && !PositionSelectByTicket(ticket))
-            OnPositionGone();
+            OnPositionGone(dec);
         }
 
       Compose();
@@ -194,6 +332,7 @@ public:
       double lots = NormalizeDouble(dec.f.lots, 8);   // kill float fuzz: no 10014 surprises
       string cmt = "AUTOBOT " + tfName + " " + dec.f.branch;
       bool ok = false;
+      bool limitSent = false;
       bool pending = (dec.f.branch == "ALT" && !dec.f.trigged);
       double px = NormalizeDouble(dec.f.entry, _Digits);
 
@@ -203,12 +342,12 @@ public:
          double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
          if(dec.f.dirn > 0)
            {
-            if(px < ask) ok = trade.BuyLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt);
+            if(px < ask) { limitSent = true; ok = trade.BuyLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt); }
             else         ok = trade.Buy(lots, _Symbol, 0, sl, tp, cmt);   // re-kiss is NOW
            }
          else
            {
-            if(px > bid) ok = trade.SellLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt);
+            if(px > bid) { limitSent = true; ok = trade.SellLimit(lots, px, _Symbol, sl, tp, ORDER_TIME_GTC, 0, cmt); }
             else         ok = trade.Sell(lots, _Symbol, 0, sl, tp, cmt);
            }
         }
@@ -218,30 +357,43 @@ public:
          else               ok = trade.Sell(lots, _Symbol, 0, sl, tp, cmt);
         }
 
-      if(ok)
+      uint openRc = trade.ResultRetcode();
+      if(openRc == TRADE_RETCODE_TIMEOUT || openRc == TRADE_RETCODE_CONNECTION)
+         placementUnconfirmed = true;
+      if(ok && (openRc == TRADE_RETCODE_DONE || openRc == TRADE_RETCODE_PLACED ||
+                openRc == TRADE_RETCODE_DONE_PARTIAL))
         {
-         if(pending)
+         if(limitSent)
            {
             pendTicket = trade.ResultOrder();
-            lastEvent = "trade: pending placed @ " + DoubleToString(px, _Digits);
-            Journal_Log("TRADE", tfName + " pending placed @ " + DoubleToString(px, _Digits) +
+            // If the submitted order is not visible yet, reconcile on the
+            // next update even if a resulting position is already visible.
+            // Otherwise a zero order ticket could lead to a duplicate entry.
+            placementUnconfirmed = !OrderSelect(pendTicket);
+            lastEvent = (OrderSelect(pendTicket) ? "trade: pending verified @ " :
+                         "trade: pending submitted, verification pending @ ") + DoubleToString(px, _Digits);
+            Journal_Log("TRADE", tfName + " pending submitted @ " + DoubleToString(px, _Digits) +
                         " lots " + DoubleToString(lots, 2) + " SL" + DoubleToString(sl, _Digits) +
                         " TP" + DoubleToString(tp, _Digits),
                         "forecast " + dec.f.branch + "/" + dec.f.grade + " " +
                         IntegerToString(dec.f.votes) + "/5 - the hands follow");
            }
          else
+           {
             AdoptPosition(dec, "opened");
+            if(ticket == 0) placementUnconfirmed = true;
+           }
         }
       else
         {
-         lastEvent = "trade: ORDER FAILED " + IntegerToString((int)trade.ResultRetcode()) +
+         lastEvent = (placementUnconfirmed ? "trade: ORDER OUTCOME UNKNOWN " : "trade: ORDER FAILED ") + IntegerToString((int)trade.ResultRetcode()) +
                      " (" + trade.ResultRetcodeDescription() + ") attempt " +
                      IntegerToString(tries) + "/" + IntegerToString(HD_MAXTRY);
-         Journal_Log("TRADE", tfName + " order failed: " +
+         Journal_Log("TRADE", tfName + (placementUnconfirmed ? " order outcome unknown: " : " order failed: ") +
                      IntegerToString((int)trade.ResultRetcode()) + " " +
                      trade.ResultRetcodeDescription(),
-                     "the broker refused - honest failure, retry next bar");
+                     placementUnconfirmed ? "new entries blocked until broker state is visible" :
+                                            "broker rejected request; retry next bar");
         }
      }
 
@@ -306,29 +458,38 @@ public:
    // GONE - the broker closed it (TP/SL) or the user did: read the
    // history and tell the truth about which door and how much
    //----------------------------------------------------------------
-   void OnPositionGone()
+   bool HasClosingDeal(long pid)
+     {
+      if(pid <= 0 || !HistorySelectByPosition((ulong)pid)) return(false);
+      int total = HistoryDealsTotal();
+      double opened = 0.0, closed = 0.0;
+      for(int i=0; i<total; i++)
+        {
+         ulong dt = HistoryDealGetTicket(i);
+         long entry = HistoryDealGetInteger(dt, DEAL_ENTRY);
+         double volume = HistoryDealGetDouble(dt, DEAL_VOLUME);
+         if(entry == DEAL_ENTRY_IN) opened += volume;
+         else if(entry == DEAL_ENTRY_OUT || entry == DEAL_ENTRY_OUT_BY) closed += volume;
+        }
+      // A prior partial close is not proof that the whole position is gone.
+      return(opened > 0.0 && closed > 0.0 && closed + 1e-8 >= opened);
+     }
+
+   void OnPositionGone(CDecision &dec)
      {
       long pid = posId;
-      ticket = 0; posId = 0;
-      if(HistorySelectByPosition(pid))
+      // A missing position alone is not proof of closure: wait for the
+      // broker's closing deal before clearing the ticket or the forecast.
+      if(!HasClosingDeal(pid))
         {
-         int total = HistoryDealsTotal();
-         double profit = 0; string rTxt = "unknown";
-         for(int i=0; i<total; i++)
-           {
-            ulong dt = HistoryDealGetTicket(i);
-            if((long)HistoryDealGetInteger(dt, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
-            profit = HistoryDealGetDouble(dt, DEAL_PROFIT);
-            long r = (long)HistoryDealGetInteger(dt, DEAL_REASON);
-            rTxt = (r == DEAL_REASON_TP ? "TP" :
-                    (r == DEAL_REASON_SL ? "SL" : "manual/broker"));
-           }
-         lastEvent = "trade: CLOSED " + rTxt + " " + (profit >= 0 ? "+" : "") +
-                     DoubleToString(profit, 2) + " (real)";
-         Journal_Log("TRADE", tfName + " CLOSED " + rTxt + " " +
-                     DoubleToString(profit, 2) + " (real)",
-                     "the broker executed - the exam compares with the forecast");
+         lastEvent = "trade: closure unconfirmed - waiting for broker history";
+         return;
         }
+      ticket = 0; posId = 0;
+      dec.RetireOnTradeClosed("broker or manual position close");
+      lastEvent = "trade: position closed - forecast retired";
+      Journal_Log("TRADE", tfName + " position close confirmed",
+                  "matching forecast retired; no retry for that forecast");
      }
 
    //----------------------------------------------------------------
