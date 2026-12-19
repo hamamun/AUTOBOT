@@ -441,18 +441,18 @@ check("E4 ticket + pending + posId are in the file",
       all(("." + k) in built for k in ("ticket", "pend", "posid")), True)
 check("E5 the dirty-check exists (no write without a change)",
       "sig == g_stateSig" in state_code, True)
-check("E6 the write is atomic (temp file + FileMove)",
-      "FileMove(tmp, FILE_COMMON, fn, FILE_REWRITE)" in state_code, True)
+check("E6 the write is atomic (temp file + FileMove, destination in COMMON)",
+      "FileMove(tmp, FILE_COMMON, fn, FILE_COMMON|FILE_REWRITE)" in state_code, True)
 check("E7 no memory is written before a login is known",
       "AccountInfoInteger(ACCOUNT_LOGIN) <= 0" in state_code, True)
 sym_block = state_code[state_code.index('if(sym != _Symbol)'):
                        state_code.index('long login = State_I(')]
 check("E8 a foreign symbol's file is never erased",
       ("State_Erase" in sym_block, "return(false);" in sym_block), (False, True))
-check("E9 a changed rule erases the file",
-      re.search(r'why = "inputs changed[\s\S]{0,80}State_Erase', state_code) is not None, True)
-check("E10 a stale file is erased",
-      re.search(r'why = "snapshot stale[\s\S]{0,80}State_Erase', state_code) is not None, True)
+check("E9 a changed rule is refused, but the file is NOT destroyed",
+      re.search(r'why = "inputs changed[\s\S]{0,160}State_Erase', state_code) is None, True)
+check("E10 a stale snapshot is refused, but the file is NOT destroyed",
+      re.search(r'why = "snapshot stale[\s\S]{0,160}State_Erase', state_code) is None, True)
 check("E11 recovery refuses to guess offline",
       "if(!TerminalInfoInteger(TERMINAL_CONNECTED)) return(0);" in state_code, True)
 check("E12 recovery never touches tracked exposure",
@@ -460,11 +460,12 @@ check("E12 recovery never touches tracked exposure",
 
 check("E13 Configure runs on every init (4 eyes + 3 hunts + 3 decisions + 3 hands)",
       app_code.count(".Configure("), 13)
+LOAD_CALL = "resumed = MemoryLoad(why)"
 check("E14 the memory is loaded AFTER the engines are wired",
-      app_code.index("State_Load(") > app_code.rindex(".Configure("), True)
+      app_code.index(LOAD_CALL) > app_code.rindex(".Configure("), True)
 check("E15 the entry filter is applied AFTER the restore",
       app_code.index("g_hands[i].entriesAllowed = TradingEntryAllowed(i)") >
-      app_code.index("State_Load("), True)
+      app_code.index(LOAD_CALL), True)
 check("E16 OnDeinit saves before the panel is wiped",
       app_code.index("State_SaveAll(true)") < app_code.index("Panel_Wipe();"), True)
 check("E17 a failed OnInit cannot overwrite a good memory",
@@ -504,6 +505,39 @@ check("E29 a recovered trade has no invented exit in the live eye",
 check("E30 OpenFor adopts existing exposure (no duplicate order after a reload)",
       hands_code.index("if(AdoptExposure(dec)) return;") <
       hands_code.index("bool limitSent"), True)
+check("E32 no memory is written before it has been read this session",
+      "if(!g_memRead) return(false);" in app_code and
+      re.search(r'g_memRead = true;', app_code) is not None, True)
+check("E33 a deferred load is retried on the heartbeat, then adopted",
+      [("if(!g_memRead)" in app_code[app_code.index("void OnTimer()"):
+                                     app_code.index("void OnTick()")]),
+       ("ReconcileExposure();" in app_code[app_code.index("void OnTimer()"):
+                                           app_code.index("void OnTick()")])],
+      [True, True])
+mem_load = app_code[app_code.index("bool MemoryLoad("):app_code.index("void ReconcileExposure(")]
+# a global that is used but never declared is a compile error, and the compile
+# that would have caught it (MetaEditor) does not exist here - so audit it
+# declarations may live in the app OR in any module it includes
+ALL_CODE = app_code
+for _m in ("MarketClock.mqh", "Identity.mqh", "Panel.mqh", "Journal.mqh",
+           "Perception.mqh", "Hunt.mqh", "Decision.mqh", "Hands.mqh", "State.mqh"):
+    ALL_CODE += strip_comments((ROOT / "Modules" / _m).read_text())
+# declared = a top-level line "Type g_name" (any type name, incl. enums/structs);
+# a MQL file declares globals at column 0, inside functions they are indented
+DECLARED = set(re.findall(r'(?m)^[ \t]*(?:const\s+|static\s+)?[A-Za-z_]\w*\s+'
+                          r'(g_[A-Za-z0-9_]+)\s*(?:\[|=|;)', ALL_CODE))
+GLOBALS = sorted(set(re.findall(r'\bg_[A-Za-z0-9_]+', app_code)))
+UNDECLARED = [g for g in GLOBALS if g not in DECLARED]
+check("E35 every program global is declared (g_memRead included)",
+      (UNDECLARED, len(GLOBALS) >= 8), ([], True))
+tick_body = app_code[app_code.index("void OnTick()"):]
+check("E36 a tick cannot reach the hands while the memory is unread",
+      tick_body.index("if(!g_memRead) { UpdateFace(); return; }") <
+      tick_body.index("g_hands[0].Update("), True)
+check("E37 a heartbeat cannot reconcile or save while the memory is unread",
+      timer_body.index("return;") < timer_body.index("ReconcileExposure();"), True)
+check("E34 the reset erase happens only once a login is known",
+      mem_load.index("ACCOUNT_LOGIN) <= 0") < mem_load.index("if(InpResetState)"), True)
 check("E31 a restored ticket is verified before it is modified",
       "restored ticket is not ours - released" in hands_code, True)
 

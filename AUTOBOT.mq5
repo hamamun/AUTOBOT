@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.15"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.16"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -45,7 +45,7 @@ enum EBlockedTradeTF
   };
 
 input bool InpSecondaryPanel = false;   // secondary panel (opportunity watch)
-input bool InpResetState     = false;   // forget the saved forecast/trade memory on attach (DANGER - a running trade is still adopted from the broker)
+input bool InpResetState     = false;   // forget the saved forecast/trade memory on attach - leave it OFF again (DANGER: a running trade is still adopted from the broker)
 input bool InpBypassRisk     = false;   // bypass money-risk gate: declare at min lot even if it risks > 1% (DANGER - user override)
 input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live declared forecasts only (DANGER - default off)
 input EBlockedTradeTF InpAutoTradingNotAllowedTF = BLOCK_TF_NONE; // Autotrading not allowed TF
@@ -53,7 +53,8 @@ input int  InpVotesRequired  = 2;       // minimum supporting votes required to 
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 
 SIdentity   g_id;
-bool        g_wired = false;      // true once Configure ran (a failed init must not erase memory)
+bool        g_wired   = false;    // true once Configure ran (a failed init must not erase memory)
+bool        g_memRead = false;    // true once this session READ its memory (never save before that)
 string      g_pcIdDay = "";      // identity fingerprint day guard (PC date)
 CPerception g_eye[4];            // 0=M5 1=M15 2=M30 3=H4 tide - F2 law: each on its own nature
 CHunt       g_hunt[3];           // the watchman on the 3 working TFs (advisor only)
@@ -91,10 +92,40 @@ string State_Fingerprint()
 
 bool State_SaveAll(bool force)
   {
+   // 5.8: never write a memory this session has not READ. If the account is
+   // still unknown at init there is no file name to read - writing then would
+   // wipe a good snapshot with zeros.
+   if(!g_memRead) return(false);
    return(State_Save(g_dec[0], g_dec[1], g_dec[2],
                      g_hands[0], g_hands[1], g_hands[2],
                      g_hunt[0], g_hunt[1], g_hunt[2],
                      State_Fingerprint(), (int)InpMagicBase, force));
+  }
+
+// Read the memory exactly once per load. The account login must be known
+// first: it is part of the file name, and a write before a read would erase
+// a good snapshot. Returns true when a snapshot was applied.
+bool MemoryLoad(string &why)
+  {
+   why = "";
+   if(g_memRead) { why = "already read"; return(false); }
+   if((long)AccountInfoInteger(ACCOUNT_LOGIN) <= 0)
+     {
+      why = "account not ready - memory deferred to the first heartbeat";
+      return(false);                    // g_memRead stays false: saving stays blocked
+     }
+   if(InpResetState)
+     {
+      State_Erase((int)InpMagicBase);
+      g_memRead = true;
+      why = "state reset input is ON";
+      return(false);
+     }
+   g_memRead = true;
+   return(State_Load(g_dec[0], g_dec[1], g_dec[2],
+                     g_hands[0], g_hands[1], g_hands[2],
+                     g_hunt[0], g_hunt[1], g_hunt[2],
+                     State_Fingerprint(), (int)InpMagicBase, why));
   }
 
 // Broker truth for exposure the memory never saw: a live position or a
@@ -343,24 +374,21 @@ int OnInit()
    //    login, input fingerprint, age). Everything else is a clean
    //    start - and the bot says which one happened, and why.
    //-----------------------------------------------------------------
-   string fp  = State_Fingerprint();
    string why = "";
-   bool   resumed = false;
-   if(InpResetState)
+   bool   resumed = MemoryLoad(why);
+   if(!g_memRead)
      {
-      State_Erase((int)InpMagicBase);
-      why = "state reset input is ON";
-      Journal_Log("SYSTEM", "state reset by input",
-                  "a fresh start was requested; live broker exposure is still adopted");
+      Print("AUTOBOT v", AB_VER, " memory: deferred - ", why);
+      Journal_Log("SYSTEM", "memory deferred", why);
      }
    else
-      resumed = State_Load(g_dec[0], g_dec[1], g_dec[2],
-                           g_hands[0], g_hands[1], g_hands[2],
-                           g_hunt[0], g_hunt[1], g_hunt[2],
-                           fp, (int)InpMagicBase, why);
-   Print("AUTOBOT v", AB_VER, resumed ? " memory: " : " memory: clean start - ", why);
-   Journal_Log("SYSTEM", resumed ? "memory restored" : "clean start",
-               why + " (fingerprint " + fp + ")");
+     {
+      string tag = (resumed ? "memory restored" :
+                    (InpResetState ? "state reset by input" : "clean start"));
+      Print("AUTOBOT v", AB_VER, " memory: ", tag, " - ", why);
+      Journal_Log("SYSTEM", tag,
+                  why + " (fingerprint " + State_Fingerprint() + ")");
+     }
 
    // The entry filter only gates NEW entries: it is today's rule, never
    // restored, and it never disables the hands - they must keep managing
@@ -403,21 +431,40 @@ void OnDeinit(const int reason)
    // recompile, chart close, input change, account, template), so the
    // memory is current whichever way the bot is taken away.
    // A failed OnInit never wrote a valid memory - never overwrite the
-   // good one with zeros.
+   // good one with zeros. And a memory that was never READ this session
+   // is never written either: zeros would replace a good snapshot.
    bool saved = (g_wired && State_SaveAll(true));
+   string note = (saved ? "memory saved." :
+                  (g_memRead ? "memory not saved (nothing new)." :
+                               "memory not written - it was never read this session."));
    EventKillTimer();
    Panel_Wipe();
-   Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ")",
-         saved ? " - memory saved." : " - memory not saved (nothing new).");
+   Print("AUTOBOT v", AB_VER, " stopped (reason ", reason, ") - ", note);
    Journal_Log("SYSTEM", "stopped: reason " + IntegerToString(reason),
                saved ? "forecasts and tickets saved - they resume on the next attach"
-                     : "no new state to save (or the file was unavailable)");
+                     : note + " the existing file was left untouched");
   }
 
 void OnTimer()                         // 1-second heartbeat: clock + hands + face
   {
    JournalIdentityDaily();
    Clock_Update();
+   if(!g_memRead)                      // the account became known after init
+     {
+      string why = "";
+      bool resumed = MemoryLoad(why);
+      if(g_memRead)
+        {
+         Print("AUTOBOT v", AB_VER, resumed ? " memory: restored on the first heartbeat - " :
+                                              " memory: clean start on the first heartbeat - ", why);
+         Journal_Log("SYSTEM", resumed ? "memory restored (late)" : "clean start (late)", why);
+        }
+      else
+        {
+         UpdateFace();                 // still blind: show what we know, act on nothing
+         return;                       // no reconcile, no hands, no save
+        }
+     }
    ReconcileExposure();                // adopt exposure that appeared after init
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
@@ -429,6 +476,10 @@ void OnTimer()                         // 1-second heartbeat: clock + hands + fa
 void OnTick()                          // candle cadence: eyes + hunt + decision
   {
    Clock_Update();
+   // 5.8: the memory may still be unread (the account was unknown at init).
+   // Try once here too, and if the world is still unknown, read the market
+   // but NEVER let a decision or a pair of hands touch an unowned position.
+   if(!g_memRead) { string mw = ""; MemoryLoad(mw); }
    for(int i=0; i<4; i++) g_eye[i].Update();
    // the hunt reads each working TF with the full verdict context
    // (self, other two working eyes) - evidence law: snapshots journaled
@@ -438,6 +489,7 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    // 5.8: never let the hands meet an unowned position with no forecast -
    // adopt it first, so the retirement sweep can only ever close what the
    // bot actually declared.
+   if(!g_memRead) { UpdateFace(); return; }   // blind: never sweep, never open
    ReconcileExposure();
    // Ch5: the decision turns fires into validated forecasts (advisor only)
    g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState, g_hands[0].CanDeclare(),

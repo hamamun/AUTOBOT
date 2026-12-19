@@ -31,8 +31,12 @@
 //|     not older than ST_MAXAGE (7 PC days - a weekend plus holiday). |
 //|  2. An input change of the entry-exclusion TF or the secondary     |
 //|     panel is NOT a fingerprint change: those never erase memory.   |
-//|  3. A rejected snapshot is ERASED (never resurrected later), and   |
-//|     the bot says why in the journal.                              |
+//|  3. A snapshot that can NEVER be read again (empty, or a format    |
+//|     this version cannot parse) is ERASED. One that simply does not |
+//|     apply - another market, another account, changed inputs, older |
+//|     than 7 days - is REFUSED and left on disk: a wrong theory, or  |
+//|     a PC clock that jumped, must never cost a good memory. The bot |
+//|     always says which of the two happened, and why, in the journal.|
 //|  4. Broker truth outranks the file: an our-magic position or       |
 //|     pending order that the snapshot does not know is ADOPTED as a  |
 //|     "recovered" forecast (broker stops guard it, duration unknown) |
@@ -211,7 +215,7 @@ bool State_Save(CDecision &d5, CDecision &d15, CDecision &d30,
      }
    FileWriteString(fh, txt);
    FileClose(fh);
-   if(!FileMove(tmp, FILE_COMMON, fn, FILE_REWRITE))
+   if(!FileMove(tmp, FILE_COMMON, fn, FILE_COMMON|FILE_REWRITE))
      {
       Print("AUTOBOT: state replace failed (", fn, ") err ", GetLastError());
       FileDelete(tmp, FILE_COMMON);
@@ -231,7 +235,7 @@ void State_Erase(int magicBase)
 //----------------------------------------------------------------
 // reading helpers (the file is a flat key=value list)
 //----------------------------------------------------------------
-int State_Find(string &keys[], string &vals[], string k)
+int State_Find(string &keys[], string k)
   {
    for(int i=0; i<ArraySize(keys); i++)
       if(keys[i] == k) return(i);
@@ -240,7 +244,7 @@ int State_Find(string &keys[], string &vals[], string k)
 
 string State_S(string &keys[], string &vals[], string k, string dflt)
   {
-   int i = State_Find(keys, vals, k);
+   int i = State_Find(keys, k);
    return(i < 0 ? dflt : vals[i]);
   }
 long State_I(string &keys[], string &vals[], string k, long dflt)
@@ -378,16 +382,14 @@ bool State_Load(CDecision &d5, CDecision &d15, CDecision &d30,
    if(savedFp != fp)
      {
       why = "inputs changed since the snapshot (" + savedFp + " -> " + fp + ")";
-      State_Erase(magicBase);                     // a contract belongs to the rules that made it
-      return(false);
+      return(false);                              // refuse - but never destroy: a save overwrites
      }
    long pc  = State_I(keys, vals, "pc", 0);
    long age = (long)TimeLocal() - pc;
    if(pc <= 0 || age > ST_MAXAGE)
      {
       why = "snapshot stale (" + IntegerToString((int)(age/3600)) + "h old)";
-      State_Erase(magicBase);
-      return(false);
+      return(false);                              // a bad PC clock must not cost a good memory
      }
 
    //--- 2. apply it (this is the bot's memory, exactly as it was left)
