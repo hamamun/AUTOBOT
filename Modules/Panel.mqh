@@ -323,16 +323,15 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    int h = nl * P_ROWH + 14;
 
    string bg = pfx + "BG";
-   if(ObjectFind(0, bg) < 0)
-     {
-      ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, bg, OBJPROP_BGCOLOR, CLR_BG);
-      ObjectSetInteger(0, bg, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-      ObjectSetInteger(0, bg, OBJPROP_COLOR, CLR_EDGE);
-      ObjectSetInteger(0, bg, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, bg, OBJPROP_HIDDEN, true);
-      ObjectSetInteger(0, bg, OBJPROP_BACK, false);
-     }
+   if(ObjectFind(0, bg) < 0) ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   // the COLOUR is applied every time: an object left on the chart by an
+   // older build would otherwise keep the old palette forever (v5.21)
+   ObjectSetInteger(0, bg, OBJPROP_BGCOLOR, CLR_BG);
+   ObjectSetInteger(0, bg, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, bg, OBJPROP_COLOR, CLR_EDGE);
+   ObjectSetInteger(0, bg, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, bg, OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, bg, OBJPROP_BACK, false);
    ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, x0);
    ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, 8);
@@ -343,16 +342,13 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    if(strip)
      {
       string tb = pfx + "TBG";
-      if(ObjectFind(0, tb) < 0)
-        {
-         ObjectCreate(0, tb, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-         ObjectSetInteger(0, tb, OBJPROP_BGCOLOR, CLR_BAR);
-         ObjectSetInteger(0, tb, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-         ObjectSetInteger(0, tb, OBJPROP_COLOR, CLR_BAR);
-         ObjectSetInteger(0, tb, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, tb, OBJPROP_HIDDEN, true);
-         ObjectSetInteger(0, tb, OBJPROP_BACK, false);
-        }
+      if(ObjectFind(0, tb) < 0) ObjectCreate(0, tb, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, tb, OBJPROP_BGCOLOR, CLR_BAR);
+      ObjectSetInteger(0, tb, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, tb, OBJPROP_COLOR, CLR_BAR);
+      ObjectSetInteger(0, tb, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, tb, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, tb, OBJPROP_BACK, false);
       ObjectSetInteger(0, tb, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, tb, OBJPROP_XDISTANCE, x0);
       ObjectSetInteger(0, tb, OBJPROP_YDISTANCE, 8);
@@ -386,16 +382,13 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
             if(ObjectFind(0, nm + "S" + IntegerToString(j)) >= 0)
                ObjectDelete(0, nm + "S" + IntegerToString(j));
          g_segs[wid][i] = 1;
-         if(ObjectFind(0, dv) < 0)
-           {
-            ObjectCreate(0, dv, OBJ_RECTANGLE_LABEL, 0, 0, 0);
-            ObjectSetInteger(0, dv, OBJPROP_BGCOLOR, CLR_EDGE);
-            ObjectSetInteger(0, dv, OBJPROP_BORDER_TYPE, BORDER_FLAT);
-            ObjectSetInteger(0, dv, OBJPROP_COLOR, CLR_EDGE);
-            ObjectSetInteger(0, dv, OBJPROP_SELECTABLE, false);
-            ObjectSetInteger(0, dv, OBJPROP_HIDDEN, true);
-            ObjectSetInteger(0, dv, OBJPROP_BACK, false);
-           }
+         if(ObjectFind(0, dv) < 0) ObjectCreate(0, dv, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+         ObjectSetInteger(0, dv, OBJPROP_BGCOLOR, CLR_EDGE);
+         ObjectSetInteger(0, dv, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+         ObjectSetInteger(0, dv, OBJPROP_COLOR, CLR_EDGE);
+         ObjectSetInteger(0, dv, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, dv, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, dv, OBJPROP_BACK, false);
          ObjectSetInteger(0, dv, OBJPROP_CORNER, CORNER_LEFT_UPPER);
          ObjectSetInteger(0, dv, OBJPROP_XDISTANCE, x0 + 10);
          ObjectSetInteger(0, dv, OBJPROP_YDISTANCE, 12 + i * P_ROWH + P_ROWH/2);

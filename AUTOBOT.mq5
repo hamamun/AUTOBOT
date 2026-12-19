@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.20"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.21"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -356,6 +356,11 @@ int OnInit()
       Print("AUTOBOT: InpVotesRequired must be from 1 to 5.");
       return(INIT_PARAMETERS_INCORRECT);
      }
+
+   // v5.21: a clean face on every attach. Objects left behind by an older
+   // build would otherwise keep THEIR colours (the palette is not stored
+   // inside them), so the panel could look like the old version forever.
+   Panel_Wipe();
 
    //-----------------------------------------------------------------
    // 1) WIRE. Configure() now runs on EVERY init and carries NO memory:

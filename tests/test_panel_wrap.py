@@ -118,7 +118,7 @@ class WrapLaw(unittest.TestCase):
         self._ok(re.search(r'bool\s+Panel_IsMk\(', self.panel) is not None,
                  'Panel_IsMk must exist')
         for ch, fn in (('1', 'Panel_MkUp'), ('2', 'Panel_MkDn'), ('3', 'Panel_MkEnd')):
-            m = re.search(fn + r'\(\)\s*\{\s*return\(CharToString\((?:uchar\))?' + ch + r'\)\);', self.panel)
+            m = re.search(fn + r'\(\)\s*\{\s*return\(CharToString\((?:\(uchar\))?' + ch + r'\)\);', self.panel)
             self._ok(m is not None,
                      fn + ' must be CharToString(' + ch + '), a non-printing character')
         self._ok('if(!Panel_IsMk(c)) out += CharToString((uchar)c);' in self.panel,
@@ -192,6 +192,23 @@ class WrapLaw(unittest.TestCase):
         for rel in ('Modules/Decision.mqh', 'Modules/Hands.mqh'):
             self._ok('(recovered)' not in read(rel),
                      rel + ': the grade slot says R - no suffix is bolted on')
+
+    def test_the_palette_is_applied_every_frame_not_only_at_creation(self):
+        # v5.21: a leftover object keeps ITS colour - the colour must be set
+        # on every draw, never only inside the "does it exist?" branch
+        for obj, colour in (('bg', 'CLR_BG'), ('tb', 'CLR_BAR'), ('dv', 'CLR_EDGE')):
+            self._ok(('ObjectSetInteger(0, ' + obj + ', OBJPROP_BGCOLOR, ' + colour + ');')
+                     in self.panel,
+                     obj + ' must be given ' + colour + ' on every draw')
+        self._ok('if(ObjectFind(0, bg) < 0) ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);'
+                 in self.panel,
+                 'the background is created once and coloured every time')
+
+    def test_a_fresh_attach_wipes_the_old_face(self):
+        app = read('AUTOBOT.mq5')
+        init = app[app.index('int OnInit()'):app.index('void OnDeinit')]
+        self._ok('Panel_Wipe();' in init,
+                 'an older build\'s objects must be removed when the EA is attached')
 
     def test_the_font_is_measured_before_it_is_drawn(self):
         measure = self.panel[self.panel.index('void Panel_MeasureChar('):]

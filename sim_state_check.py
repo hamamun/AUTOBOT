@@ -466,8 +466,10 @@ check("E14 the memory is loaded AFTER the engines are wired",
 check("E15 the entry filter is applied AFTER the restore",
       app_code.index("g_hands[i].entriesAllowed = TradingEntryAllowed(i)") >
       app_code.index(LOAD_CALL), True)
+deinit_body = app_code[app_code.index("void OnDeinit("):]
+deinit_body = deinit_body[:deinit_body.index("\n  }\n")]
 check("E16 OnDeinit saves before the panel is wiped",
-      app_code.index("State_SaveAll(true)") < app_code.index("Panel_Wipe();"), True)
+      deinit_body.index("State_SaveAll(true)") < deinit_body.index("Panel_Wipe();"), True)
 check("E17 a failed OnInit cannot overwrite a good memory",
       "g_wired && State_SaveAll(true)" in app_code, True)
 timer_body = app_code[app_code.index("void OnTimer()"):app_code.index("void OnTick()")]

@@ -950,3 +950,12 @@ too wide): TextGetSize measures the font set by TextSetFont, NOT the font
 of the first label. The old code never called TextSetFont, so it sized a
 Consolas 10 row in the terminal's default font. It now sets the font first
 and keeps the sub-pixel advance for the columns.
+
+### 4.10 THE COLOUR MUST BE APPLIED, NOT INHERITED (v5.21)
+
+An object on the chart keeps the colour it was given. v5.20 set the panel
+background colour only in the "create it if it does not exist" branch, so a
+rectangle left behind by an older build kept the OLD palette - the text
+changed, the background did not. Now every colour (background, title strip,
+divider) is set on every draw, and OnInit calls Panel_Wipe() so a fresh
+attach always starts from an empty face.
