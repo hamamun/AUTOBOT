@@ -32,11 +32,11 @@ void Journal_Log(string,string,string) {}
 struct Rate { datetime time=0; };
 struct Eye { bool ready=true; int dir=1; };
 struct CPerception { Eye v; Rate r[2]; };
-struct CHunt { bool fireNow=false, fireBull=false; datetime fireT=0; };
+struct CHunt { bool fireNow=false, fireBull=false; datetime fireT=0; string lastKey="E"; };
 struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; bool recovered=false; };
 class CDecision {
 public:
- Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5";
+ Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5", lastRefusal="";
  bool shouldExit=false, rangeSignal=false; int calls=0;
  void ReadInstruments(CPerception&) {}
  bool SidewaysReversal(CPerception&, int &score, string &detail) { score=80; detail="range"; return rangeSignal; }

@@ -197,6 +197,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 | Ch.5 THE DECISION | **APPROVED (7-amendment panel contract) + BUILT v5.00** (scenario-tree law per the user's model; validation gates; arsenal FINAL: house + ADX(14) + ER(12) + role-locked RSI(14) + Chandelier trail 12/2.2; contract SL/TP/lot/duration; PLAN section on the secondary panel; advisor-only)  - RECHECKED (different-way law): capture verified (every consumed Perception/Hunt field exact); law-vs-code audit fixed 9 deviations (row format "B sell ..." per 5.5-FINAL, ADX>25 strict per 5.2, chop veto added per 5.2 "kills momentum", HORIZON ENDED removed per 5.4 "no time prophecy" - live contracts end reactive only, PLAN words-not-numbers per amendment 1, SL-before-TP touch order per No-Promise, 5.3(b) session sanity note via Clock_SecondsLeft, dead code removed); behavioral sim (sim_decision_check.py, 66/66 PASS) found 2 more MQL bugs - fixed: money sign in TP/STOPPED events per the 5.5-FINAL format line, chandelier exit was dead code (trail seeded with the judging bar itself -> trail now the 12 bars BEFORE the judging close, bars 2..13); F7-oracle compile fix (post-merge): fireBar was a local of Update() but TryDeclare() read it - f.born now reads hunt.fireT (same value, proven by the call-site guard fireT==fireBar); a scope-aware per-function identifier check joins the standing verification set (the pooled-locals audit masked this error class) - v5.01 (user screen finding, approved): PLAN votes row names each instrument PASS/FAIL explicitly, and votes+grade are stored at vote time so REFUSED attempts show their true count (the user's gold screen caught a refused M30 displaying a false 0/5) - v5.02 (user approved): new input InpBypassRisk default false; when true it unhooks ONLY the min-lot money gate - the forecast declares at the broker minimum, PLAN/journal mark it loud ("RISK BYPASSED - min 0.01 = 2.3% of equity (user override)") so the exam can grade bypassed forecasts separately; the jury, chop veto, zero-distance sanity and the room gate are NOT bypassable; sim 78/78 - DEEP CHECK v5.02 (all green): bypass proven to touch ONLY the money gate (3 identifier occurrences; jury/veto/room segments clean), input default false, wiring arity + include order verified, versions synced, journal carries the bypass marking, balance/ASCII 10 files, sim 78/78; checker lesson recorded: literal-scan audits must strip comments but KEEP strings (the old strip dropped literals and could silently green-light string checks) - v5.03 (user approved after the FIRST LIVE forecast: a bypassed C 2/5 gold forecast ran and STOPPED -1R -$3.32): bypass wording shortened to fit the 1100px cap on high-DPI screens -> "BYPASSED min 0.01 = 6.8% eq (user)"; declare last-event now carries the grade + short bypass note; open items reported to the user: 5-PASS votes row (64 chars) clips 1 char, ALT tree row (74 chars) clips - proposals pending approval - v5.04 (user chose the format, not the shortening: "i liked above" on the full votes row): WIDTH LAW v2 - the panel caps to the real chart pixel width (ChartGetInteger CHART_WIDTH_IN_PIXELS, x0-aware for the secondary column, fallback 1100) instead of the fixed 1100 cap; every string byte-identical, votes 62ch=1115px and tree 73ch=1308px both fit a ~1900px chart - v5.05 PERSISTENCE LAW (user bug report: the forecast vanished on any chart-TF switch, even after returning): root cause = OnInit blindly re-Configured all engines on every chart change (MT5 keeps the EA loaded on REASON_CHARTCHANGE - globals survive, so we were erasing our own memory) + the out-of-range face dropped the forecast rows. Fix: OnDeinit records reason+symbol; OnInit restores (skips ALL Configure wipes) when reason==REASON_CHARTCHANGE && same symbol - symbol switches/input changes/fresh attaches still start clean; the OUT OF RANGE banner now sits ON TOP of the full live face (the engines run on their own clocks - only the chart moved); identity/clock moved before the TFAllowed gate so the banner face carries identity; restore is journaled (SYSTEM tag); fresh CLOCK row stays a birth record - RECONFIRMED (different-way): final code re-read line-by-line (OnDeinit records reason+symbol, OnInit consumes once, restore guard exact); the restore DECISION ported to the sim as an 8-case hand-computed truth table (TF switch same symbol = restore; symbol switch/input change/fresh attach/recompile/chart-close = clean) - 87/87 PASS; known honest corners: a fire in the exact second of a switch is not re-declared (one-bar cooldown), an input change deliberately re-reads the rules (forecast contracts belong to the inputs that made them) - v5.06 (USER CHALLENGE -> law amendment: "a forecast with entry/lot/SL/duration but no TP is a half-contract - if we know the duration the data must tell the target"): every forecast now carries a target. STRUCTURE stays first and boss (found swing wins, unmarked); when price has left all confirmed structure behind, the target is the ATR REACH - DC_REACH 5 x measured pace (5.3: the forecastable part is HOW FAST), falsifiable like any line, marked "target: ATR reach" on the PLAN so the exam grades structure-targets vs reach-targets separately; the ROOM GATE is armed in BOTH cases (S29: a reach vs wide 12.6 risk = 0.8R -> refused - no laundering); duration is now always true arithmetic (reach = exactly 2x5 = 10 - the ~10b lie becomes a computed truth); TP-react removed from the vocabulary; sim 94/94 (S28 sell-reach full hand numbers, S29 reach-vs-room refusal)
 
 | Ch.5.8 THE MEMORY (persistence law) | **BUILT v5.15, RE-AUDITED v5.16, HARDENED v5.17** (user bug report: a placed forecast/trade is lost when the terminal is closed and reopened, when the bot is removed from the chart and re-attached, or when the timeframe changes). ROOT CAUSE: the v5.05 memory was RAM-only (g_lastDeinit / g_lastSym), and MT5 keeps an EA in memory - globals intact - ONLY on a chart symbol/period change and an input change. Every other door (terminal start, remove, recompile, profile/template, account change) is a FULL reload that zeroes every program global, so the bot woke up with no forecast and no tickets - and the hands' retirement sweep then treated the still-open position as an orphan and closed it. FIX: Modules/State.mqh - one memory file per account+symbol+magic (Common\Files\AUTOBOT\state_<login>_<symbol>_<magic>.csv), written atomically (temp + FileMove) on every change (1s dirty-check) and in OnDeinit for every reason, read back in OnInit. Configure() now ALWAYS runs (a reload must rebuild handles) and carries no memory; the file is applied on top. A snapshot is applied only for the same format + symbol + login + input fingerprint (auto-trade, votes, bypass, magic base - the entry-exclusion TF and the secondary panel deliberately excluded) and only if younger than 7 PC days; a snapshot that can never be read again is erased, while one that merely does not apply (other market/account, changed inputs, older than 7 days) is refused and left on disk - refusing must never cost a good memory - and either way the reason is journaled. BROKER TRUTH OUTRANKS THE FILE: any our-magic position/order the memory does not know is ADOPTED as a 'recovered' forecast (broker entry/lots/SL/TP, no invented duration, row marked '(recovered)') on every heartbeat while connected - the hands may never close what they cannot prove they own; and OpenFor() adopts existing exposure instead of ever sending a second order. New input InpResetState (default false) forgets the memory on attach but still adopts live exposure. VERIFIED: sim_state_check.py 102/102 - format round trip, the restore decision across all lifecycle paths (+foreign symbol/account, changed rules, stale, corrupt, clock-went-backwards), the recovery rules, the four reported scenarios end to end with the OLD build reproduced as the failing case (trade swept) and the new one keeping it (restored / adopted), plus MQL source audits (save=load key symmetry 26+8+3, call order, save-after-read gate, deferred-load retry, every g_* global declared, no blind tick/heartbeat, no old hack); tests/test_state_mqh_cpp.py compiles the real State.mqh with C++ stubs and asserts a field-for-field save/wipe/load round trip (mutation-tested: any dropped field fails); sim_decision_check.py 121/121 (S27 rewritten to 5.8: recovered row has no invented duration, sentinels, declared rows byte-identical); tests/test_state_fingerprint_cpp.py compiles the real fingerprint function; v5.17 DEEP PASS: a poor-man's-compiler audit (sim_source_check.py: balance, ASCII, member resolution, call arity, undeclared identifiers, definition ordering, duplicates, panel row budget) proved clean and is itself mutation-proven 12/12 by tests/test_source_audit.py; it found a latent CRASH - the MAIN panel array was one row short of its own worst case (24/7 symbol on a non-M5/15/30 chart: 27 rows into 26 = "array out of range") - fixed with P_MAXROWS 34 + bounds guards in every composer, and a zero volume-step guard in the lot math) |
+| v5.18 THE FIRE LAW (user rule, supersedes ch.4.4 cooldown) | **BUILT v5.18** - the user rejected the 20-bar zone cooldown: it was started by a FIRE, not a TRADE, so a zone paid 20 bars even when the decision refused the fire ("no room to breathe (0.9R < 1R)", the user's screen), and a fixed bar timer is a time prophecy the charter bans elsewhere. Removed `HN_COOL`; the only silence is now the fire bar itself (`iBarShift(fireT)==0` keeps painting FIRED, no second fire inside the same bar). From the next closed bar the zone may fire again, and a new FORECAST is gated by the forecast's own life, verified by reading not by memory: Decision declares only when `!f.live && canDeclare && currentBar != reversalBar && ... && lastFireUsed != fireBar` (202-299), `Terminate()` stamps `reversalBar = iTime(0)` (572-580) so the death bar stays silent and the NEXT candle may declare - exactly "declared, retired by the normal rules, next candle may declare again"; Hands `CanDeclare()` (131-137) refuses while a ticket/position/unconfirmed placement exists (advisor mode returns true, but `!f.live` still holds the line). Journal: one row per firing EPISODE (key `tfName/trig/lvl`, no bar time) and `lastKey=""` when price leaves the zone, so a re-entry journals a new episode instead of spam. Persistence kept and now justified: `hasFire/fireT/fireLvl` + `revbar` still survive a restart, which is what stops a mid-bar restart from firing twice on the same bar; nothing else reads them. sim_hunt_check.py S2 rewritten (fires again next bar, one episode row, no double fire inside the bar, S2c re-entry = new row) - ALL PASS; sim_source_check 0 problems; decision 121/121, state 102/102, unittest 15/15 - pending user F7 |
 
 ### 5.7 THE HANDS (user asked; approved with corrections) - v5.07
 
@@ -805,15 +806,37 @@ OPPORTUNITY = (price AT a watched location) x (one of the 6 triggers) x
    rejection triggers - pin, engulfing, tweezer - stay allowed, they
    ARE the pullback play the FLOW line recommends against the tide),
    spread sane vs the Identity facts, market open (Clock), jitter not
-   chop, zone not cooling. Coincident levels STACK (round number + yesterday's low
-+ a swing low = a triple-weighted location) and upgrade the grade.
+   chop, and not the fire bar itself (v5.18). Coincident levels STACK (round
+number + yesterday's low + a swing low = a triple-weighted location) and
+upgrade the grade.
 
-### 4.4 THE COOLDOWN LAW (the autopsy's 7-fades lesson)
+### 4.4 THE FIRE LAW (v5.18 - the user's rule, SUPERSEDES the cooldown)
 
-A level that FIRES an opportunity goes silent for 20 closed bars on that
-TF (journaled). If price re-enters a cooling zone, AUTOBOT says so instead
-of re-arming: "that zone already spoke - cooldown". The same-zone-faded-
-7-times killer is banned by construction.
+The 20-bar cooldown (`HN_COOL`) is GONE. It was this chapter's original
+answer to the autopsy's 7-fades lesson, and the user rejected the shape of
+it: the timer was started by a FIRE, not by a TRADE, so a zone paid 20 bars
+even when the decision refused its fire ("no room to breathe (0.9R < 1R)" -
+the user's own screen). A fixed timer is also a time prophecy, which the
+rest of the charter bans.
+
+The law now: an opportunity is re-read from scratch on every closed bar.
+The ONLY silence is the fire bar itself - inside the bar that just fired,
+the hunt keeps painting FIRED and does not fire again (a tick stream would
+otherwise fire hundreds of times per bar). From the next closed bar the
+zone may fire again, and whether a NEW forecast is born is decided by the
+forecast's own life, not by a zone timer:
+
+- a LIVE forecast blocks every new declaration (Decision gate `!f.live`,
+  Hands `CanDeclare` = no open position/pending/unconfirmed ticket);
+- a forecast that RETIRES (EXPIRED / DEAD / REVERSED / STOPPED / TP /
+  trade closed) stamps `reversalBar` = the bar it died on, so that bar
+  stays silent and the NEXT candle may declare a fresh forecast.
+
+That is exactly the user's rule: declared -> runs -> retired by the normal
+rules -> the next candle may declare again. No timer, no memory of "how
+many times this zone spoke". The journal keeps ONE row per firing EPISODE
+(key `tfName|trig|lvl`), and the episode ends when price leaves the zone,
+so a re-entry is journaled as a new episode rather than spam.
 
 ### 4.5 THE NO-PROMISE EXTENSION + ADVISOR-ONLY LAW
 
@@ -831,7 +854,7 @@ main panel. Contract:
   painted width).
 - NEW INPUT: "secondary panel" (bool, DEFAULT FALSE) - the user opts in.
 - The OPPORTUNITY header and its details (watching / need / skip /
-  cooldown / FIRED rows for M5, M15, M30) live ONLY there.
+  FIRED rows for M5, M15, M30) live ONLY there.
 - The MAIN panel contract (Ch1.5 + Ch3.3) is UNCHANGED: brand header,
   live row, TREND section.
 - Rendered rows (values illustrative):
@@ -840,7 +863,7 @@ main panel. Contract:
   M5  watching: HL line 5990.40 (UP, intact)
       need: rejection / engulfing / inside-break / tweezer
   M15 skip: spread blown out (950 pts)
-  M30 cooldown: 6032.70 - 12 bars left
+  M30 FIRED: hammer @ HL line 6032.70 [B]
 
 - FIRED rows carry the grade ([A] = 2+ stacked locations, [B] = single)
   and every fire is journaled with the full 3-TF verdict snapshot.
@@ -849,7 +872,7 @@ main panel. Contract:
 
 New module: Modules/Hunt.mqh - the WATCHMAN. Reads Perception (map +
 verdict), Clock (open?), Identity (spread facts); modifies nothing; owns
-the trigger detectors, the location map, the cooldown memory, the
+the trigger detectors, the location map, the fire memory (one bar), the
 OPPORTUNITY journal rows (with the full 3-TF verdict snapshot - evidence
 law). Architecture rules Ch2 unchanged: orchestrator stays wiring-only.
 

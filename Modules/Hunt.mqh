@@ -5,11 +5,13 @@
 //| THE COMBINATION LAW (abb.md 4.3):                                |
 //|   OPPORTUNITY = (price AT a location) x (one of the 6 triggers)  |
 //|               x (context clean: verdict agrees, spread sane,     |
-//|               market open, not chop, zone not cooling)           |
+//|               market open, not chop, not the fire bar itself)    |
 //|                                                                  |
-//| THE COOLDOWN LAW (abb.md 4.4): a fired zone stays silent for 20  |
-//| closed bars on that TF. The v2 same-zone-faded-7-times killer is |
-//| banned by construction.                                          |
+//| THE FIRE LAW (abb.md 4.4, v5.18 - the user's rule): NO zone      |
+//| cooldown. The fire bar says its piece once; from the next closed |
+//| bar the zone may fire again. What keeps the bot quiet is the     |
+//| FORECAST's own life (a live forecast blocks new declarations, a  |
+//| retired one keeps its death candle silent) - never a timer.      |
 //|                                                                  |
 //| NO-PROMISE EXTENSION (abb.md 4.5): an opportunity is a CONDITION |
 //| - no target, no quantity, no ETA ever leaves this module.        |
@@ -25,7 +27,6 @@
 #define HUNT_MQH
 #include "Journal.mqh"
 
-#define HN_COOL   20     // cooldown: closed bars a fired zone stays silent
 #define HN_AT     0.5    // "AT a location" = within 0.5 x ATR
 #define HN_SPREAD 0.10   // blown out: spread >= 0.10 x ATR (in price units)
 
@@ -37,7 +38,7 @@ public:
    int      slot;
    string   sWatch;  color cw;    // state line (watching / skip / warming)
    string   sNeed;   color cn;    // the triggers that would fire here
-   string   sEvent;  color ce;    // FIRED / cooldown line
+   string   sEvent;  color ce;    // FIRED line (one per fire bar)
    bool     hasFire;
    datetime fireT;
    double   fireLvl;
@@ -268,34 +269,32 @@ public:
             cw = CLR_DN;
            }
         }
-      //--- cooldown expiry (zone memory, per TF)
-      if(hasFire && iBarShift(_Symbol, tf, fireT) > HN_COOL)
-         hasFire = false;
-
       if(matched)
         {
-         //--- THE COOLDOWN LAW: a fired zone stays silent
-         //    (fireT != bar1.time: the fire bar itself keeps showing FIRED
-         //     for the whole bar - found by the scenario simulation read)
-         int shift = iBarShift(_Symbol, tf, fireT);
-         if(hasFire && fireT != eye.r[1].time &&
-            MathAbs(c1 - fireLvl) <= HN_AT*atr && shift <= HN_COOL)
-           {
-            sEvent = "cooldown: " + DoubleToString(fireLvl, _Digits) + " - " +
-                     IntegerToString(HN_COOL - shift) + " bars left";
-            ce = CLR_INFO;
-           }
-         else
+         //--- THE FIRE LAW (v5.18, the user's rule: NO zone cooldown).
+         //    A fired zone may fire again as soon as the NEXT closed bar.
+         //    What keeps the bot quiet is the FORECAST, not a timer:
+         //      - while a forecast is live the decision refuses new fires
+         //        (CanDeclare), so a running forecast is never doubled;
+         //      - a retired forecast keeps its own candle silent (the
+         //        decision's reversalBar), so a fresh forecast can only be
+         //        born on the NEXT candle - exactly the requested rule.
+         //    One bar is still reported once: the fire bar keeps showing
+         //    FIRED for the whole bar instead of firing again inside it.
+         bool sameBar = (hasFire && fireT == eye.r[1].time);  // still the fire bar
+         string gr = (nAt >= 2 ? "A" : "B");     // stacked locations grade higher
+         // T5 wording: the break names its own level ("break of LL") -
+         // do not repeat it as a location ("@ LL" would read doubled)
+         bool   isBreak = (StringFind(trig, "break of") >= 0);
+         string where   = (isBreak ? "" : " @ " + lname);
+         if(!sameBar)
            {
             hasFire = true; fireT = eye.r[1].time; fireLvl = lvl;
-            string gr = (nAt >= 2 ? "A" : "B");   // stacked locations grade higher
-            string key = tfName + "|" + trig + "|" + DoubleToString(lvl, _Digits) + "|" +
-                         TimeToString(eye.r[1].time, TIME_DATE|TIME_MINUTES);
-            // T5 wording: the break names its own level ("break of LL") -
-            // do not repeat it as a location ("@ LL" would read doubled)
-            bool   isBreak = (StringFind(trig, "break of") >= 0);
-            string where   = (isBreak ? "" : " @ " + lname);
-            if(key != lastKey)                     // journal once per event
+            // the journal keeps ONE row per fire episode (the same zone and
+            // trigger firing again on the next bars is the same episode);
+            // a new level, a new trigger or leaving the zone starts a new one
+            string key = tfName + "|" + trig + "|" + DoubleToString(lvl, _Digits);
+            if(key != lastKey)
               {
                lastKey = key;
                string snap = tfName + " " + eye.v.line + " | " + o1.tfName + " " + o1.v.line +
@@ -307,33 +306,38 @@ public:
                            snap);
               }
             fireNow = true; fireTrig = trig; fireBull = bullSide;
-            sEvent = "FIRED: " + trig + where + " " +
-                     DoubleToString(lvl, _Digits) + " [" + gr + "] - " +
-                     IntegerToString(HN_COOL) + " bars";
-            ce = (bullSide ? CLR_UP : CLR_DN);
            }
+         sEvent = "FIRED: " + trig + where + " " +
+                  DoubleToString(lvl, _Digits) + " [" + gr + "]";
+         ce = (bullSide ? CLR_UP : CLR_DN);
         }
-      else if(wname != "" && sWatch == "")   // sWatch=="" guards the FLOW-gate
-        {                                    // refusal from being clobbered
-         //--- the WAIT: name the location, name the triggers needed
-         string dirWord = (eye.v.dir > 0 ? "UP" : (eye.v.dir < 0 ? "DOWN" : "RANGE"));
-         string inWord  = (eye.v.dir == 0 ? "edges" :
-                           (eye.v.intact ? "intact" : "BROKEN"));
-         sWatch = "watching: " + wname + " " + DoubleToString(wprice, _Digits) +
-                  " (" + dirWord + ", " + inWord + ")";
-         cw = CLR_NEUT;
-         if(StringFind(wname, "line") >= 0 || StringFind(wname, "PB zone") >= 0)
-            sNeed = "need: rejection / engulfing / inside-break / tweezer";
-         else if(StringFind(wname, "ceiling") >= 0 || StringFind(wname, "floor") >= 0)
-            sNeed = "need: pin / engulfing / tweezer at the edge";
+      else if(sWatch == "")                  // nothing matched anywhere
+        {                                    // (sWatch=="" guards the FLOW-gate refusal
+         lastKey = "";                       //  and the spread/chop skips from being
+                                             //  clobbered; leaving the zone ends the
+                                             //  fire episode, so the next one journals)
+         if(wname != "")
+           {
+            //--- the WAIT: name the location, name the triggers needed
+            string dirWord = (eye.v.dir > 0 ? "UP" : (eye.v.dir < 0 ? "DOWN" : "RANGE"));
+            string inWord  = (eye.v.dir == 0 ? "edges" :
+                              (eye.v.intact ? "intact" : "BROKEN"));
+            sWatch = "watching: " + wname + " " + DoubleToString(wprice, _Digits) +
+                     " (" + dirWord + ", " + inWord + ")";
+            cw = CLR_NEUT;
+            if(StringFind(wname, "line") >= 0 || StringFind(wname, "PB zone") >= 0)
+               sNeed = "need: rejection / engulfing / inside-break / tweezer";
+            else if(StringFind(wname, "ceiling") >= 0 || StringFind(wname, "floor") >= 0)
+               sNeed = "need: pin / engulfing / tweezer at the edge";
+            else
+               sNeed = "need: rejection / break with the verdict";
+            cn = CLR_DIM;
+           }
          else
-            sNeed = "need: rejection / break with the verdict";
-         cn = CLR_DIM;
-        }
-      else if(sWatch == "")                  // same guard for the silent state
-        {
-         sWatch = "no location in play";
-         cw = CLR_DIM;
+           {
+            sWatch = "no location in play";
+            cw = CLR_DIM;
+           }
         }
       return(true);
      }

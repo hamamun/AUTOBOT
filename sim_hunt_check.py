@@ -1,9 +1,12 @@
-# Independent scenario simulator for Modules/Hunt.mqh (v4.02 logic, ported 1:1).
+# Independent scenario simulator for Modules/Hunt.mqh (v5.18 logic, ported 1:1).
+# v5.18: the 20-bar zone cooldown is GONE (the user's rule) - a fired zone may
+# fire again on the next closed bar; the forecast's own life is what keeps the
+# bot quiet, and a retired forecast frees the next candle (decision side).
 # CONVENTION: scenarios list candles CHRONOLOGICALLY (oldest first, LAST = bar 1,
 # the just-closed candle). The sim converts to MQL series order. Expected verdicts
 # come from abb.md Ch4, NOT from the code.
 import math
-ATR=0.8; POINT=0.01; DIGITS=2; HN_COOL=20; HN_AT=0.5; HN_SPREAD=0.10
+ATR=0.8; POINT=0.01; DIGITS=2; HN_AT=0.5; HN_SPREAD=0.10
 EPS=1e-9
 def dbl(x): return f"{x:.2f}"
 class Verdict:
@@ -23,7 +26,7 @@ class Hunt:
         s.hasFire=False; s.fireT=0; s.fireLvl=0.0; s.lastKey=""
         s.journal=[]; s.watch=""; s.need=""; s.event=""
     def Update(s, eye, tide_dir, tide_ready=True, clk="OPEN", t=1):
-        s.watch=s.need=s.event=""
+        s.watch=s.need=s.event=""; s.fireNow=False
         v=eye.v
         if not v.ready: s.watch="warming up..."; return
         if clk=="CLOSED": s.watch="paused - market closed"; return
@@ -121,31 +124,32 @@ class Hunt:
                 matched=False
                 s.watch="skip: against the H4 tide - pullbacks only (rejections still hunted)"
         if matched:
-            shift=(t-s.fireT) if s.hasFire else 999
-            if s.hasFire and s.fireT!=t and abs(c1-s.fireLvl)<=HN_AT*atr+EPS and shift<=HN_COOL:
-                s.event=f"cooldown: {dbl(s.fireLvl)} - {HN_COOL-shift} bars left"
-            else:
+            gr="A" if nAt>=2 else "B"
+            isBreak="break of" in trig          # T5 names its own level
+            where="" if isBreak else " @ "+lname
+            sameBar = (s.hasFire and t==s.fireT)
+            if not sameBar:
                 s.hasFire=True; s.fireT=t; s.fireLvl=lvl
-                gr="A" if nAt>=2 else "B"
-                key=f"{s.name}|{trig}|{dbl(lvl)}|{t}"
-                isBreak="break of" in trig      # T5 names its own level
-                where="" if isBreak else " @ "+lname
+                key=f"{s.name}|{trig}|{dbl(lvl)}"     # one journal row per episode
                 if key!=s.lastKey:
                     s.lastKey=key
                     s.journal.append(f"{s.name}: {trig}{' ' if isBreak else ' at '+lname+' '}{dbl(lvl)} [{gr}]")
-                s.event=f"FIRED: {trig}{where} {dbl(lvl)} [{gr}] - {HN_COOL} bars"
-        elif wname!="" and s.watch=="":
-            dw={1:"UP",-1:"DOWN",0:"RANGE"}[v.dir]
-            iw="edges" if v.dir==0 else ("intact" if v.intact else "BROKEN")
-            s.watch=f"watching: {wname} {dbl(wprice)} ({dw}, {iw})"
-            if "line" in wname or "PB zone" in wname:
-                s.need="need: rejection / engulfing / inside-break / tweezer"
-            elif "ceiling" in wname or "floor" in wname:
-                s.need="need: pin / engulfing / tweezer at the edge"
-            else:
-                s.need="need: rejection / break with the verdict"
+                s.fireNow=True
+            s.event=f"FIRED: {trig}{where} {dbl(lvl)} [{gr}]"
         elif s.watch=="":
-            s.watch="no location in play"
+            s.lastKey=""                     # leaving the zone ends the fire episode
+            if wname!="":
+                dw={1:"UP",-1:"DOWN",0:"RANGE"}[v.dir]
+                iw="edges" if v.dir==0 else ("intact" if v.intact else "BROKEN")
+                s.watch=f"watching: {wname} {dbl(wprice)} ({dw}, {iw})"
+                if "line" in wname or "PB zone" in wname:
+                    s.need="need: rejection / engulfing / inside-break / tweezer"
+                elif "ceiling" in wname or "floor" in wname:
+                    s.need="need: pin / engulfing / tweezer at the edge"
+                else:
+                    s.need="need: rejection / break with the verdict"
+            else:
+                s.watch="no location in play"
 R=[]
 def check(n,g,e): R.append((n,"PASS" if e in g else "FAIL",g,e))
 def J(h): return " | ".join(h.journal)
@@ -158,14 +162,29 @@ e1=Eye([(5992.2,5992.8,5991.4,5992.4,100),(5991.8,5992.4,5990.9,5992.0,100),
 hA=Hunt("M15",5,6010.0,5989.0); hA.Update(e1,1,t=100)
 check("S1 hammer at HL fires [B]",hA.event,"FIRED: hammer @ HL line 5990.40 [B]")
 check("S1 journal row exact",J(hA),"M15: hammer at HL line 5990.40 [B]")
-# S2: 3 bars later a second hammer re-enters the fired zone -> cooldown, no new journal
+# S2 (v5.18, the user's rule): 3 bars later the same zone fires AGAIN - no
+# 20-bar lock. The journal keeps ONE row for the episode (same zone+trigger).
 b2=Eye([(5992.4,5993.0,5991.8,5992.6,100),(5992.0,5992.6,5991.4,5992.2,100),
         (5991.6,5992.2,5991.0,5991.8,100),(5991.2,5991.8,5990.6,5991.4,100),
         (5990.9,5991.5,5990.3,5991.1,100),(5990.6,5991.0,5989.5,5990.7,150)],
        up,swHiP=[6002.0],swLoP=[5990.4])
 hA.Update(b2,1,t=103)
-check("S2 cooldown suppresses re-fire",hA.event,"cooldown: 5990.40 - 17 bars left")
-check("S2 journal written exactly once",str(len(hA.journal)),"1")
+check("S2 the same zone fires again on a later bar (no 20-bar lock)",hA.event,
+      "FIRED: hammer @ HL line 5990.40 [B]")
+check("S2 the re-fire is offered to the decision",str(hA.fireNow),"True")
+check("S2 journal keeps one row for the episode",str(len(hA.journal)),"1")
+# S2b: a second call inside the SAME bar re-paints FIRED but never fires twice
+hA.Update(b2,1,t=103)
+check("S2b same bar never fires twice",str(hA.fireNow),"False")
+check("S2b the fire bar keeps showing FIRED",hA.event,"FIRED: hammer @ HL line 5990.40 [B]")
+# S2c: leaving the zone ends the episode - coming back journals a new row
+far=Eye([(6000.4,6000.9,5999.6,6000.5,100),(6000.0,6000.5,5999.4,6000.2,100),
+         (5999.6,6000.1,5999.0,5999.8,100),(5999.2,5999.8,5998.6,5999.4,100),
+         (5998.9,5999.5,5998.3,5999.1,100),(5998.6,5999.0,5998.0,5998.7,150)],
+        up,swHiP=[6002.0],swLoP=[5990.4])
+hA.Update(far,1,t=104)
+hA.Update(b2,1,t=105)
+check("S2c re-entering the zone journals a new episode",str(len(hA.journal)),"2")
 # S3/S4: downtrend, close breaks the LL; momentum trigger meets the FLOW gate
 dn=Verdict(dir=-1,line="DOWN strong - young - intact - pullback normal",jitter=0,health=1,intact=True)
 e3=Eye([(5986.6,5987.2,5986.0,5986.8,100),(5986.2,5986.8,5985.6,5986.4,100),
@@ -229,5 +248,5 @@ allok=True
 for n,v,g,e in R:
     allok &= (v=="PASS")
     print(f"  {v:<5} {n:<44} -> {g[:76]}")
-print("\n  FIRES journaled: S1, S4, S7b, S8 (4) | S2 suppressed by cooldown (the 7-fades killer banned)")
+print("\n  FIRES journaled: S1, S4, S7b, S8 (+S2c re-entry) | no zone cooldown: a fired zone may fire on the next bar")
 print("  SIMULATION VERDICT:", "ALL CHECKS PASS - THE HUNT BEHAVES EXACTLY AS THE CONTRACT SAYS" if allok else "MISMATCH - SEE ABOVE")
