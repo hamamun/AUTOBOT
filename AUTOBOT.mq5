@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.18"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.19"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -290,12 +290,12 @@ void rows2hdr(string &rows[], color &cols[], int &n)
           " - " + g_dec[i].f.treeTxt) :
          "tree: none live");
       rows[n] = g_dec[i].tfName + "  " + tree; cols[n] = CLR_NEUT; n++;
-      rows[n] = "   votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
+      rows[n] = Panel_Pad(P_HEADW) + "votes: " + (g_dec[i].f.voteTxt == "" ? "-" :
                  g_dec[i].f.voteTxt + " -> " +
                  (g_dec[i].f.grade == "" ? "" : g_dec[i].f.grade + " ") +
                  IntegerToString(g_dec[i].f.votes) + "/5");
       cols[n] = CLR_DIM; n++;
-      rows[n] = "   gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
+      rows[n] = Panel_Pad(P_HEADW) + "gates: " + (g_dec[i].f.gateTxt == "" ? "-" : g_dec[i].f.gateTxt);
       cols[n] = CLR_DIM; n++;
      }
   }

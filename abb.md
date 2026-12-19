@@ -198,6 +198,7 @@ THE LAW (every AUTOBOT clock must satisfy all five):
 
 | Ch.5.8 THE MEMORY (persistence law) | **BUILT v5.15, RE-AUDITED v5.16, HARDENED v5.17** (user bug report: a placed forecast/trade is lost when the terminal is closed and reopened, when the bot is removed from the chart and re-attached, or when the timeframe changes). ROOT CAUSE: the v5.05 memory was RAM-only (g_lastDeinit / g_lastSym), and MT5 keeps an EA in memory - globals intact - ONLY on a chart symbol/period change and an input change. Every other door (terminal start, remove, recompile, profile/template, account change) is a FULL reload that zeroes every program global, so the bot woke up with no forecast and no tickets - and the hands' retirement sweep then treated the still-open position as an orphan and closed it. FIX: Modules/State.mqh - one memory file per account+symbol+magic (Common\Files\AUTOBOT\state_<login>_<symbol>_<magic>.csv), written atomically (temp + FileMove) on every change (1s dirty-check) and in OnDeinit for every reason, read back in OnInit. Configure() now ALWAYS runs (a reload must rebuild handles) and carries no memory; the file is applied on top. A snapshot is applied only for the same format + symbol + login + input fingerprint (auto-trade, votes, bypass, magic base - the entry-exclusion TF and the secondary panel deliberately excluded) and only if younger than 7 PC days; a snapshot that can never be read again is erased, while one that merely does not apply (other market/account, changed inputs, older than 7 days) is refused and left on disk - refusing must never cost a good memory - and either way the reason is journaled. BROKER TRUTH OUTRANKS THE FILE: any our-magic position/order the memory does not know is ADOPTED as a 'recovered' forecast (broker entry/lots/SL/TP, no invented duration, row marked '(recovered)') on every heartbeat while connected - the hands may never close what they cannot prove they own; and OpenFor() adopts existing exposure instead of ever sending a second order. New input InpResetState (default false) forgets the memory on attach but still adopts live exposure. VERIFIED: sim_state_check.py 102/102 - format round trip, the restore decision across all lifecycle paths (+foreign symbol/account, changed rules, stale, corrupt, clock-went-backwards), the recovery rules, the four reported scenarios end to end with the OLD build reproduced as the failing case (trade swept) and the new one keeping it (restored / adopted), plus MQL source audits (save=load key symmetry 26+8+3, call order, save-after-read gate, deferred-load retry, every g_* global declared, no blind tick/heartbeat, no old hack); tests/test_state_mqh_cpp.py compiles the real State.mqh with C++ stubs and asserts a field-for-field save/wipe/load round trip (mutation-tested: any dropped field fails); sim_decision_check.py 121/121 (S27 rewritten to 5.8: recovered row has no invented duration, sentinels, declared rows byte-identical); tests/test_state_fingerprint_cpp.py compiles the real fingerprint function; v5.17 DEEP PASS: a poor-man's-compiler audit (sim_source_check.py: balance, ASCII, member resolution, call arity, undeclared identifiers, definition ordering, duplicates, panel row budget) proved clean and is itself mutation-proven 12/12 by tests/test_source_audit.py; it found a latent CRASH - the MAIN panel array was one row short of its own worst case (24/7 symbol on a non-M5/15/30 chart: 27 rows into 26 = "array out of range") - fixed with P_MAXROWS 34 + bounds guards in every composer, and a zero volume-step guard in the lot math) |
 | v5.18 THE FIRE LAW (user rule, supersedes ch.4.4 cooldown) | **BUILT v5.18** - the user rejected the 20-bar zone cooldown: it was started by a FIRE, not a TRADE, so a zone paid 20 bars even when the decision refused the fire ("no room to breathe (0.9R < 1R)", the user's screen), and a fixed bar timer is a time prophecy the charter bans elsewhere. Removed `HN_COOL`; the only silence is now the fire bar itself (`iBarShift(fireT)==0` keeps painting FIRED, no second fire inside the same bar). From the next closed bar the zone may fire again, and a new FORECAST is gated by the forecast's own life, verified by reading not by memory: Decision declares only when `!f.live && canDeclare && currentBar != reversalBar && ... && lastFireUsed != fireBar` (202-299), `Terminate()` stamps `reversalBar = iTime(0)` (572-580) so the death bar stays silent and the NEXT candle may declare - exactly "declared, retired by the normal rules, next candle may declare again"; Hands `CanDeclare()` (131-137) refuses while a ticket/position/unconfirmed placement exists (advisor mode returns true, but `!f.live` still holds the line). Journal: one row per firing EPISODE (key `tfName/trig/lvl`, no bar time) and `lastKey=""` when price leaves the zone, so a re-entry journals a new episode instead of spam. Persistence kept and now justified: `hasFire/fireT/fireLvl` + `revbar` still survive a restart, which is what stops a mid-bar restart from firing twice on the same bar; nothing else reads them. sim_hunt_check.py S2 rewritten (fires again next bar, one episode row, no double fire inside the bar, S2c re-entry = new row) - ALL PASS; sim_source_check 0 problems; decision 121/121, state 102/102, unittest 15/15 - pending user F7 |
+| v5.19 THE WRAP LAW (the 63-char platform cap) | **BUILT v5.19** - the user's screen showed three rows cut at exactly 63 characters (`M30 last: ... (no story to`, `M30 trade: ... (no saved fore`, `M30 tree: ... no story, bro`) while the panel was ~75% wider than its text. Cause measured, not guessed: MT5 keeps only the first 63 UTF-16 code units of ANY chart object's text and cuts the rest silently (MQL5 article 25236 / forum 55369) - so a wider panel can never help. Fix: Panel_Draw now converts every logical row into physical lines at P_WRAP=60 (break on spaces, 3-char margin under the cap), pads the five heads the user named (M5/M15/M30/TIDE/FLOW) to one body column (P_HEADW=6) so bodies are left-aligned and a wrapped line starts UNDER THE BODY, leaves group headers and headless rows byte-identical, grows the frame from the physical line count, and only cleans the labels it actually used (bounded object churn). Hunt's `need:` row and PLAN's `votes:`/`gates:` rows moved to the same 6-space column. New sim_panel_check.py (78/78 - the three screenshot strings wrap, nothing lost, no line over 60 or 63, boundary 60/61, unbreakable token, M50 is not the M5 head, the whole face re-painted) + tests/test_panel_wrap.py (10 guards on the source) - pending user F7 + a live look |
 
 ### 5.7 THE HANDS (user asked; approved with corrections) - v5.07
 
@@ -860,10 +861,10 @@ main panel. Contract:
 - Rendered rows (values illustrative):
 
   O P P O R T U N I T Y
-  M5  watching: HL line 5990.40 (UP, intact)
-      need: rejection / engulfing / inside-break / tweezer
-  M15 skip: spread blown out (950 pts)
-  M30 FIRED: hammer @ HL line 6032.70 [B]
+  M5    watching: HL line 5990.40 (UP, intact)
+        need: rejection / engulfing / inside-break / tweezer
+  M15   skip: spread blown out (950 pts)
+  M30   FIRED: hammer @ HL line 6032.70 [B]
 
 - FIRED rows carry the grade ([A] = 2+ stacked locations, [B] = single)
   and every fire is journaled with the full 3-TF verdict snapshot.
@@ -876,6 +877,29 @@ the trigger detectors, the location map, the fire memory (one bar), the
 OPPORTUNITY journal rows (with the full 3-TF verdict snapshot - evidence
 law). Architecture rules Ch2 unchanged: orchestrator stays wiring-only.
 
+
+### 4.8 THE WRAP LAW (v5.19 - the user's rule, measured on a live screen)
+
+MetaTrader keeps ONLY the first 63 characters of a chart object's text and
+cuts the rest silently - no error, no ellipsis (MQL5 article 25236, measured
+on build 6230: OBJ_LABEL, OBJ_TEXT, OBJ_EDIT, OBJ_BUTTON and
+OBJ_RECTANGLE_LABEL all keep 63 UTF-16 code units). The user's v5.18 screen
+proved it: three rows cut at exactly 63 while the panel was ~75% wider than
+its text - width can never fix this, only wrapping can.
+
+The law:
+- Every logical row is split into 1..k physical lines at P_WRAP = 60
+  (a 3-character margin under the platform cap), breaking on spaces.
+- M5 / M15 / M30 / TIDE / FLOW are the ROW HEADS. A head is padded to
+  P_HEADW = 6 so every body is left aligned at one column, and a wrapped
+  line starts under the BODY column (6 spaces), never under the head.
+- Group headers (T R E N D, F O R E C A S T, A U T O T R A D I N G,
+  O P P O R T U N I T Y, P L A N) and headless rows are painted exactly as
+  the composer wrote them - the wrap never re-indents them.
+- The panel background and height follow the PHYSICAL line count
+  (P_MAXLINES = 80 caps a panel), so the frame grows with the text.
+- The hunt's "need:" row and the PLAN "votes:"/"gates:" rows moved from a
+  3-space to the 6-space body column so they sit under their own body.
 
 *This ledger is the gate: a chapter only becomes BUILDABLE when the user
 writes APPROVED next to it.*

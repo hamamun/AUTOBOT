@@ -55,6 +55,7 @@ int g_mainW = 300;                                  // last painted MAIN width (
 //----------------------------------------------------------------
 int  g_charw    = P_CHARW;
 bool g_charwOK  = false;
+int  g_lastLn[2] = {0, 0};   // physical lines painted last time (main=0, secondary=1)
 
 void Panel_MeasureChar()
   {
@@ -67,6 +68,84 @@ void Panel_MeasureChar()
   }
 
 //----------------------------------------------------------------
+// THE WRAP LAW (v5.19, the user's rule): MetaTrader keeps only the
+// first 63 characters of a chart object's text and cuts the rest with
+// no error, so a wide panel can never make a long row readable. Every
+// logical row is now wrapped at P_WRAP into as many physical lines as
+// it needs. The five heads the user named - M5, M15, M30, TIDE, FLOW -
+// are the row heads: they are padded to ONE column so every body is
+// left-aligned, and a wrapped line starts under the BODY column, never
+// under the head. Group headers (T R E N D, O P P O R T U N I T Y, ...)
+// and headless rows are left exactly as the composer wrote them.
+//----------------------------------------------------------------
+#define P_WRAP     60                     // < 63: the platform's silent cut
+#define P_HEADW     6                     // "M5    " / "TIDE: " -> body column
+#define P_MAXLINES 80                     // physical lines one panel may paint
+
+string Panel_Pad(int n)                   // n spaces (the body indent)
+  {
+   string s = "";
+   for(int i=0; i<n; i++) s += " ";
+   return(s);
+  }
+
+//--- does the row start with one of the five heads? (returns the head)
+bool Panel_HeadOf(string s, string &head)
+  {
+   string hd[5] = {"M5", "M15", "M30", "TIDE", "FLOW"};
+   for(int i=0; i<5; i++)
+     {
+      int hl = StringLen(hd[i]);
+      if(StringLen(s) < hl || StringSubstr(s, 0, hl) != hd[i]) continue;
+      int k = hl;
+      if(k < StringLen(s) && StringGetCharacter(s, k) == ':') k++;
+      // a head must end at a word boundary ("M50" is not the M5 head)
+      if(k < StringLen(s) && StringGetCharacter(s, k) != ' ') continue;
+      head = StringSubstr(s, 0, k);
+      return(true);
+     }
+   return(false);
+  }
+
+//--- one logical row -> 1..k physical lines (line 0 carries the head)
+void Panel_WrapRow(string row, string &out[], int &nc)
+  {
+   string head = "", body = row;
+   int hw = 0;
+   if(Panel_HeadOf(row, head))
+     {
+      body = StringSubstr(row, StringLen(head));
+      StringTrimLeft(body);
+      hw = P_HEADW;
+     }
+   nc = 0;
+   int guard = 0;
+   while(guard++ < P_MAXLINES)
+     {
+      string lead = (nc == 0 && head != "" ? head + Panel_Pad(hw - StringLen(head))
+                                           : Panel_Pad(hw));
+      int room = P_WRAP - StringLen(lead);
+      if(room < 10) room = 10;                 // never paint a 0-char line
+      if(StringLen(body) <= room)
+        {
+         ArrayResize(out, nc + 1);
+         out[nc] = (nc == 0 && head == "" ? row : lead + body);
+         nc++;
+         return;
+        }
+      int cut = room;
+      while(cut > 0 && StringGetCharacter(body, cut) != ' ') cut--;
+      if(cut <= 0) cut = room;                 // one long unbreakable token
+      ArrayResize(out, nc + 1);
+      out[nc] = lead + StringSubstr(body, 0, cut);
+      nc++;
+      body = StringSubstr(body, cut);
+      StringTrimLeft(body);
+      if(body == "") return;
+     }
+  }
+
+//----------------------------------------------------------------
 // the one painter (internal): a column of rows at x0
 // returns the panel width so the caller can place the next panel
 //----------------------------------------------------------------
@@ -74,10 +153,29 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
   {
    if(n > P_MAXROWS) n = P_MAXROWS;
    Panel_MeasureChar();
+
+   //--- 1. logical rows -> physical lines (the wrap law)
+   string lns[P_MAXLINES]; color lcs[P_MAXLINES]; bool ldiv[P_MAXLINES];
+   int nl = 0;
+   for(int i=0; i<n && nl < P_MAXLINES; i++)
+     {
+      if(rows[i] == "---")                     // divider line
+        {
+         lns[nl] = ""; lcs[nl] = CLR_DIM; ldiv[nl] = true; nl++;
+         continue;
+        }
+      string part[]; int pc = 0;
+      Panel_WrapRow(rows[i], part, pc);
+      for(int j=0; j<pc && nl<P_MAXLINES; j++)
+        {
+         lns[nl] = part[j]; lcs[nl] = cols[i]; ldiv[nl] = false; nl++;
+        }
+     }
+
    int maxLen = 0;
-   for(int i=0; i<n; i++)
-      if(rows[i] != "---" && StringLen(rows[i]) > maxLen)
-         maxLen = StringLen(rows[i]);
+   for(int i=0; i<nl; i++)
+      if(!ldiv[i] && StringLen(lns[i]) > maxLen)
+         maxLen = StringLen(lns[i]);
    int w = maxLen * g_charw + 30;
    if(w < 300) w = 300;
    // WIDTH LAW v2: the panel may use the whole chart, never more than the
@@ -86,7 +184,7 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
    if(w > cap) w = cap;
-   int h = n * P_ROWH + 14;
+   int h = nl * P_ROWH + 14;
 
    string bg = pfx + "BG";
    if(ObjectFind(0, bg) < 0)
@@ -126,17 +224,22 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
       ObjectSetInteger(0, tb, OBJPROP_YSIZE, 4 + P_ROWH + 4);
      }
 
-   for(int i=0; i<P_MAXROWS; i++)
+   //--- 2. paint the physical lines (and clear the ones no longer used:
+   //    only up to the previous count - never 160 lookups on every tick)
+   int wid = (strip ? 0 : 1);
+   int old = g_lastLn[wid];
+   g_lastLn[wid] = nl;
+   for(int i=0; i<nl || i<old; i++)
      {
       string nm = pfx + "R" + IntegerToString(i);
       string dv = pfx + "DV" + IntegerToString(i);
-      if(i >= n)
+      if(i >= nl)
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
          if(ObjectFind(0, dv) >= 0) ObjectDelete(0, dv);
          continue;
         }
-      if(rows[i] == "---")                            // divider line
+      if(ldiv[i])                                     // divider line
         {
          if(ObjectFind(0, nm) >= 0) ObjectDelete(0, nm);
          if(ObjectFind(0, dv) < 0)
@@ -169,8 +272,8 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
       ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
       ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x0 + 10);
       ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, 12 + i * P_ROWH);
-      ObjectSetString(0, nm, OBJPROP_TEXT, rows[i]);
-      ObjectSetInteger(0, nm, OBJPROP_COLOR, cols[i]);
+      ObjectSetString(0, nm, OBJPROP_TEXT, lns[i]);
+      ObjectSetInteger(0, nm, OBJPROP_COLOR, lcs[i]);
      }
    ChartRedraw(0);
    return(w);
