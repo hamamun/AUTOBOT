@@ -73,6 +73,18 @@ def compose_line(f):
         f.line += " (recovered)"
 
 
+def ref(dec, hunt, txt):
+    # v5.18 REFUSED dedupe (mirrors Decision.Update): with no zone cooldown a
+    # zone may fire every bar, so one row per EPISODE per distinct reason.
+    # The sim's episode stand-in is trigger+level (the real code uses hunt.lastKey).
+    f = dec["f"]; f.lastEvent = txt
+    sig = "%s|%.2f|%s" % (hunt.get("fireTrig", ""), hunt.get("fireLvl", 0.0), txt)
+    if dec.get("lastRefused") != sig:
+        dec["lastRefused"] = sig
+        dec["journal"].append(("REFUSED", txt))
+    return False
+
+
 def try_declare(eye, hunt, dec, sym, sv_left=0):
     # mirrors TryDeclare (post-recheck state)
     f = dec["f"]
@@ -98,9 +110,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     if votes >= dec["votes_required"]:
         f.grade = "A" if votes >= 4 else ("B" if votes == 3 else "C")
     if votes < dec["votes_required"]:
-        f.lastEvent = "refused: instruments against (%d/5)" % votes
-        dec["journal"].append(("REFUSED", f.lastEvent))
-        return False
+        return ref(dec, hunt, "refused: instruments against (%d/5)" % votes)
 
     trig = hunt["fireTrig"]
     rejection = ("hammer" in trig) or ("star" in trig) or ("tweezer" in trig)
@@ -116,9 +126,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         f.treeTxt += " | waits for the re-kiss"
 
     if f.branch == "BASE" and eye["v"]["jitter"] >= 5:
-        f.lastEvent = "refused: chop veto (%d/10 indecision bars) kills momentum" % eye["v"]["jitter"]
-        dec["journal"].append(("REFUSED", f.lastEvent))
-        return False
+        return ref(dec, hunt, "refused: chop veto (%d/10 indecision bars) kills momentum" % eye["v"]["jitter"])
 
     entry = hunt["fireLvl"] if f.branch == "ALT" else c1
     sl = death - dirn * DC_SLBUF * atr
@@ -141,9 +149,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         tp = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
         tpReach = True
     if abs(entry - tp) < DC_MINROOM * risk:
-        f.lastEvent = "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk)
-        dec["journal"].append(("REFUSED", f.lastEvent))
-        return False
+        return ref(dec, hunt, "refused: no room to breathe (%.1fR < 1R)" % (abs(entry - tp) / risk))
 
     tSize, tVal = sym["tSize"], sym["tVal"]
     vMin, vMax, vStep = sym["vMin"], sym["vMax"], sym["vStep"]
@@ -158,9 +164,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     byPct = 0.0
     if lots < vMin:
         if vMin * lossPerLot > riskMoney and not dec["bypass"]:
-            f.lastEvent = "refused: min lot %.2f forces risk above %.1f%%" % (vMin, DC_RISK)
-            dec["journal"].append(("REFUSED", f.lastEvent))
-            return False
+            return ref(dec, hunt, "refused: min lot %.2f forces risk above %.1f%%" % (vMin, DC_RISK))
         if vMin * lossPerLot > riskMoney:      # bypass ON: declare anyway, marked loud
             riskBy = True
             byPct = vMin * lossPerLot / sym["equity"] * 100.0
@@ -188,6 +192,7 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     compose_line(f)
     f.lastEvent = "declared %s %d/5 - %s" % (
         f.grade, f.votes, ("BYPASSED %.1f%% eq" % byPct) if riskBy else f.gateTxt)
+    dec["lastRefused"] = ""            # a real forecast: the next refusal is news
     dec["journal"].append(("FORECAST", "M5 declared: " + f.line))
     return True
 
@@ -372,6 +377,27 @@ check("S4 refused", ok, False)
 check("S4 lastEvent", dec["f"].lastEvent,
       "refused: min lot 0.01 forces risk above 1.0%")
 check("S4 refused attempt keeps its grade", dec["f"].grade, "A")
+
+print("=== S4b: identical refusals log once per episode (v5.18 dedupe) ===")
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND)
+n0 = len(dec["journal"])
+try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+try_declare(eye, HUNT_SELL_ENG, dec, dict(SYM, tVal=50.0))
+check("S4b the same refusal twice = one journal row",
+      len([j for j in dec["journal"] if j[0] == "REFUSED"]), 1)
+check("S4b the episode signature is remembered",
+      dec["lastRefused"].split("|")[-1], "refused: min lot 0.01 forces risk above 1.0%")
+try_declare(mk_eye(closes=CLOSES_CHOP, volavg=2000.0, adx=18.0), HUNT_SELL_ENG, dec,
+            dict(SYM, tVal=50.0))
+check("S4b a changed reason logs again",
+      len([j for j in dec["journal"] if j[0] == "REFUSED"]), 2)
+dec2 = new_dec()
+try_declare(eye, HUNT_SELL_ENG, dec2, dict(SYM, tVal=50.0))
+dec2["f"].live = False
+try_declare(eye, HUNT_SELL_ENG, dec2, dict(SYM, tVal=50.0))
+check("S4b still one row when nothing changed (no spam per bar)",
+      len([j for j in dec2["journal"] if j[0] == "REFUSED"]), 1)
 
 print("=== S5: ALT sell declared - pending re-kiss, waits ===")
 dec = new_dec()

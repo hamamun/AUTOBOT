@@ -42,7 +42,7 @@
 #define CLR_DIM   C'122,132,146'                     // labels, idle
 #define CLR_UP    C'72,187,133'                      // jade  - up
 #define CLR_DN    C'231,111,92'                      // coral - down
-#define CLR_INFO  C'110,168,220'                     // steel - info (flow/cooldown)
+#define CLR_INFO  C'110,168,220'                     // steel - info (flow/fire)
 
 int g_mainW = 300;                                  // last painted MAIN width (secondary sits right of it)
 

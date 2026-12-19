@@ -79,6 +79,10 @@ public:
    datetime lastFireUsed;    // consumed-fire guard
    datetime reversalBar;     // current bar when reversal was detected
    int lastTrend;            // last observed trend while forecast is live
+   string lastRefusal;       // v5.18: the same refusal logs once (the zone
+                             // cooldown used to be the only throttle on the
+                             // REFUSED rows; with it gone, an identical
+                             // refusal repeated every bar would spam the exam)
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
 
    void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, int a_votesRequired)
@@ -99,7 +103,7 @@ public:
       hCCI = iCCI(_Symbol, tf, 14, PRICE_TYPICAL);
       reversalHandlesCreated = true;
       ZeroF();
-      lastFireUsed = 0; reversalBar = 0; lastTrend = 0;
+      lastFireUsed = 0; reversalBar = 0; lastTrend = 0; lastRefusal = "";
       hADX = iADX(_Symbol, tf, 14);
       hRSI = iRSI(_Symbol, tf, 14, PRICE_CLOSE);
      }
@@ -299,12 +303,23 @@ public:
          if(TryDeclare(eye, hunt))
            {
             lastTrend = eye.v.dir;
+            lastRefusal = "";              // a real forecast: the next refusal is news
             Journal_Log("FORECAST", tfName + " declared: " + f.line + " [" +
                         f.branch + "/" + f.grade + " " + IntegerToString(f.votes) +
                         "/5]", f.voteTxt + " | " + f.gateTxt);
            }
          else if(f.lastEvent != "")
-            Journal_Log("REFUSED", tfName + ": " + f.lastEvent, "the gate refused its own fire");
+           {
+            // v5.18: with no zone cooldown a zone may fire every bar, so an
+            // identical refusal would repeat every bar. One row per episode
+            // per distinct reason: the hunt's episode key + the reason.
+            string sig = hunt.lastKey + "|" + f.lastEvent;
+            if(sig != lastRefusal)
+              {
+               lastRefusal = sig;
+               Journal_Log("REFUSED", tfName + ": " + f.lastEvent, "the gate refused its own fire");
+              }
+           }
          return;
         }
 
