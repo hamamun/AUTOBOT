@@ -1,0 +1,83 @@
+"""Exercise actual RunLive duration logic with C++ stubs (not MT5)."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class DurationBodyTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('g++'), 'requires g++')
+    def test_forecast_duration(self):
+        source = (ROOT / 'Modules/Decision.mqh').read_text()
+        start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
+        end = source.index('   // A confirmed broker-side closure', start)
+        method = source[start:end]
+        # MQL permits addition of two string literals; use C++ string explicitly.
+        method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
+        cpp = r'''
+#include <string>
+#include <cassert>
+using std::string; using datetime = long long;
+string _Symbol="X"; int _Digits=2; double _Point=0.01; int shift=1; datetime bar=10;
+const int DC_EXPIRY=10;
+struct MqlTick { double ask=100,bid=99; }; MqlTick quote; bool quote_ok=true;
+bool SymbolInfoTick(string, MqlTick &t){t=quote;return quote_ok;}
+int iBarShift(string,int,datetime){return shift;}
+datetime iTime(string,int,int){return bar;}
+string IntegerToString(int v){return std::to_string(v);}
+string DoubleToString(double v,int){return std::to_string(v);}
+struct Rate { double close=100,high=101,low=99; };
+struct CPerception { int n=30,nHi=0,nLo=0; double atr[2]={1,1},swHiP[1]={0},swLoP[1]={0}; Rate r[2]; };
+struct Forecast { bool live=true,trigged=true,quoteTriggered=false; int dirn=1,durBars=3; datetime born=1;
+ double riskDist=10,entry=50,death=10,sl=20,tp=200,oneRmoney=1,tpMoney=1;
+ string branch="BASE",lastEvent,line="forecast"; };
+class CDecision { public:
+ Forecast f; int tf=1; datetime reversalBar=0;
+ double Chandelier(CPerception&,int dir){return dir>0?0:1000;}
+ void Terminate(string ev){f.live=false;f.lastEvent=ev;}
+''' + method + r'''
+};
+int main(){
+ CPerception eye; CDecision d;
+ shift=1;d.RunLive(eye,false,false);assert(d.f.live && d.f.lastEvent.find("running 0/3b")==0);
+ shift=3;d.RunLive(eye,false,false);assert(d.f.live && d.f.lastEvent.find("running 2/3b")==0);
+ shift=4;bar=13;d.RunLive(eye,false,false);assert(!d.f.live && d.f.lastEvent.find("EXPIRED duration (3/3")==0 && d.reversalBar==13 && d.f.line.empty());
+ CDecision invalid;shift=-1;invalid.RunLive(eye,false,false);assert(invalid.f.live);
+ CDecision pending;pending.f.branch="ALT";pending.f.trigged=false;pending.f.durBars=20;pending.f.entry=50;
+ shift=10;pending.RunLive(eye,false,false);assert(pending.f.live);
+ shift=11;pending.RunLive(eye,false,false);assert(!pending.f.live && pending.f.lastEvent.find("EXPIRED untriggered")==0);
+ // Buy: an old candle high above entry does not trigger if ask is above it.
+ CDecision buy; buy.f.branch="ALT";buy.f.trigged=false;buy.f.entry=98;buy.f.durBars=20;
+ shift=2;quote.ask=100;buy.RunLive(eye,false,false);assert(!buy.f.trigged);
+ quote_ok=false; quote.ask=98;buy.RunLive(eye,false,false);assert(!buy.f.trigged);
+ quote_ok=true;buy.RunLive(eye,false,false);assert(buy.f.trigged && buy.f.quoteTriggered);
+ // Sell: bid must reach or exceed the sell entry.
+ CDecision sell;sell.f.dirn=-1;sell.f.death=200;sell.f.sl=180;sell.f.tp=10;
+ sell.f.branch="ALT";sell.f.trigged=false;sell.f.entry=103;sell.f.durBars=20;
+ // Avoid an existing chandelier exit in the test stub for sell direction.
+ quote.bid=102; sell.RunLive(eye,false,false);assert(!sell.f.trigged);
+ quote.bid=103; sell.RunLive(eye,false,false);assert(sell.f.trigged);
+ // Auto mode needs broker confirmation, regardless of the quote.
+ CDecision autoPending;autoPending.f.branch="ALT";autoPending.f.trigged=false;
+ autoPending.f.entry=98;autoPending.f.durBars=20;quote.ask=97;
+ autoPending.RunLive(eye,true,false);assert(!autoPending.f.trigged);
+ autoPending.RunLive(eye,true,true);assert(autoPending.f.trigged && !autoPending.f.quoteTriggered);
+ // On the 10th completed bar, confirmed fill wins over the unfilled limit.
+ CDecision race;race.f.branch="ALT";race.f.trigged=false;race.f.durBars=20;
+ shift=11;race.RunLive(eye,true,true);assert(race.f.live && race.f.trigged);
+ // Estimated-duration expiry always wins, even when a fill appears at expiry.
+ CDecision durationRace;durationRace.f.branch="ALT";durationRace.f.trigged=false;
+ shift=4;durationRace.RunLive(eye,true,true);assert(!durationRace.f.live);
+ CDecision hit;shift=4;hit.f.tp=100;hit.RunLive(eye,false,false);assert(!hit.f.live && hit.f.lastEvent.find("TP REACHED")==0);
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'test.cpp'
+            path.write_text(cpp)
+            subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', str(path), '-o', str(Path(tmp) / 'test')], check=True)
+            subprocess.run([str(Path(tmp) / 'test')], check=True)
+
+if __name__ == '__main__':
+    unittest.main()
