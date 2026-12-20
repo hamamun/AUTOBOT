@@ -16,6 +16,9 @@ Not an MT5 render test: it proves the arithmetic and the segmentation.
 """
 
 P_WRAP = 60
+P_PANELCH = 63          # the platform keeps 63 characters - the panel is that wide
+P_MINCHW, P_MAXCHW = 5, 13
+P_CHARW = 9             # a 10 pt monospace advance, the estimate when the probe lies
 P_HEADW = 6
 P_MAXLINES = 80
 HEADS = ["M5", "M15", "M30", "TIDE", "FLOW"]
@@ -274,6 +277,20 @@ for row in FACE:
     plate.extend([""] if row == "---" else wrap_row(row))
 check("S9 the painted face never exceeds 63", max(vislen(x) for x in plate) <= 63, True)
 check("S9 and never exceeds the wrap width", max(vislen(x) for x in plate) <= P_WRAP, True)
+
+# ------------------------------------------------------------------ S10
+# THE WIDTH LAW (v5.22): the box is ONE 63-character line wide, not "as wide
+# as the longest row" and never "as wide as a wrong measurement says".
+def panel_width(measured):
+    cw = measured if (measured is not None and P_MINCHW <= measured <= P_MAXCHW) else P_CHARW
+    return max(300, P_PANELCH * cw + 22)
+
+check("S10 a believable measure is used", panel_width(9), 63 * 9 + 22)
+check("S10 the platform cap is the width", panel_width(9), 589)
+check("S10 a lying measure (27 px) is refused", panel_width(27), 63 * 9 + 22)
+check("S10 a narrow measure is refused too", panel_width(3), 63 * 9 + 22)
+check("S10 the widest legal row fits inside the box",
+      P_WRAP * 9 + 22 <= panel_width(9), True)
 
 # ------------------------------------------------------------------ verdict
 print("=== v5.20 panel simulation (wrap + body column + pipe + colour runs) ===")

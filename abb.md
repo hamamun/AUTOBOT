@@ -959,3 +959,19 @@ rectangle left behind by an older build kept the OLD palette - the text
 changed, the background did not. Now every colour (background, title strip,
 divider) is set on every draw, and OnInit calls Panel_Wipe() so a fresh
 attach always starts from an empty face.
+
+### 4.11 THE WIDTH IS 63 CHARACTERS, NOT "AS WIDE AS THE TEXT" (v5.22)
+
+The user's v5.21 screen showed a panel ~1500 px wide with its text ending at
+~480 px: the box covered the chart. Cause: the width was "the longest row
+times the measured character advance", and MT5's TextGetSize measured ~27 px
+per character while the labels were drawing at ~9 - a lie, three times over.
+The panel was therefore always as wide as the chart allowed.
+
+The law now: the platform keeps 63 characters of a chart object, so the panel
+is exactly 63 characters wide - `w = 63 * charwidth + 22`. The measured
+advance is used only when it is believable for a 10 pt monospace font
+(5..13 px); otherwise the 10 pt estimate (9 px) stands. The same decision
+drives the segment advance, so a coloured word cannot drift away from its
+line. The run is printed once at startup: `AUTOBOT panel: char N px, width M`
+- that line is the first thing to ask for if the face ever looks wrong again.
