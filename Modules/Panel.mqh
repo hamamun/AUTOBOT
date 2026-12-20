@@ -36,7 +36,15 @@
 #define OBJ_S     "AB2_"
 #define P_FONT    10                                 // one size for the whole face
 #define P_ROWH    (P_FONT + 7)
-#define P_CHARW   10                                 // FALLBACK per-char px (see below)
+#define P_CHARW    9                                 // per-char px of a 10 pt monospace
+// THE PANEL IS ONE PLATFORM-MAX LINE WIDE (v5.22, the user's rule): the
+// platform keeps 63 characters of a chart object, so the panel is 63
+// characters wide - never wider. A measured advance outside this band is a
+// lie (MT5 measures in a font the labels do not use), and a lie would make
+// the box three times too wide again. 10 pt monospace lives inside 5..13 px.
+#define P_PANELCH 63                                 // the platform's 63 characters
+#define P_MINCHW   5
+#define P_MAXCHW  13
 // P_MAXROWS is the row capacity of one panel. The MAIN face needs 27 in the
 // worst case (header 1 + out-of-range 1 + market 1 + note 1 + divider 1 +
 // TREND 6 + divider 1 + FORECAST 7 + divider 1 + AUTOTRADING 7). It was 26 -
@@ -89,6 +97,7 @@ int  g_charw    = P_CHARW;
 int  g_advW     = P_CHARW * 20;                     // width of a 20-char probe
 int  g_advN     = 20;
 bool g_charwOK  = false;
+bool g_widthSaid = false;                           // the width is printed once
 int  g_lastLn[2] = {0, 0};                          // physical lines painted last time
 int  g_segs[2][P_MAXLINES];                         // segments painted per line last time
 
@@ -274,10 +283,15 @@ void Panel_MeasureChar()
    uint pw = 0, ph = 0;
    if(TextGetSize(probe, pw, ph) && pw > 0)
      {
-      g_advW = (int)pw;
-      g_advN = 20;
-      g_charw = (int)((pw + g_advN - 1) / g_advN);      // round up: never clip
-      if(g_charw < 4) g_charw = P_CHARW;
+      int cw = (int)((pw + 19) / 20);                   // round up: never clip
+      if(cw >= P_MINCHW && cw <= P_MAXCHW)              // a believable 10 pt advance
+        {
+         g_advW  = (int)pw;
+         g_advN  = 20;
+         g_charw = cw;
+        }
+      // else: the probe measured a font the labels do not use. Keep the
+      // 10 pt estimate (g_advW/g_advN still hold P_CHARW per character).
      }
   }
 
@@ -308,11 +322,10 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
         }
      }
 
-   int maxLen = 0;
-   for(int i=0; i<nl; i++)
-      if(!ldiv[i] && Panel_VisLen(lns[i]) > maxLen)
-         maxLen = Panel_VisLen(lns[i]);
-   int w = maxLen * g_charw + 30;
+   // WIDTH = the platform's 63 characters at the font's real advance. The
+   // wrap already keeps every line inside 60, so the box can never be too
+   // narrow for the text and is never wider than the platform can read.
+   int w = P_PANELCH * g_charw + 22;
    if(w < 300) w = 300;
    // WIDTH LAW v2: the panel may use the whole chart, never more than the
    // chart (x0 aware, so the secondary column right of the main obeys too).
@@ -320,6 +333,12 @@ int Panel_Draw(string pfx, int x0, bool strip, string &rows[], color &cols[], in
    int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int cap    = (chartW > 400 ? chartW - x0 - 8 : 1100);
    if(w > cap) w = cap;
+   if(!g_widthSaid)                                 // once: what the font really is
+     {
+      g_widthSaid = true;
+      Print("AUTOBOT panel: char ", g_charw, " px, width ", w,
+            " px (", P_PANELCH, " characters)");
+     }
    int h = nl * P_ROWH + 14;
 
    string bg = pfx + "BG";

@@ -210,12 +210,31 @@ class WrapLaw(unittest.TestCase):
         self._ok('Panel_Wipe();' in init,
                  'an older build\'s objects must be removed when the EA is attached')
 
+    def test_the_panel_is_one_platform_line_wide(self):
+        # v5.22 (the user's rule): 63 characters is all MT5 will ever show,
+        # so the box is 63 characters wide - never "as wide as the chart".
+        m = re.search(r'#define\s+P_PANELCH\s+(\d+)', self.panel)
+        self.assertIsNotNone(m, 'P_PANELCH is the panel width in characters')
+        self.assertEqual(int(m.group(1)), 63, 'the platform keeps 63 characters')
+        self._ok('int w = P_PANELCH * g_charw + 22;' in self.panel,
+                 'the width comes from the 63-character trough')
+        self._ok('maxLen * g_charw' not in self.panel,
+                 'never "as wide as the longest row" - that law made the box huge')
+
+    def test_a_lying_measurement_is_refused(self):
+        # MT5 measured 27 px per character on the user's screen while the
+        # labels drew at 9 - the box came out three times too wide.
+        self._ok('if(cw >= P_MINCHW && cw <= P_MAXCHW)' in self.panel,
+                 'only a believable 10 pt advance may be believed')
+        self._ok('g_advW  = (int)pw;' in self.panel,
+                 'and the segment advance follows the same decision')
+
     def test_the_font_is_measured_before_it_is_drawn(self):
         measure = self.panel[self.panel.index('void Panel_MeasureChar('):]
         measure = measure[:measure.index('\n  }')]
         self._ok('TextSetFont("Consolas", P_FONT*10, 0)' in measure,
                  'the width must be measured in the font that will be drawn')
-        self._ok('g_charw = (int)((pw + g_advN - 1) / g_advN);' in measure,
+        self._ok('int cw = (int)((pw + 19) / 20);' in measure,
                  'round up: a column is never narrower than the glyph')
 
 if __name__ == '__main__':
