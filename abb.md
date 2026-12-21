@@ -975,3 +975,20 @@ advance is used only when it is believable for a 10 pt monospace font
 drives the segment advance, so a coloured word cannot drift away from its
 line. The run is printed once at startup: `AUTOBOT panel: char N px, width M`
 - that line is the first thing to ask for if the face ever looks wrong again.
+
+### 4.12 THE FORECAST SHOWS THE TARGET, THE TRADE SHOWS THE REALITY (v5.23)
+
+The user read "TP: 81.258 | P/L: -$1.92" as "the bot sets a TP that loses
+money". The number was the floating P/L (last closed bar vs entry), but a
+row that puts an amount right after TP invites exactly that reading - and
+the forecast carried no money of its own any more since v5.20.
+
+The law now:
+- FORECAST carries `Profit: $x` = what the TP is worth for this lot
+  (tp - entry in money, the stored tpMoney, with the R arithmetic as a
+  fallback). It is a fact of the contract: never signed, never negative,
+  and it does not move with the market.
+- The floating money lives ONLY on the AUTOTRADING row, where it is the
+  broker's own P/L - green above zero, red below.
+- The trade row's live quote lost its words: `| Ask: 80.259`, not
+  `| Ask: 80.259 real time`. The user asked for the phrase gone.

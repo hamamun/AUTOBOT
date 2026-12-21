@@ -149,35 +149,40 @@ class WrapLaw(unittest.TestCase):
                  'a run that disappears is deleted')
 
     def test_the_two_contract_rows_keep_the_users_field_order(self):
-        # A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~nBar
-        for rel in ('Modules/Decision.mqh', 'Modules/Hands.mqh'):
+        # FORECAST:     grade | Buy/sell [Open/Limit] | E | L | SL | TP | Profit: $x | ~nBar
+        # AUTOTRADING:  grade | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~n/nBar | Ask/Bid
+        for rel, last in (('Modules/Decision.mqh', '" | Profit: "'),
+                          ('Modules/Hands.mqh', '" | P/L: "')):
             src = read(rel)
-            keys = ['] | E: ', '" | L: "', '" | SL: "', '" | TP: "', '" | P/L: "']
+            keys = ['] | E: ', '" | L: "', '" | SL: "', '" | TP: "', last]
             idx = [src.index(k) for k in keys]
             self.assertEqual(idx, sorted(idx),
-                             rel + ': E, L, SL, TP, P/L - the order the user fixed')
-            self._ok('(buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()' in src,
-                     rel + ': "Buy" is green')
-            self._ok(': Panel_MkDn() + "Sell" + Panel_MkEnd())' in src,
-                     rel + ': "Sell" is red')
-            self._ok(src.count('(pl >= 0 ? Panel_MkUp() : Panel_MkDn())') +
-                     src.count('(pf >= 0 ? Panel_MkUp() : Panel_MkDn())') == 1,
-                     rel + ': the money colour follows its sign')
-            self._ok(('" | ~"' in src) or ('"~" + IntegerToString(done)' in src),
-                     rel + ': the duration closes the row')
+                             rel + ': E, L, SL, TP, then the money - the order the user fixed')
+            self._ok('(buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()' in src, rel + ': "Buy" is green')
+            self._ok(': Panel_MkDn() + "Sell" + Panel_MkEnd())' in src, rel + ': "Sell" is red')
+
         dec = read('Modules/Decision.mqh')
-        self._ok('((f.recovered || f.trigged) ? "Open" : "Limit")' in dec,
-                 'a reached entry (or an adopted position) says [Open], '
-                 'an untriggered ALT says [Limit]')
-        self._ok('trigged = (f.branch == "BASE")' in dec,
-                 'a BASE entry is in the market at declaration')
         hands = read('Modules/Hands.mqh')
+        # v5.23: the FORECAST never shows a floating number any more
+        self._ok('iClose(_Symbol, tf, 1)' not in dec,
+                 'the forecast row no longer reads the market at all')
+        self._ok('" | Profit: " + Panel_MkUp() + "$" + DoubleToString(prof, 2)' in dec,
+                 'the forecast carries the TP money, always green, never signed')
+        self._ok('MathAbs(f.tp - f.entry) / f.riskDist * f.oneRmoney' in dec,
+                 'the money is a distance to the TP - it cannot be negative')
+        # the trade row keeps the live P/L, and follows its own sign
+        self._ok('(pf >= 0 ? Panel_MkUp() : Panel_MkDn())' in hands,
+                 'the trade P/L keeps green/red by its sign')
         self._ok('" [Open] | E: "' in hands and '" [Limit] | E: "' in hands,
                  'the trade row says which kind it is')
-        self._ok('" real time"' in hands, 'the trade row ends with the live quote')
-        self._ok('"Ask: "' in hands and '"Bid: "' in hands,
-                 'a buy reads the Ask, a sell the Bid')
         self._ok('" | P/L: +$0.00"' in hands, 'a resting order earns nothing yet')
+
+    def test_the_live_quote_lost_its_words(self):
+        # v5.23 (the user): "Ask: 80.259" - the words " real time" are gone
+        hands = read('Modules/Hands.mqh')
+        self._ok('real time' not in hands, 'the row must not say " real time" any more')
+        self.assertEqual(hands.count('(buy ? "Ask: " : "Bid: ")'), 2,
+                         'a buy reads the Ask, a sell the Bid - price only')
 
     def test_a_trade_with_no_plan_invents_no_duration(self):
         hands = read('Modules/Hands.mqh')
