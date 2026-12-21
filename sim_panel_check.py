@@ -168,10 +168,10 @@ def runs(line, base="text"):
 # ------------------------------------------------------------------ S1
 # the exact rows Decision.ComposeLine and Hands.Compose build (v5.20)
 FCAST = ("M30".ljust(P_HEADW) + "A | " + MK_UP + "Sell" + MK_END + " [Open] | E: 3654.00 | L: 0.21 | " +
-         "SL: 3658.60 | TP: 3642.00 | P/L: " + MK_UP + "+$96.60" + MK_END + " | ~12Bar")
+         "SL: 3658.60 | TP: 3642.00 | Profit: " + MK_UP + "$96.60" + MK_END + " | ~12Bar")
 TRADE = ("M30".ljust(P_HEADW) + "A | " + MK_UP + "Buy" + MK_END + " [Open] | E: 1566.41 | L: 0.10 | " +
          "SL: 1552.73 | TP: 1588.44 | P/L: " + MK_DN + "-$3.32" + MK_END +
-         " | ~8/12Bar | Ask: 1568.00 real time")
+         " | ~8/12Bar | Ask: 1568.00")
 
 for label, row in (("forecast", FCAST), ("trade", TRADE)):
     ls = wrap_row(row)
@@ -235,17 +235,21 @@ check("S6 61 chars obey the cap", max(vislen(x) for x in wrap_row("A" * 61)), 60
 # ------------------------------------------------------------------ S7
 # the colour runs: only the words the user named get their own colour
 r = runs(FCAST)
-check("S7 forecast runs", r, [("M30   A | ", "text"), ("Sell", "up"),
-                              (" [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3642.00 | P/L: ", "text"),
-                              ("+$96.60", "up"), (" | ~12Bar", "text")])
+check("S7 forecast runs (the profit is the only money, and it is green)",
+      r, [("M30   A | ", "text"), ("Sell", "up"),
+          (" [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3642.00 | Profit: ", "text"),
+          ("$96.60", "up"), (" | ~12Bar", "text")])
 r = runs(TRADE)
 check("S7 trade runs (sell side would be red)", [c for _, c in r], ["text", "up", "text", "dn", "text"])
 
-# a sell is red, a buy is green, and the money follows its sign
+# a sell is red, a buy is green (the FORECAST has no sign to follow any more)
 for side_mk, colour in ((MK_UP, "up"), (MK_DN, "dn")):
-    row = "M5  A | " + side_mk + "Sell" + MK_END + " [Open] | P/L: " + side_mk + "-$1.00" + MK_END
+    row = "M5  A | " + side_mk + "Sell" + MK_END + " [Open] | Profit: " + MK_UP + "$1.00" + MK_END
     check("S7 %s word colour" % colour, [c for _, c in runs(row)][:2], ["text", colour])
-    check("S7 %s money colour" % colour, [c for _, c in runs(row)][-1], colour)
+    check("S7 profit is always green", [c for _, c in runs(row)][-1], "up")
+# only the TRADE row carries a live P/L, and it follows its sign
+row = "M5  A | Buy [Open] | P/L: " + MK_DN + "-$1.00" + MK_END
+check("S7 a trade loss is red", [c for _, c in runs(row)][-1], "dn")
 
 # a colour that spans a wrap is closed and re-opened, never leaked
 SPAN = "M5  A | " + MK_UP + ("Buy " * 20) + MK_END

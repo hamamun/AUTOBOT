@@ -596,8 +596,9 @@ public:
 
    void ComposeLine()
      {
-      // v5.20 THE CONTRACT ROW (the user's order, exact):
-      // A/B/C | Buy/sell [Open/Limit] | E: x | L: x | SL: x | TP: x | P/L: $x | ~nBar
+      // v5.23 THE CONTRACT ROW (the user's order, exact):
+      // A/B/C | Buy/sell [Open/Limit] | E: x | L: x | SL: x | TP: x | Profit: $x | ~nBar
+      // Profit = what the TP is worth for this lot (tp - entry, never negative).
       // The markers colour only the two words the user named; Panel_Clean()
       // turns this back into plain text for the journal and the memory file.
       bool   buy  = (f.dirn > 0);
@@ -606,10 +607,11 @@ public:
       // [Limit] = the entry is still a level waiting to be reached (an ALT
       // before it triggers). f.trigged already means "the entry was reached".
       string kind = ((f.recovered || f.trigged) ? "Open" : "Limit");
-      double c1   = iClose(_Symbol, tf, 1);
-      double curR = (f.riskDist > 0 && c1 > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
-      double pl   = curR * f.oneRmoney;
-      string money = (pl >= 0 ? "+$" : "-$") + DoubleToString(MathAbs(pl), 2);
+      // v5.23 (the user's order): the FORECAST carries the money the plan
+      // TARGETS at its TP - a fact of the contract, never a floating number,
+      // and it can never be negative. The live money lives on the trade row.
+      double prof = (f.tpMoney > 0 ? f.tpMoney :
+                     (f.riskDist > 0 ? MathAbs(f.tp - f.entry) / f.riskDist * f.oneRmoney : 0));
       string mk = gr + " | " +
                   (buy ? Panel_MkUp() + "Buy" + Panel_MkEnd()
                        : Panel_MkDn() + "Sell" + Panel_MkEnd()) +
@@ -617,7 +619,7 @@ public:
                   " | L: " + DoubleToString(f.lots, 2) +
                   " | SL: " + DoubleToString(f.sl, _Digits) +
                   " | TP: " + DoubleToString(f.tp, _Digits) +
-                  " | P/L: " + (pl >= 0 ? Panel_MkUp() : Panel_MkDn()) + money + Panel_MkEnd();
+                  " | Profit: " + Panel_MkUp() + "$" + DoubleToString(prof, 2) + Panel_MkEnd();
       if(f.durBars > 0)
          mk += " | ~" + IntegerToString(f.durBars) + "Bar";
       f.line = mk;

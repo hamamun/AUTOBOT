@@ -62,19 +62,17 @@ def read_instruments(eye, dec):
 
 
 def compose_line(f, c1=None):
-    # mirrors ComposeLine (v5.20 contract row, the user's order):
-    # A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~nBar
-    # (the MQL f.line also carries colour markers; this is its Panel_Clean text)
+    # mirrors ComposeLine (v5.23 contract row, the user's order):
+    # A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | Profit: $x | ~nBar
+    # Profit = what the TP is worth for this lot - a fact of the plan, never
+    # negative. (c1 is kept for signature compatibility; it is not used.)
     gr = "R" if f.recovered else (f.grade if f.grade else "-")
     kind = "Open" if (f.recovered or f.trigged) else "Limit"
-    if c1 is None:
-        c1 = f.entry                       # no move yet -> P/L 0.00
-    r = ((c1 - f.entry) * f.dirn / f.riskDist) if f.riskDist > 0 else 0.0
-    pl = r * f.oneRmoney
-    money = ("+$" if pl >= 0 else "-$") + "%.2f" % abs(pl)
-    f.line = "%s | %s [%s] | E: %.2f | L: %.2f | SL: %.2f | TP: %.2f | P/L: %s" % (
+    prof = (f.tpMoney if f.tpMoney > 0 else
+            (abs(f.tp - f.entry) / f.riskDist * f.oneRmoney if f.riskDist > 0 else 0.0))
+    f.line = "%s | %s [%s] | E: %.2f | L: %.2f | SL: %.2f | TP: %.2f | Profit: $%.2f" % (
         gr, ("Buy" if f.dirn > 0 else "Sell"), kind,
-        f.entry, f.lots, f.sl, f.tp, money)
+        f.entry, f.lots, f.sl, f.tp, prof)
     if f.durBars > 0:
         f.line += " | ~%dBar" % f.durBars
 
@@ -346,7 +344,7 @@ check("S1 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMo
 check("S1 durBars", f.durBars, 12)
 check("S1 line (v5.20 contract row: grade | side [kind] | ...)",
       f.line,
-      "A | Sell [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3642.00 | P/L: +$0.00 | ~12Bar")
+      "A | Sell [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3642.00 | Profit: $252.00 | ~12Bar")
 check("S1 gateTxt (words, no lot/$ numbers)", f.gateTxt, "room 2.6R | lot: 1% risk ok")
 check("S1 lastEvent", f.lastEvent, "declared A 4/5 - room 2.6R | lot: 1% risk ok")
 check("S1 journal FORECAST", dec["journal"][0][0], "FORECAST")
@@ -420,7 +418,7 @@ check("S5 lots/oneR/tp$", (round(f.lots, 2), round(f.oneRmoney, 2), round(f.tpMo
       (0.12, 98.4, 100.8))
 check("S5 durBars", f.durBars, 10)
 check("S5 line", f.line,
-      "A | Sell [Limit] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | P/L: +$0.00 | ~10Bar")
+      "A | Sell [Limit] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | Profit: $100.80 | ~10Bar")
 check("S5 gateTxt room 1.0R kept (8.4 >= 8.2)", f.gateTxt, "room 1.0R | lot: 1% risk ok")
 
 print("=== S6: the 5.2 chop veto - kills momentum, spares ALT ===")
@@ -531,7 +529,7 @@ def adopt_recovered(dirn, entry, sl, tp, lots, pending=False, tsize=0.1, tval=50
 # hand: XAU numbers (tick 0.1 = $50), 0.05 lots, entry 3655, SL 3650, TP 3665
 f27 = adopt_recovered(1, 3655.0, 3650.0, 3665.0, 0.05)
 check("S27a recovered row: no invented duration, honestly marked", f27.line,
-      "R | Buy [Open] | E: 3655.00 | L: 0.05 | SL: 3650.00 | TP: 3665.00 | P/L: +$0.00")
+      "R | Buy [Open] | E: 3655.00 | L: 0.05 | SL: 3650.00 | TP: 3665.00 | Profit: $250.00")
 check("S27b recovered 1R in money", round(f27.oneRmoney, 2), 125.0)
 check("S27c never declared: no grade, no votes", (f27.grade, f27.votes), ("", 0))
 check("S27d a recovered resting order stays ALT and untriggered",
@@ -549,7 +547,7 @@ f27b.entry = 3650.4; f27b.sl = 3658.6; f27b.tp = 3642.0; f27b.lots = 0.12
 f27b.tpMoney = 100.8; f27b.durBars = 10
 compose_line(f27b)
 check("S27g a declared row keeps its grade and duration",
-      f27b.line, "A | Sell [Limit] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | P/L: +$0.00 | ~10Bar")
+      f27b.line, "A | Sell [Limit] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | Profit: $100.80 | ~10Bar")
 check("S27h a declared row never says recovered", f27b.line.startswith("R |"), False)
 
 # a recovered trade is never closed by an invented judgement: the story line
@@ -575,7 +573,7 @@ f = dec["f"]
 check("S28 declared with reach target", ok, True)
 check("S28 tp = entry - 5*ATR", round(f.tp, 2), 3644.0)
 check("S28 line complete (no TP-react)", f.line,
-      "A | Sell [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3644.00 | P/L: +$0.00 | ~10Bar")
+      "A | Sell [Open] | E: 3654.00 | L: 0.21 | SL: 3658.60 | TP: 3644.00 | Profit: $210.00 | ~10Bar")
 check("S28 PLAN names the kind", f.gateTxt,
       "room 2.2R | target: ATR reach | lot: 1% risk ok")
 check("S28 duration is true arithmetic", f.durBars, 10)
@@ -725,13 +723,13 @@ def compose(h, fb, dec):
             gr, "Buy" if p["dirn"] > 0 else "Sell", p["open"], p["lots"],
             p["sl"], p["tp"], money)
         h["line"] += tail + " | " + ("Ask: " if p["dirn"] > 0 else "Bid: ") + \
-            "%.2f real time" % (FB_ASK if p["dirn"] > 0 else FB_BID)
+            "%.2f" % (FB_ASK if p["dirn"] > 0 else FB_BID)
     elif h["pend"] in fb.ords:
         o = fb.ords[h["pend"]]
         h["line"] = "M5  %s | %s [Limit] | E: %.2f | L: %.2f | SL: %.2f | TP: %.2f | P/L: +$0.00" % (
             gr, "Buy" if o["dirn"] > 0 else "Sell", o["price"], o["lots"], o["sl"], o["tp"])
         h["line"] += tail + " | " + ("Ask: " if o["dirn"] > 0 else "Bid: ") + \
-            "%.2f real time" % (FB_ASK if o["dirn"] > 0 else FB_BID)
+            "%.2f" % (FB_ASK if o["dirn"] > 0 else FB_BID)
     else:
         h["line"] = ""
 
@@ -785,14 +783,14 @@ hands_update(h, dec, fb, bar=2)
 check("S30 no duplicate on the next tick", (h["ticket"], len(fb.pos)), (t0, 1))
 check("S30 row shows the real trade (v5.20 contract row)",
       h["line"], "M5  A | Buy [Open] | E: 3654.00 | L: 0.20 | SL: 3648.60 | TP: 3664.00 | "
-                 "P/L: +$0.00 | Ask: 3655.00 real time")
+                 "P/L: +$0.00 | Ask: 3655.00")
 # S31: ALT declares -> pending at the re-kiss; fills -> adopted
 fb = FakeBroker(); h = new_hands(); dec = alt_forecast2()
 hands_update(h, dec, fb, bar=1)
 check("S31 pending placed at the re-kiss level", (len(fb.ords), h["pend"] != 0), (1, True))
 check("S31 pending row (a resting order says [Limit] and earns nothing yet)",
       h["line"], "M5  A | Sell [Limit] | E: 3656.00 | L: 0.20 | SL: 3658.60 | "
-                 "TP: 3642.00 | P/L: +$0.00 | Bid: 3654.00 real time")
+                 "TP: 3642.00 | P/L: +$0.00 | Bid: 3654.00")
 p0 = h["pend"]
 o = fb.ords.pop(p0)                                  # the broker fills it
 fb.pos[p0] = {"magic": h["magic"], "dirn": -1, "lots": o["lots"], "sl": o["sl"],
@@ -944,15 +942,17 @@ print("=== S21: the panel contract (composition, amendment 2/4/6) ===")
 check("S21a blank line stays", "M5  -", "M5  -")
 f21 = alt_forecast(True); compose_line(f21)
 check("S21b live row", "M5  " + f21.line,
-      "M5  A | Sell [Open] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | P/L: +$0.00 | ~10Bar")
-f21b = alt_forecast(True)
-compose_line(f21b, c1=f21b.entry - f21b.riskDist)          # exactly +1R for a sell
-check("S21b P/L equals one R when the price moved one R",
-      f21b.line.split(" | P/L: ")[1], "+$%.2f | ~10Bar" % f21b.oneRmoney)
-f21c = alt_forecast(True)
-compose_line(f21c, c1=f21c.entry + f21c.riskDist)          # exactly -1R for a sell
-check("S21b P/L turns negative and keeps its sign",
-      f21c.line.split(" | P/L: ")[1], "-$%.2f | ~10Bar" % f21c.oneRmoney)
+      "M5  A | Sell [Open] | E: 3650.40 | L: 0.12 | SL: 3658.60 | TP: 3642.00 | Profit: $100.80 | ~10Bar")
+f21b = alt_forecast(True)                                   # the price moved: the row must NOT
+compose_line(f21b, c1=f21b.entry - 3*f21b.riskDist)         # follow it any more (v5.23)
+check("S21b the forecast shows the TARGET money, never a floating number",
+      f21b.line.split(" | Profit: ")[1], "$%.2f | ~10Bar" % f21b.tpMoney)
+check("S21b and it is never negative", f21b.line.count("-$"), 0)
+f21c = alt_forecast(True); f21c.tpMoney = 0                # a contract with no money set
+compose_line(f21c)
+check("S21b with no stored money the R arithmetic still answers",
+      f21c.line.split(" | Profit: ")[1],
+      "$%.2f | ~10Bar" % (abs(f21c.tp - f21c.entry) / f21c.riskDist * f21c.oneRmoney))
 check("S21c last-event row", "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)",
       "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)")
 

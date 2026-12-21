@@ -562,7 +562,7 @@ public:
    void Compose(CDecision &dec)
      {
       // v5.20 THE TRADE ROW (the user's order, exact):
-      // A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~n/nBar | Ask/Bid: x real time
+      // A/B/C | Buy/sell [Open/Limit] | E | L | SL | TP | P/L | ~n/nBar | Ask/Bid: x
       // Broker values win; the forecast supplies the grade, the contract
       // numbers and the duration. Markers colour only buy/sell and money.
       line = "";
@@ -602,7 +602,7 @@ public:
                 " | P/L: " + (pf >= 0 ? Panel_MkUp() : Panel_MkDn()) + money + Panel_MkEnd() +
                 (dur == "" ? "" : " | " + dur) +
                 " | " + (buy ? "Ask: " : "Bid: ") +
-                DoubleToString(px, _Digits) + " real time";
+                DoubleToString(px, _Digits);
         }
       else if(pendTicket > 0 && OrderSelect(pendTicket))
         {
@@ -624,7 +624,7 @@ public:
                 " | P/L: +$0.00" +                       // a resting order earns nothing yet
                 (dur == "" ? "" : " | " + dur) +
                 " | " + (buy ? "Ask: " : "Bid: ") +
-                DoubleToString(px, _Digits) + " real time";
+                DoubleToString(px, _Digits);
         }
      }
   };
