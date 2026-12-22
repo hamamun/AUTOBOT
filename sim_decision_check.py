@@ -246,6 +246,13 @@ def run_live(eye, f, dec, age):
         term(f, dec, "EXITED %s at %.2f (%s)" % ("chandelier" if chOut else "structure", c1, rtxt))
         return "EXITED"
 
+    # Retire at the close of the estimated number of active candles (v5.24:
+    # this branch was MISSING from the port - the law was never exercised).
+    completed = (age - 1) if age > 0 else 0
+    if age > 0 and f.durBars > 0 and completed >= f.durBars:
+        term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, f.durBars))
+        return "EXPIRED"
+
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
         f.trigged = True
@@ -955,6 +962,37 @@ check("S21b with no stored money the R arithmetic still answers",
       "$%.2f | ~10Bar" % (abs(f21c.tp - f21c.entry) / f21c.riskDist * f21c.oneRmoney))
 check("S21c last-event row", "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)",
       "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)")
+
+print("=== S32: the DURATION LAW - n/n bars retire the forecast and close the trade ===")
+# v5.24: this was never exercised. A BASE forecast with a 10-bar plan, price
+# parked at the entry so no other door can fire.
+def parked_eye():
+    return mk_eye(r0=bar(3653.0, 3654.2, 3652.8, 3653.0))
+
+dec = new_dec(); f = base_forecast()["f"]; f.death = 3640.0; f.durBars = 10
+before = []
+for age in range(1, 11):                             # completed 0..9 of 10
+    f.live = True
+    before.append(run_live(parked_eye(), f, dec, age))
+check("S32a nothing retires while the plan still has bars", before, ["RUNNING"]*10)
+f.live = True
+check("S32b the 10th completed bar retires it", run_live(parked_eye(), f, dec, 11), "EXPIRED")
+check("S32c the last event names the arithmetic", f.lastEvent,
+      "EXPIRED duration (10/10 completed bars)")
+check("S32d a retired forecast is not live", f.live, False)
+check("S32e the retirement is journaled", any("EXPIRED duration" in txt for _, txt in dec["journal"]), True)
+
+# the coupling: the hands close the trade in the SAME update that sees the
+# forecast dead (this is the "close along with the forecast" provision)
+fb = FakeBroker(); h = new_hands(); dec2 = base_forecast()
+dec2["f"].durBars = 10
+hands_update(h, dec2, fb, bar=1)
+check("S32f the trade is open first", (len(fb.pos), h["ticket"] != 0), (1, True))
+dec2["f"].live = False                               # the duration law retired it
+hands_update(h, dec2, fb, bar=2)
+check("S32g retirement closes the trade", len(fb.pos), 0)
+check("S32h and the row is blank", h["line"], "")
+check("S32i the closure is journaled", any("closed" in txt.lower() for _, txt in h["journal"]), True)
 
 print("=== S22: terminal states journal EVENT for the exam ===")
 dec = new_dec(); f = alt_forecast(True)
