@@ -35,7 +35,7 @@ string IntegerToString(int v){return std::to_string(v);}
 string DoubleToString(double v,int){return std::to_string(v);}
 struct Rate { double close=100,high=101,low=99; };
 struct CPerception { int n=30,nHi=0,nLo=0; double atr[2]={1,1},swHiP[1]={0},swLoP[1]={0}; Rate r[2]; };
-struct Forecast { bool live=true,trigged=true,quoteTriggered=false,recovered=false; int dirn=1,durBars=3; datetime born=1;
+struct Forecast { bool live=true,trigged=true,quoteTriggered=false,recovered=false; int dirn=1,durBars=3; datetime born=1,openT=0;
  double riskDist=10,entry=50,death=10,sl=20,tp=200,oneRmoney=1,tpMoney=1;
  double trailSl=0; int trailVotes=0; string trailGrade=""; datetime trailBar=0;
  string branch="BASE",lastEvent,line="forecast"; };

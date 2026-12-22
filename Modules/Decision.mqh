@@ -38,6 +38,8 @@
 #define DC_SLBUF    0.30    // SL buffer x ATR (behind-calculation, no indicator)
 #define DC_RISK     1.0     // risk % of equity per forecast
 #define DC_MINROOM  1.0     // room-to-first-structure >= 1R, else refuse
+#define DC_MINSTOP  0.35    // v5.26 B: usable stop floor x ATR (never inside the noise)
+#define DC_MINSPRD  3.0     // v5.26 B: usable stop floor x live spread (the broker's width)
 #define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
@@ -55,6 +57,7 @@ struct SForecast
    double   entry, sl, tp, lots, riskDist, oneRmoney, tpMoney;
    double   death;        // the story-death line (the falsifier)
    datetime born;
+   datetime openT;        // v5.26 C: the broker's fill time (0 = not filled yet)
    int      durBars;
    bool     trigged;      // ALT: entry has been confirmed
    bool     quoteTriggered; // ALT confirmed hypothetically in advisor mode
@@ -128,6 +131,7 @@ public:
       f.live = false; f.dirn = 0; f.branch = ""; f.grade = ""; f.votes = 0;
       f.entry = 0; f.sl = 0; f.tp = 0; f.lots = 0; f.riskDist = 0;
       f.oneRmoney = 0; f.tpMoney = 0; f.death = 0; f.born = 0; f.durBars = 0;
+      f.openT = 0;
       f.trigged = false; f.quoteTriggered = false; f.recovered = false;
       f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
@@ -284,7 +288,10 @@ public:
          // Keep existing stop/target/exit precedence, but still block this
          // candle when a reversal happens at the same time as another exit.
          RunLive(eye, brokerTracksEntry, brokerFilled);
-         if(oppositeFire || trendFlip)
+         // v5.26 C: the open-bar law covers the reversals as well - the candle
+         // that filled the trade is not allowed to retire it either way.
+         bool openBar = (f.openT > 0 && iBarShift(_Symbol, tf, f.openT) == 0);
+         if(!openBar && (oppositeFire || trendFlip))
            {
             reversalBar = currentBar;
             if(oppositeFire) lastFireUsed = fireBar;
@@ -296,7 +303,7 @@ public:
            }
          if(!f.live) return;
          int rangeScore = 0; string rangeDetails = "";
-         if(!f.recovered && SidewaysReversal(eye, rangeScore, rangeDetails))
+         if(!f.recovered && !openBar && SidewaysReversal(eye, rangeScore, rangeDetails))
            {
             Journal_Log("REVERSAL", tfName + " sideways reversal", rangeDetails);
             Terminate("REVERSED: sideways score " + IntegerToString(rangeScore));
@@ -399,6 +406,28 @@ public:
 
       //--- SL: the behind-calculation (death + buffer, no indicator)
       double sl = death - dirn*DC_SLBUF*atr;
+
+      //--- v5.26 B - THE USABLE STOP LAW.
+      //    The death line can sit AT the entry (a tight pattern, or the
+      //    swing that made the signal), and then the 0.30-ATR buffer alone
+      //    leaves a stop about one spread wide. The log proves the cost:
+      //    USOIL stops of 5 and 25 points on an $81 price were walked
+      //    through for -3.0R and -2.6R, and the same class of stop was
+      //    rejected outright [Invalid stops]. A stop that lives inside the
+      //    spread is not protection, it is a donation.
+      //    The floor is the BIGGER of 0.35 ATR and 3x the live spread, and
+      //    never inside the broker's own minimum distance. A stop already
+      //    wider than the floor is left exactly as the structure put it.
+      double spreadPx  = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point;
+      double brokerMin = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+      double floorPx   = MathMax(DC_MINSTOP*atr, DC_MINSPRD*spreadPx);
+      floorPx          = MathMax(floorPx, brokerMin + _Point);
+      bool stopWide = false;
+      if(MathAbs(entry - sl) < floorPx)
+        {
+         sl = entry - dirn*floorPx;          // widen only outward - never toward price
+         stopWide = true;
+        }
       double risk = MathAbs(entry - sl);
       if(risk <= 0) { f.lastEvent = "refused: zero risk distance"; return(false); }
 
@@ -472,6 +501,7 @@ public:
 
       //--- declare (votes + grade were stored when the jury voted)
       f.live = true; f.dirn = dirn;
+      f.openT = 0;                        // v5.26 C: a fresh plan has no fill yet
       f.trigged = (f.branch == "BASE");   // BASE is live at the close; ALT waits
       f.quoteTriggered = false;
       f.entry = entry; f.sl = sl; f.tp = tp; f.lots = lots;
@@ -479,6 +509,7 @@ public:
       f.death = death; f.born = hunt.fireT; f.durBars = dur;
       f.gateTxt = "room " + DoubleToString(MathAbs(entry-tp)/risk, 1) + "R" +
                   (tpReach ? " | target: ATR reach" : "") +
+                  (stopWide ? " | stop: usable floor" : "") +
                   " | lot: " + (riskBy ? "BYPASSED min " + DoubleToString(lots, 2) +
                                  " = " + DoubleToString(byPct, 1) + "% eq (user)" :
                                  (minForced ? "broker minimum (1% holds)" : "1% risk ok"));
@@ -648,10 +679,21 @@ public:
       // one of the candles completed after the forecast became active.
       int completed = (age > 0 ? age - 1 : 0);
       double c1 = eye.r[1].close;
-      double curR = (f.riskDist > 0 ? (f.entry - c1)*f.dirn/f.riskDist : 0);
+      //--- v5.26 A: R is measured FROM the entry TOWARD the price, in the
+      //    direction of the trade. It was inverted, so the log printed
+      //    "+0.42R" on a trade that lost $1.02 and hid every early cut.
+      double curR = (f.riskDist > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
+
+      //--- v5.26 C - THE OPEN-BAR LAW: the candle that filled the trade
+      //    cannot also judge it. While the trade's own open bar is still
+      //    forming, no death exit, no structure/chandelier exit and no
+      //    duration expiry: the trade gets its one candle to breathe.
+      //    The broker's SL and TP are FACTS, not judgements, and stay on
+      //    (they are checked below exactly as before).
+      bool openBar = (f.openT > 0 && iBarShift(_Symbol, tf, f.openT) == 0);
 
       //--- DEATH (close-cross of the falsifier): the tree is dead
-      if((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death))
+      if(!openBar && ((f.dirn < 0 && c1 > f.death) || (f.dirn > 0 && c1 < f.death)))
         { Terminate("DEAD: story line crossed at " + DoubleToString(c1, _Digits)); return; }
 
       //--- touch events: price FACTS on the forming bar (real time).
@@ -673,7 +715,7 @@ public:
       bool chOut  = (f.dirn < 0 ? c1 > ch : c1 < ch);
       bool stOut  = (f.dirn < 0 ? (eye.nHi >= 1 && c1 > eye.swHiP[0])
                                 : (eye.nLo >= 1 && c1 < eye.swLoP[0]));
-      if(chOut || stOut)
+      if(!openBar && (chOut || stOut))
         {
          Terminate("EXITED " + (chOut ? "chandelier" : "structure") +
                    " at " + DoubleToString(c1, _Digits) +
@@ -683,7 +725,8 @@ public:
 
       // Retire at the close of the estimated number of active candles (the
       // ONE implementation, shared with the heartbeat - v5.24).
-      if(ExpireByDuration()) return;
+      // v5.26 C: not on the trade's own open bar - it expires one bar later.
+      if(!openBar && ExpireByDuration()) return;
 
       //--- THE TRAIL (v5.25): the score is read again at every bar close and
       //    the stop walks up one step while that score stays strong.
@@ -739,6 +782,7 @@ public:
       // A retired forecast must not be replaced during this same candle.
       reversalBar = iTime(_Symbol, tf, 0);
       f.live = false;
+      f.openT = 0;                 // v5.26 C: this plan no longer has a fill of its own
       f.lastEvent = ev;
       Journal_Log("EVENT", tfName + " " + ev, "forecast " + f.branch + "/" + f.grade +
                   " closed - the exam will grade it");

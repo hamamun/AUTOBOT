@@ -64,7 +64,7 @@ def check(name, got, want):
 # ---------------------------------------------------------------- A. format
 # port of State_BuildDec/BuildHands/BuildHunt + State_Apply*
 DEC_FIELDS = ["live", "dirn", "branch", "grade", "votes", "entry", "sl", "tp",
-              "lots", "risk", "oner", "tpm", "death", "born", "dur", "trig",
+              "lots", "risk", "oner", "tpm", "death", "born", "open", "dur", "trig",
               "quote", "rec", "line", "event", "tree", "vote", "gate",
               "lastfire", "revbar", "trend",
               "trail", "tvotes", "tgrade", "tbar"]   # v5.25 the trail persists
@@ -132,7 +132,7 @@ snap = fresh_snapshot()
 snap["f0"] = {"live": True, "dirn": -1, "branch": "BASE", "grade": "B", "votes": 3,
               "entry": 3654.0, "sl": 3658.6, "tp": 3644.0, "lots": 0.21,
               "risk": 4.6, "oner": 96.6, "tpm": 210.0, "death": 3658.0,
-              "born": 1_700_000_100, "dur": 10, "trig": True, "quote": False,
+              "born": 1_700_000_100, "open": 1_700_000_160, "dur": 10, "trig": True, "quote": False,
               "rec": False, "line": "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b",
               "event": "running 3/10b +0.40R",
               "tree": "death: above the bar high", "vote": "vol PASS adx FAIL er PASS ema PASS rsi FAIL",
@@ -146,7 +146,7 @@ snap["f1"] = dict(snap["f1"])
 snap["f1"].update({"live": True, "dirn": 1, "branch": "ALT", "grade": "C", "votes": 2,
                    "entry": 3651.2, "sl": 3646.0, "tp": 3662.0, "lots": 0.12,
                    "risk": 5.2, "oner": 31.2, "tpm": 64.8, "death": 3645.4,
-                   "born": 1_700_000_100, "dur": 8, "trig": False,
+                   "born": 1_700_000_100, "open": 0, "dur": 8, "trig": False,
                    "line": "A buy 3651.20 0.12 SL3646.00 TP3662.00 +$64.80 ~8b",
                    "event": "running 1/8b"})
 snap["h1"] = {"ticket": 0, "pend": 123456789, "posid": 0, "tries": 0,
@@ -509,7 +509,7 @@ check("E26 no time prophecy is added (no new expiry path)",
 check("E28 every retirement door is closed to a recovered trade",
       [("(!f.recovered && hunt.fireNow" in dec_code),
        ("(!f.recovered && eye.v.dir" in dec_code),
-       ("if(!f.recovered && SidewaysReversal" in dec_code)], [True, True, True])
+       ("if(!f.recovered && !openBar && SidewaysReversal" in dec_code)], [True, True, True])
 check("E29 a recovered trade has no invented exit in the live eye",
       re.search(r'if\(f\.recovered\)\s*\{\s*f\.lastEvent = "recovered trade', dec_code)
       is not None, True)
