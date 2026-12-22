@@ -67,6 +67,12 @@ class OneSweepThreeTimeframes(unittest.TestCase):
         for forbidden in ("enabled", "hedgeOK", "TERMINAL_CONNECTED", "CS_CLOSED"):
             self.assertNotIn(forbidden, body)
 
+    def test_a_retry_does_not_write_a_line_every_second(self):
+        # the sweep may retry every heartbeat; the journal is throttled in BOTH
+        # paths (cancel + close): first attempt, then once a minute
+        body = method_body(HANDS, "   void SweepRetired(")
+        self.assertEqual(body.count("% 60 == 0"), 2)
+
     def test_an_unconfirmed_close_stays_on_the_row(self):
         body = method_body(HANDS, "   void SweepRetired(")
         self.assertIn("closeTries", body)

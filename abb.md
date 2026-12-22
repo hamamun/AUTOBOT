@@ -1015,9 +1015,12 @@ acting, and each one alone was enough to hide it:
    Advisor mode, a netting account, one dropped connection or a closed market
    all meant "do nothing" - including nothing about a trade the bot already
    owned. Those guards may stop a NEW entry; they may never stop a close. The
-   sweep is now the first thing `Update` does (`SweepRetired`), guard-free,
-   and the row keeps the truth while the broker is uncooperative:
-   `trade: closing (retry N) ...`.
+   sweep now runs at the very top of `Update` (`SweepRetired`), right after the
+   life-sign bookkeeping and before every guard, and the row keeps the truth
+   while the broker is uncooperative: `trade: closing (retry N) ...`.
+   The retry journal is throttled (first attempt, then once a minute): a
+   heartbeat that retries every second must not write a line every second -
+   the row already says it.
 
 The sweep reads only this instance's magic and symbol, so M5, M15 and M30 run
 the same code with no special case - and a test asserts exactly that (no

@@ -50,6 +50,7 @@ public:
    bool     prevLive;       // the forecast's life sign last update
    int      tries;          // attempts spent on the current forecast
    int      closeTries;     // close attempts spent on a retired forecast's trade
+   int      cancelTries;    // cancel attempts spent on a retired forecast's order
    datetime lastTryBar;     // one attempt per closed bar
 
    CTrade   trade;
@@ -60,7 +61,7 @@ public:
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
       entriesAllowed = true; placementUnconfirmed = false;
-      prevLive = false; tries = 0; closeTries = 0; lastTryBar = 0;
+      prevLive = false; tries = 0; closeTries = 0; cancelTries = 0; lastTryBar = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -159,6 +160,7 @@ public:
             uint rc = trade.ResultRetcode();
             if(sent && rc == TRADE_RETCODE_DONE && !OrderSelect(t))
               {
+               cancelTries = 0;
                lastEvent = "trade: pending cancellation confirmed";
                Journal_Log("TRADE", tfName + " pending cancellation confirmed", "forecast retired");
               }
@@ -182,9 +184,14 @@ public:
                   else
                      placementUnconfirmed = true;          // it may have filled
                  }
+               cancelTries++;
                lastEvent = "trade: cancel unconfirmed " + IntegerToString((int)rc);
-               Journal_Log("TRADE", tfName + " cancel unconfirmed " + IntegerToString((int)rc),
-                           "will recheck and retry while order exists");
+               // the sweep may retry every second: journal the first attempt and
+               // then once a minute, never one line per heartbeat
+               if(cancelTries == 1 || cancelTries % 60 == 0)
+                  Journal_Log("TRADE", tfName + " cancel unconfirmed " + IntegerToString((int)rc),
+                              "retry " + IntegerToString(cancelTries) +
+                              " - will recheck while the order exists");
               }
            }
          // Scan positions after cancellations so fills are also closed.
@@ -208,9 +215,11 @@ public:
                closeTries++;
                lastEvent = "trade: closing (retry " + IntegerToString(closeTries) +
                            ") - forecast retired, broker rc " + IntegerToString((int)rc);
-               Journal_Log("TRADE", tfName + " close unconfirmed " + IntegerToString((int)rc),
-                           "retry " + IntegerToString(closeTries) +
-                           " - the forecast is retired, the trade follows");
+               // same throttle: the row tells every second, the journal once a minute
+               if(closeTries == 1 || closeTries % 60 == 0)
+                  Journal_Log("TRADE", tfName + " close unconfirmed " + IntegerToString((int)rc),
+                              "retry " + IntegerToString(closeTries) +
+                              " - the forecast is retired, the trade follows");
               }
            }
       // A missing pending ticket is retained until history confirms its final

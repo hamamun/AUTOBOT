@@ -56,7 +56,7 @@ struct CTrade {
 class CHands {
 public:
  long magic=5,posId=101; string line,lastEvent,tfName="M5"; ulong ticket=0,pendTicket=0;
- bool placementUnconfirmed=false,prevLive=false,enabled=true,hedgeOK=true,entriesAllowed=true; int tries=0, closeTries=0, opens=0, syncs=0;
+ bool placementUnconfirmed=false,prevLive=false,enabled=true,hedgeOK=true,entriesAllowed=true; int tries=0, closeTries=0, cancelTries=0, opens=0, syncs=0;
  CTrade trade;
  void AdoptPosition(CDecision&,string){ if(pos) {ticket=101;posId=101;} }
  void OpenFor(CDecision&) {opens++;} void SyncStops(CDecision&) {syncs++;} void Compose(CDecision&) {}
