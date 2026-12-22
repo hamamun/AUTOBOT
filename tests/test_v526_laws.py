@@ -80,7 +80,16 @@ class TheOpenBarLaw(unittest.TestCase):
     def test_no_discretionary_exit_on_the_open_bar(self):
         self.assertIn("if(!openBar && ((f.dirn < 0 && c1 > f.death)", self.run)   # death
         self.assertIn("if(!openBar && (chOut || stOut))", self.run)               # structure
-        self.assertIn("if(!openBar && ExpireByDuration()) return;", self.run)     # duration
+
+    def test_the_duration_law_carries_its_own_guard(self):
+        # the Tick() heartbeat calls ExpireByDuration() every second without
+        # ever computing openBar, so the guard must live inside the function -
+        # otherwise a trade could still expire on the bar that filled it
+        expire = method_body(DEC, "   bool ExpireByDuration()")
+        self.assertIn("iBarShift(_Symbol, tf, f.openT) == 0", expire)
+        tick = method_body(DEC, "   void Tick()")
+        self.assertIn("ExpireByDuration();", tick)
+        self.assertNotIn("openBar", tick)
 
     def test_the_broker_stops_are_never_blocked(self):
         # SL and TP are facts, not judgements: they must stay unguarded

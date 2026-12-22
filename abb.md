@@ -1099,6 +1099,11 @@ now runs **no** discretionary exit: no death cross, no structure/chandelier
 exit, no duration expiry, no reversal (`opposite opportunity`, `opposite trend`,
 sideways). The broker's SL and TP are facts, not judgements, and stay armed
 exactly as before - so the trade keeps its protection and gains its one candle.
+The duration door keeps its guard *inside* `ExpireByDuration`, because the
+1-second `Tick()` heartbeat calls that function directly and never computes an
+open bar of its own (found in the v5.26 recheck - the first draft guarded only
+the `RunLive` call site, and the heartbeat would have walked straight past it).
+
 The fill time comes from the broker (`POSITION_TIME`, in `AdoptPosition` and
 `SyncStops`) and is saved in the memory as `f.openT`, so a restart neither
 loses the law nor invents it. One rule, no tuning knob, no new input.

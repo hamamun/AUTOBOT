@@ -16,9 +16,12 @@ class DurationBodyTest(unittest.TestCase):
         e0 = source.index('   bool ExpireByDuration()')
         e1 = source.index('   //--- the heartbeat: age the plan', e0)
         expire = source[e0:e1]
+        t0 = source.index('   void Tick()', e1)
+        t1 = source.index('   //================================================================', t0)
+        tick = source[t0:t1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = expire + source[start:end]
+        method = expire + tick + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -29,7 +32,8 @@ string _Symbol="X"; int _Digits=2; double _Point=0.01; int shift=1; datetime bar
 const int DC_EXPIRY=10;
 struct MqlTick { double ask=100,bid=99; }; MqlTick quote; bool quote_ok=true;
 bool SymbolInfoTick(string, MqlTick &t){t=quote;return quote_ok;}
-int iBarShift(string,int,datetime){return shift;}
+long long openStamp=-1; int openShift=99;   // v5.26 C: the open bar's own index
+int iBarShift(string,int,datetime t){ return (openStamp>=0 && t==(datetime)openStamp) ? openShift : shift; }
 datetime iTime(string,int,int){return bar;}
 string IntegerToString(int v){return std::to_string(v);}
 string DoubleToString(double v,int){return std::to_string(v);}
@@ -83,6 +87,22 @@ int main(){
  CDecision rec;rec.f.recovered=true;rec.f.tp=100;rec.f.sl=20;shift=99;bar=200;
  rec.RunLive(eye,false,false);
  assert(rec.f.live && rec.reversalBar==0 && rec.f.lastEvent.find("recovered trade")==0);
+ // v5.26 C: the candle that filled the trade cannot retire it - not through
+ // the tick path and not through the heartbeat, which only calls Tick().
+ CDecision ob; ob.f.durBars=3; ob.f.openT=500; openStamp=500; openShift=0; shift=99;
+ assert(ob.ExpireByDuration()==false && ob.f.live);   // 99 bars done, still alive
+ ob.Tick(); assert(ob.f.live);                        // the heartbeat obeys too
+ openShift=1;                                         // now the open bar has closed
+ assert(ob.ExpireByDuration()==true && !ob.f.live && ob.f.lastEvent.find("EXPIRED duration")==0);
+ // v5.26 C, the structure door: a broken structure line cannot close the trade
+ // on the candle that opened it (the log's same-second XAU round trip).
+ CPerception obe; obe.nLo=1; obe.swLoP[0]=101;         // the line sits above the close
+ shift=1;
+ CDecision cut; cut.f.openT=600; cut.f.sl=20; cut.f.tp=200;
+ openStamp=600; openShift=0;
+ cut.RunLive(obe,false,false); assert(cut.f.live);    // open bar: not judged
+ openShift=1; cut.RunLive(obe,false,false);           // bar closed: judged
+ assert(!cut.f.live && cut.f.lastEvent.find("EXITED structure")==0);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:

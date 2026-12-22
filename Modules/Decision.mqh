@@ -537,6 +537,10 @@ public:
    bool ExpireByDuration()
      {
       if(!f.live || f.recovered || f.durBars <= 0) return(false);
+      // v5.26 C - the open-bar law lives HERE, not at the call sites: the
+      // Tick() heartbeat calls this every second and would otherwise retire
+      // a trade on the very candle that filled it. One law, one owner.
+      if(f.openT > 0 && iBarShift(_Symbol, tf, f.openT) == 0) return(false);
       int age = iBarShift(_Symbol, tf, f.born);
       int completed = (age > 0 ? age - 1 : 0);
       if(age <= 0 || completed < f.durBars) return(false);
@@ -724,9 +728,9 @@ public:
         }
 
       // Retire at the close of the estimated number of active candles (the
-      // ONE implementation, shared with the heartbeat - v5.24).
-      // v5.26 C: not on the trade's own open bar - it expires one bar later.
-      if(!openBar && ExpireByDuration()) return;
+      // ONE implementation, shared with the heartbeat - v5.24; it carries the
+      // v5.26 C open-bar guard itself, so both callers obey the same law).
+      if(ExpireByDuration()) return;
 
       //--- THE TRAIL (v5.25): the score is read again at every bar close and
       //    the stop walks up one step while that score stays strong.
