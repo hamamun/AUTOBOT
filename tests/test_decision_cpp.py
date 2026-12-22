@@ -27,6 +27,7 @@ using datetime = long long;
 enum EClockState { CS_OPEN, CS_CLOSED };
 string _Symbol="X"; long long bar=10;
 long long iTime(string, int, int) { return bar; }
+long long iBarShift(string, int, long long) { return 0; }   // v5.26 C: the open-bar law
 string IntegerToString(int n) { return std::to_string(n); }
 void Journal_Log(string,string,string) {}
 string Panel_Clean(string s) { return s; }   // v5.20: markers stripped for the journal
@@ -34,7 +35,7 @@ struct Rate { datetime time=0; };
 struct Eye { bool ready=true; int dir=1; };
 struct CPerception { Eye v; Rate r[2]; };
 struct CHunt { bool fireNow=false, fireBull=false; datetime fireT=0; string lastKey="E"; };
-struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; bool recovered=false; };
+struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; bool recovered=false; datetime openT=0; };
 class CDecision {
 public:
  Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5", lastRefusal="";

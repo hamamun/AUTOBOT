@@ -114,6 +114,7 @@ void State_BuildDec(string &s, string p, CDecision &d)
    State_PutD(s, p + ".tpm",      d.f.tpMoney);
    State_PutD(s, p + ".death",    d.f.death);
    State_PutI(s, p + ".born",     (long)d.f.born);
+   State_PutI(s, p + ".open",     (long)d.f.openT);
    State_PutI(s, p + ".dur",      d.f.durBars);
    State_PutB(s, p + ".trig",     d.f.trigged);
    State_PutB(s, p + ".quote",    d.f.quoteTriggered);
@@ -285,6 +286,7 @@ void State_ApplyDec(CDecision &d, string p, string &keys[], string &vals[])
    d.f.tpMoney        = State_D(keys, vals, p + ".tpm", 0);
    d.f.death          = State_D(keys, vals, p + ".death", 0);
    d.f.born           = (datetime)State_I(keys, vals, p + ".born", 0);
+   d.f.openT          = (datetime)State_I(keys, vals, p + ".open", 0);
    d.f.durBars        = (int)State_I(keys, vals, p + ".dur", 0);
    d.f.trigged        = State_B(keys, vals, p + ".trig", false);
    d.f.quoteTriggered = State_B(keys, vals, p + ".quote", false);

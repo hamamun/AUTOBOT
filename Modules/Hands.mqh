@@ -476,6 +476,9 @@ public:
          if(PositionGetInteger(POSITION_MAGIC) != magic)   continue;
          ticket = t;
          posId  = (long)PositionGetInteger(POSITION_IDENTIFIER);
+         // v5.26 C: the open-bar law needs the REAL fill time - taken from the
+         // broker, so a restored ticket carries the truth, not the reload time
+         dec.f.openT = (datetime)PositionGetInteger(POSITION_TIME);
          lastEvent = "trade: " + how + " " + DoubleToString(PositionGetDouble(POSITION_VOLUME), 2) +
                      " @ " + DoubleToString(PositionGetDouble(POSITION_PRICE_OPEN), _Digits);
          Journal_Log("TRADE", tfName + " " + how + " lots " +
@@ -503,11 +506,16 @@ public:
          PositionGetInteger(POSITION_MAGIC) != magic)
         {
          ticket = 0; posId = 0;
+         dec.f.openT = 0;
          lastEvent = "trade: restored ticket is not ours - released";
          Journal_Log("TRADE", tfName + " restored ticket released",
                      "symbol/magic mismatch - nothing was modified");
          return;
         }
+      // v5.26 C: a position that is ours also knows its own birth - the
+      // open-bar law reads it from the broker, never from the reload clock
+      if(dec.f.openT == 0)
+         dec.f.openT = (datetime)PositionGetInteger(POSITION_TIME);
       // v5.25: the stop the forecast wants is the TRAIL once it is armed
       // (the plan's SL stays on the FORECAST row; the broker gets the tighter
       // of the two, and the trade row already prints the broker's own SL)

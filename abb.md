@@ -1059,3 +1059,54 @@ The FORECAST row still prints the plan's `SL:` - the trail lives in `f.trailSl`
 and is what the broker gets, so the AUTOTRADING row (the broker's own SL) shows
 it, and the event row says `trade: TRAIL stop x (score 4/5 A) | TP y`. The trail
 is saved in the state file, so a restart does not snap the stop back.
+
+### 4.15 THE LOG'S THREE LESSONS: USABLE STOP, HONEST R, OPEN-BAR LAW (v5.26)
+
+Eleven days of terminal logs (2026.12.08 - 12.22) were matched against the EA
+journals: 116 round trips on the account, **59 of them certainly AUTOBOT's**.
+The verdict was blunt - 4 reached the 5xATR target, 8 died on the stop for
+**-12.19R** in total, 47 were closed by the bot in between for -6.65R, and the
+wins together were only +8.35R. Three of the causes were laws the bot was
+missing, not markets being unfair.
+
+**B - the usable stop (the biggest hole: -5.5R of the -10.5R).**
+Two USOIL sells carried stops **4.8 and 25 points wide on an $81 price** - about
+one spread - and were walked through for -3.0R and -2.6R; the same class of
+stop was also rejected outright as `[Invalid stops]`. The cause is structural:
+`death` is the swing high/low *or the signal bar's own extreme*, so it can sit
+AT the entry, and then the 0.30-ATR buffer alone leaves a stop inside the noise.
+`TryDeclare` now floors the distance at
+`max(0.35 ATR, 3 x live spread, SYMBOL_TRADE_STOPS_LEVEL + 1 point)`; a stop
+already wider than the floor is left exactly as the structure put it, and the
+widen only ever goes **outward**. The widened distance is the risk the lot is
+sized from and the `room ... R` gate is measured against, so a trade whose
+target is now cramped is refused rather than shrunk. The gate row says
+`| stop: usable floor`.
+
+**A - the R that was printed backwards.**
+`curR` was `(entry - c1) * dirn / risk`: on a buy, a price **below** entry scored
+positive. The journals show the result - `+0.42R` printed on a trade that lost
+$1.02, eight of eight meaningful cases inverted - which is exactly why the early
+cuts were invisible. It is now `(c1 - entry) * dirn / risk`, the same convention
+the trail already used. Reporting only: no trading behaviour changes.
+
+**C - the open-bar law: the candle that filled the trade cannot judge it.**
+The logs hold same-second round trips (XAU 20:44:59 in at 3627.944, out at
+3627.699 for +$0.18) because the structure/chandelier test ran on the very bar
+the position was opened on, where the declaring bar's own extreme *is* the
+"broken" structure. While the trade's own open bar is still forming, the bot
+now runs **no** discretionary exit: no death cross, no structure/chandelier
+exit, no duration expiry, no reversal (`opposite opportunity`, `opposite trend`,
+sideways). The broker's SL and TP are facts, not judgements, and stay armed
+exactly as before - so the trade keeps its protection and gains its one candle.
+The duration door keeps its guard *inside* `ExpireByDuration`, because the
+1-second `Tick()` heartbeat calls that function directly and never computes an
+open bar of its own (found in the v5.26 recheck - the first draft guarded only
+the `RunLive` call site, and the heartbeat would have walked straight past it).
+
+The fill time comes from the broker (`POSITION_TIME`, in `AdoptPosition` and
+`SyncStops`) and is saved in the memory as `f.openT`, so a restart neither
+loses the law nor invents it. One rule, no tuning knob, no new input.
+
+What the user discarded: "never reverse a profitable trade" (option D). The
+reversal doors stay as they are, now behind the open-bar law.
