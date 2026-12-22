@@ -1026,3 +1026,35 @@ The sweep reads only this instance's magic and symbol, so M5, M15 and M30 run
 the same code with no special case - and a test asserts exactly that (no
 `PERIOD_`, no `tf ==`, no `enabled` inside it). The doubled `trade: trade:`
 prefix is gone: the composer strips a prefix the event already carries.
+
+### 4.14 THE TRAIL: BREAKEVEN + SPREAD, THEN A STEP PER CLOSED BAR (v5.25)
+
+The user's design, in his words: the stop sleeps until the trade is in profit;
+at breakeven + 0.35 ATR of profit it goes to breakeven **+ spread**; then, at
+every bar close, if the score is still strong and the profit is another step
+ahead, it climbs one more step. It never goes backward.
+
+What the recheck found first: the *instruments* refresh every tick
+(`ReadInstruments`), but the **score of a live forecast did not** — `f.votes`
+and `f.grade` were written only in `TryDeclare`, so the "votes: ... -> A 4/5"
+row was a photograph of the declaration moment. The trail needed a live score,
+so `RescoreLive()` now re-reads the same five votes (volume, ADX, ER, EMA,
+RSI) at every closed bar and stores them in `f.trailVotes` / `f.trailGrade`.
+
+The law, one implementation for M5/M15/M30 (`CDecision::Trail`):
+- one judgement per closed bar of that timeframe's own clock (`iTime(tf,1)`
+  compared with `f.trailBar`) - never per tick;
+- arm: profit >= 0.35 ATR -> stop = entry + spread (buy) / entry - spread
+  (sell), so costs are covered;
+- step: while the close is a full step beyond the stop, move it one step
+  (0.35 ATR), keeping one step of air; gaps may burn several steps at once;
+- freeze, never loosen: a weak live score (`InpTrailMinVotes`) or a broken
+  story (chandelier / structure) stops the climb where it is;
+- hard rails: never below the plan stop, never within `SYMBOL_TRADE_STOPS_LEVEL`
+  of price, never at or past the TP (an SL equal to the TP is an invalid pair),
+  never a value the price has already passed (`SyncStops` refuses to send it).
+
+The FORECAST row still prints the plan's `SL:` - the trail lives in `f.trailSl`
+and is what the broker gets, so the AUTOTRADING row (the broker's own SL) shows
+it, and the event row says `trade: TRAIL stop x (score 4/5 A) | TP y`. The trail
+is saved in the state file, so a restart does not snap the stop back.

@@ -508,18 +508,45 @@ public:
                      "symbol/magic mismatch - nothing was modified");
          return;
         }
+      // v5.25: the stop the forecast wants is the TRAIL once it is armed
+      // (the plan's SL stays on the FORECAST row; the broker gets the tighter
+      // of the two, and the trade row already prints the broker's own SL)
       double wantTp = NormalizeDouble(dec.f.tp, _Digits);
-      double wantSl = NormalizeDouble(dec.f.sl, _Digits);
+      double wantSl = NormalizeDouble(dec.SLForBroker(), _Digits);
       double pTp = PositionGetDouble(POSITION_TP);
       double pSl = PositionGetDouble(POSITION_SL);
       if(MathAbs(wantTp - pTp) < _Point/2 && MathAbs(wantSl - pSl) < _Point/2) return;
+      // v5.25: never send a stop the price has already passed - the broker
+      // rejects it (invalid stops) and the row would report a fake failure.
+      // Such a stop means "the trade is being closed"; the retirement sweep
+      // follows the closure when the broker reports it.
+      MqlTick q;
+      if(SymbolInfoTick(_Symbol, q))
+        {
+         double need = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+         if(need < _Point) need = _Point;
+         if(dec.f.dirn > 0 && wantSl > q.bid - need) return;
+         if(dec.f.dirn < 0 && wantSl < q.ask + need) return;
+        }
       if(trade.PositionModify(ticket, wantSl, wantTp))
         {
-         lastEvent = "trade: stops synced to the forecast (SL " +
-                     DoubleToString(wantSl, _Digits) + " TP " + DoubleToString(wantTp, _Digits) + ")";
-         Journal_Log("TRADE", tfName + " stops synced: SL " + DoubleToString(wantSl, _Digits) +
-                     " TP " + DoubleToString(wantTp, _Digits),
-                     "the coupling law: the trade follows the forecast");
+         string slTxt = DoubleToString(wantSl, _Digits);
+         string tpTxt = DoubleToString(wantTp, _Digits);
+         if(dec.TrailArmed())
+           {
+            lastEvent = "trade: TRAIL stop " + slTxt + " (score " +
+                        IntegerToString(dec.f.trailVotes) + "/5 " + dec.f.trailGrade +
+                        ") | TP " + tpTxt;
+            Journal_Log("TRADE", tfName + " trail stop " + slTxt + " TP " + tpTxt,
+                        "profit locked in steps - the live score at this bar: " +
+                        IntegerToString(dec.f.trailVotes) + "/5 " + dec.f.trailGrade);
+           }
+         else
+           {
+            lastEvent = "trade: stops synced to the forecast (SL " + slTxt + " TP " + tpTxt + ")";
+            Journal_Log("TRADE", tfName + " stops synced: SL " + slTxt + " TP " + tpTxt,
+                        "the coupling law: the trade follows the forecast");
+           }
         }
       else
         {

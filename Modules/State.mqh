@@ -123,6 +123,12 @@ void State_BuildDec(string &s, string p, CDecision &d)
    State_PutS(s, p + ".tree",     d.f.treeTxt);
    State_PutS(s, p + ".vote",     d.f.voteTxt);
    State_PutS(s, p + ".gate",     d.f.gateTxt);
+   //--- v5.25 the trail survives a restart (otherwise the stop would snap
+   //    back to the plan and the profit already locked would be lost)
+   State_PutD(s, p + ".trail",    d.f.trailSl);
+   State_PutI(s, p + ".tvotes",   d.f.trailVotes);
+   State_PutS(s, p + ".tgrade",   d.f.trailGrade);
+   State_PutI(s, p + ".tbar",     (long)d.f.trailBar);
    State_PutI(s, p + ".lastfire", (long)d.lastFireUsed);
    State_PutI(s, p + ".revbar",   (long)d.reversalBar);
    State_PutI(s, p + ".trend",    d.lastTrend);
@@ -288,6 +294,10 @@ void State_ApplyDec(CDecision &d, string p, string &keys[], string &vals[])
    d.f.treeTxt        = State_S(keys, vals, p + ".tree", "");
    d.f.voteTxt        = State_S(keys, vals, p + ".vote", "");
    d.f.gateTxt        = State_S(keys, vals, p + ".gate", "");
+   d.f.trailSl        = State_D(keys, vals, p + ".trail", 0);
+   d.f.trailVotes     = (int)State_I(keys, vals, p + ".tvotes", 0);
+   d.f.trailGrade     = State_S(keys, vals, p + ".tgrade", "");
+   d.f.trailBar       = (datetime)State_I(keys, vals, p + ".tbar", 0);
    d.lastFireUsed     = (datetime)State_I(keys, vals, p + ".lastfire", 0);
    d.reversalBar      = (datetime)State_I(keys, vals, p + ".revbar", 0);
    d.lastTrend        = (int)State_I(keys, vals, p + ".trend", 0);

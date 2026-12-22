@@ -230,6 +230,7 @@ struct SForecast
    double entry=0, sl=0, tp=0, lots=0, riskDist=0, oneRmoney=0, tpMoney=0, death=0;
    datetime born=0; int durBars=0; bool trigged=false, quoteTriggered=false, recovered=false;
    string line="", lastEvent="", treeTxt="", voteTxt="", gateTxt="";
+   double trailSl=0; int trailVotes=0; string trailGrade=""; datetime trailBar=0;   // v5.25
   };
 struct CDecision
   {

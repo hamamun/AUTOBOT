@@ -63,6 +63,11 @@ struct SForecast
    string   lastEvent;    // the MAIN last-event row
    string   treeTxt;      // the tree in WORDS (amendment 1: no numbers on the PLAN)
    string   voteTxt, gateTxt;
+   //--- v5.25 TRAIL: the stop that walks toward the target
+   double   trailSl;      // the trailed stop (0 = not armed yet)
+   int      trailVotes;   // the LIVE re-score at the last closed bar
+   string   trailGrade;   // its grade (A/B/C)
+   datetime trailBar;     // the last closed bar the trail judged
   };
 
 class CDecision
@@ -84,11 +89,17 @@ public:
                              // REFUSED rows; with it gone, an identical
                              // refusal repeated every bar would spam the exam)
    double   adx, pdi, mdi, rsi, er;   // latest instrument readings
+   //--- v5.25 TRAIL parameters (from the inputs; the law is the same for all TFs)
+   bool     trailOn;         // the user's switch
+   double   trailStepATR;    // step size as a multiple of ATR (0.35)
+   int      trailMinVotes;   // the live score must reach this to advance the stop
 
-   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, int a_votesRequired)
+   void Configure(ENUM_TIMEFRAMES a_tf, string a_name, bool a_bypass, int a_votesRequired,
+                  bool a_trail, double a_trailStep, int a_trailMinVotes)
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       votesRequired = a_votesRequired;
+      trailOn = a_trail; trailStepATR = a_trailStep; trailMinVotes = a_trailMinVotes;
       string marketType = Identity_Classify(_Symbol);
       bool selective = (marketType == "crypto" || marketType == "metals" || marketType == "energy");
       rsiBuyLevel = (selective ? 30.0 : 35.0);
@@ -116,6 +127,7 @@ public:
       f.trigged = false; f.quoteTriggered = false; f.recovered = false;
       f.line = ""; f.lastEvent = ""; f.treeTxt = "";
       f.voteTxt = ""; f.gateTxt = "";
+      f.trailSl = 0; f.trailVotes = 0; f.trailGrade = ""; f.trailBar = 0;
      }
 
    //----------------------------------------------------------------
@@ -506,6 +518,112 @@ public:
       ExpireByDuration();
      }
 
+   //================================================================
+   // v5.25 THE TRAIL - the stop walks toward the target, one step per
+   // closed bar, and only while the bot still believes its own story.
+   // The law (the user's design, verbatim):
+   //   * asleep until the trade is in profit;
+   //   * at breakeven + 0.35 ATR of profit the stop goes to breakeven
+   //     + spread (a buy: entry + spread, a sell: entry - spread), so
+   //     the trade cannot turn into a loss after costs;
+   //   * at each bar close: if the score is still strong AND the profit
+   //     is another step ahead, the stop moves up one step (0.35 ATR);
+   //   * it never moves backward and always keeps one step of air
+   //     between the stop and the last closed price.
+   //================================================================
+
+   // The SAME five votes the declaration used, read live - this is the
+   // per-bar refresh of the score (before v5.25 the score was a photograph
+   // of the declaration moment: only TryDeclare ever wrote it).
+   int RescoreLive(CPerception &eye)
+     {
+      bool bull = (f.dirn > 0);
+      bool vVol = (eye.volAvg > 0 && (double)eye.r[1].tick_volume >= 1.2*eye.volAvg);
+      bool vADX = (adx > DC_ADX_LVL && (bull ? pdi > mdi : mdi > pdi));
+      bool vER  = (er >= DC_ER_LVL);
+      bool vEMA = (eye.v.dir == f.dirn);
+      bool vRSI = (bull ? rsi <= rsiBuyLevel : rsi >= rsiSellLevel);
+      return((vVol?1:0) + (vADX?1:0) + (vER?1:0) + (vEMA?1:0) + (vRSI?1:0));
+     }
+
+   // Is the story still standing? The same two lines the exit law uses -
+   // no invented score, just the price facts the bot already trusts.
+   bool LinesIntact(CPerception &eye)
+     {
+      if(f.dirn == 0) return(false);
+      double c1 = eye.r[1].close;
+      double ch = Chandelier(eye, f.dirn);
+      bool chOut = (f.dirn < 0 ? c1 > ch : c1 < ch);
+      bool stOut = (f.dirn < 0 ? (eye.nHi >= 1 && c1 > eye.swHiP[0])
+                               : (eye.nLo >= 1 && c1 < eye.swLoP[0]));
+      return(!(chOut || stOut));
+     }
+
+   // The stop the hands must keep at the broker: the trail when it is
+   // tighter than the plan, the plan stop otherwise.
+   bool TrailArmed()
+     {
+      return(f.trailSl > 0 &&
+             ((f.dirn > 0 && f.trailSl > f.sl) || (f.dirn < 0 && (f.sl <= 0 || f.trailSl < f.sl))));
+     }
+   double SLForBroker()
+     {
+      return(TrailArmed() ? f.trailSl : f.sl);
+     }
+
+   // One judgement per CLOSED bar of this timeframe's own clock.
+   void Trail(CPerception &eye)
+     {
+      if(!trailOn || f.recovered || !f.trigged) return;   // nothing to protect
+      if(f.dirn == 0 || f.entry <= 0 || f.tp <= 0) return;
+      datetime closedBar = iTime(_Symbol, tf, 1);
+      if(closedBar == 0 || closedBar == f.trailBar) return;
+      f.trailBar = closedBar;                       // this bar is judged once
+
+      //--- the score refreshes HERE, at every bar close
+      f.trailVotes = RescoreLive(eye);
+      f.trailGrade = (f.trailVotes >= 4 ? "A" : (f.trailVotes == 3 ? "B" : "C"));
+
+      double atr = (eye.atr[1] > 0 ? eye.atr[1] : _Point);
+      double step = trailStepATR * atr;
+      if(step <= 0) return;
+      double c1 = eye.r[1].close;
+      double spread   = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point;
+      double stopsMin = (double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) * _Point;
+      if(stopsMin <= 0) stopsMin = _Point;
+      double air = MathMax(step, stopsMin + _Point);   // never inside the broker's distance
+
+      //--- rule 0: the stop only advances while the story is strong
+      if(f.trailVotes < trailMinVotes) return;      // weak score: freeze where it is
+      if(!LinesIntact(eye)) return;                 // broken lines: freeze (the exit law closes)
+
+      //--- rule 1: arm at breakeven + spread once profit reaches one step
+      if(f.trailSl <= 0)
+        {
+         if((c1 - f.entry)*f.dirn < step) return;
+         double be = f.entry + f.dirn * spread;
+         if((be - f.sl)*f.dirn <= 0) return;         // never worse than the plan stop
+         if((f.tp - be)*f.dirn <= _Point) return;    // and never touching the target
+         if((c1 - be)*f.dirn < stopsMin + _Point) return;  // inside the broker's distance
+         f.trailSl = be;
+         return;
+        }
+
+      //--- rule 2: each further step needs another `step` of progress
+      int guard = 0;
+      while(guard++ < 500)
+        {
+         double next = f.trailSl + f.dirn * step;
+         if((c1 - next)*f.dirn < air) break;         // keep one step of air
+         if((next - f.sl)*f.dirn <= 0) break;        // never behind the plan stop
+         // the stop never reaches the target: an SL equal to the TP is a
+         // zero-distance pair the broker rejects (invalid stops)
+         if(f.dirn > 0 && next > f.tp - _Point) break;
+         if(f.dirn < 0 && next < f.tp + _Point) break;
+         f.trailSl = next;
+        }
+     }
+
    void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)
      {
       if(eye.n < 20) return;   // data-hiccup guard: never touch a stale/empty
@@ -559,6 +677,10 @@ public:
       // Retire at the close of the estimated number of active candles (the
       // ONE implementation, shared with the heartbeat - v5.24).
       if(ExpireByDuration()) return;
+
+      //--- THE TRAIL (v5.25): the score is read again at every bar close and
+      //    the stop walks up one step while that score stays strong.
+      Trail(eye);
 
       // An actual automatic entry is triggered only when MT5 shows the
       // matching filled position. In advisor mode, use the executable side
