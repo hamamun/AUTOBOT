@@ -274,7 +274,7 @@ def trail_sl(dec):
     return f.sl
 
 
-def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=3,
+def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=2,
           spread=0.20, stops_min=0.10):
     # mirrors CDecision::Trail - one judgement per closed bar
     f = dec["f"]
@@ -299,7 +299,7 @@ def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=3,
         if (c1 - f.entry) * f.dirn < step:
             return False
         be = f.entry + f.dirn * spread
-        if (be - f.sl) * f.dirn <= 0:
+        if f.sl > 0 and (be - f.sl) * f.dirn <= 0:
             return False
         if (f.tp - be) * f.dirn <= 0.0001:
             return False
@@ -313,7 +313,7 @@ def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=3,
         nxt = f.trailSl + f.dirn * step
         if (c1 - nxt) * f.dirn < air:
             break
-        if (nxt - f.sl) * f.dirn <= 0:
+        if f.sl > 0 and (nxt - f.sl) * f.dirn <= 0:
             break
         if f.dirn > 0 and nxt > f.tp - 0.0001:   # the stop never reaches the target
             break
@@ -1202,13 +1202,18 @@ check("S35f never moves backward", round(f.trailSl, 2), 3654.90)
 trail(trail_eye(3657.1), dec, 6)
 check("S35g the next step follows the same ratio", round(f.trailSl, 2), 3656.30)
 
-# the score is what gates it: weak instruments freeze the stop where it is
-moved = round(f.trailSl, 2)
-weak = trail_dec(adx=20.0, er=0.0)                  # 2/5: adx and er fail
+# the score is what gates it: a collapsed score freezes the stop where it is
+weak = trail_dec(adx=20.0, er=0.0)                  # adx, er, ema and rsi fail
 wf = weak["f"]
-trail(trail_eye(3658.0), weak, 1)
-trail(trail_eye(3661.0), weak, 2)
-check("S35h a weak score never advances the stop", (wf.trailVotes, wf.trailSl), (2, 0.0))
+trail(trail_eye(3658.0, vdir=-1), weak, 1)
+trail(trail_eye(3661.0, vdir=-1), weak, 2)
+check("S35h a collapsed score (1/5) never advances the stop", (wf.trailVotes, wf.trailSl), (1, 0.0))
+# and the floor is the input: at 2/5 the stop DOES advance (the user's default)
+ok2 = trail_dec(adx=20.0, er=0.0)                   # vol + ema pass = 2/5
+of2 = ok2["f"]
+trail(trail_eye(3656.0), ok2, 1)
+check("S35h2 the default floor of 2 lets a 2/5 score trail", (of2.trailVotes, round(of2.trailSl, 2)),
+      (2, 3654.20))
 f.trailVotes = 4
 trail(trail_eye(3661.0, swLo=(3670.0,)), dec, 7)    # structure line broken
 check("S35i a broken story freezes the stop", round(f.trailSl, 2), 3656.30)
@@ -1256,6 +1261,31 @@ check("S35s the broker got the trail, not the plan", fb.pos[h["ticket"]]["sl"], 
 check("S35t the event row tells the truth", "TRAIL stop 3654.90" in h["ev"], True)
 check("S35u the forecast row keeps the plan SL", d["f"].sl, 3648.6)
 FB_ASK, FB_BID = _saved_quote
+
+# two timeframes never share a stop (one law, three instances)
+ta = trail_dec(); tb = trail_dec(pdi=20.0, mdi=30.0, rsi=66.0)
+tb["f"].dirn = -1; tb["f"].entry = 3654.0; tb["f"].sl = 3658.6
+tb["f"].tp = 3642.0; tb["f"].death = 3700.0
+trail(trail_eye(3656.0), ta, 1)
+trail(trail_eye(3653.2, vdir=-1), tb, 1)
+check("S35v two timeframes trail independently",
+      (round(ta["f"].trailSl, 2), round(tb["f"].trailSl, 2)), (3654.20, 3653.80))
+
+# a missed bar close is caught up by the next judgement (the while loop)
+tc = trail_dec(); tcf = tc["f"]
+trail(trail_eye(3656.0), tc, 1)                 # arms
+trail(trail_eye(3660.0), tc, 5)                 # bars 2..4 never judged
+check("S35w a gap of missed bars is caught up, never overshot",
+      round(tcf.trailSl, 2), 3659.10)
+check("S35w2 and it keeps one step of air", 3660.0 - tcf.trailSl >= 0.7, True)
+
+# a restored sell with no plan stop (sl = 0) still arms - the guard only
+# compares against a plan stop that exists
+tn = trail_dec(pdi=20.0, mdi=30.0, rsi=66.0); tnf = tn["f"]
+tnf.dirn = -1; tnf.entry = 3654.0; tnf.sl = 0.0; tnf.tp = 3642.0; tnf.death = 3700.0
+trail(trail_eye(3653.2, vdir=-1), tn, 1)
+check("S35x a sell with no plan stop still arms at breakeven - spread",
+      round(tnf.trailSl, 2), 3653.80)
 
 print("=== S22: terminal states journal EVENT for the exam ===")
 dec = new_dec(); f = alt_forecast(True)

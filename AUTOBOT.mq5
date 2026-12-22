@@ -53,7 +53,7 @@ input int  InpVotesRequired  = 2;       // minimum supporting votes required to 
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
 input bool InpTrailStop      = true;    // TRAIL: walk the stop toward the target (v5.25)
 input double InpTrailStepATR = 0.35;    // TRAIL: one step = this many ATR (arm at BE + spread)
-input int  InpTrailMinVotes  = 3;       // TRAIL: advance only while the LIVE score is at least this (1-5)
+input int  InpTrailMinVotes  = 2;       // TRAIL: advance only while the LIVE score is at least this (1-5)
 
 SIdentity   g_id;
 bool        g_wired   = false;    // true once Configure ran (a failed init must not erase memory)

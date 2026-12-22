@@ -99,7 +99,11 @@ public:
      {
       tf = a_tf; tfName = a_name; bypassRisk = a_bypass;
       votesRequired = a_votesRequired;
-      trailOn = a_trail; trailStepATR = a_trailStep; trailMinVotes = a_trailMinVotes;
+      trailOn = a_trail;
+      // never let a typo disarm the rails: the step must be positive and the
+      // vote floor must be a real 1..5 score
+      trailStepATR  = (a_trailStep > 0 ? a_trailStep : 0.35);
+      trailMinVotes = (a_trailMinVotes < 1 ? 1 : (a_trailMinVotes > 5 ? 5 : a_trailMinVotes));
       string marketType = Identity_Classify(_Symbol);
       bool selective = (marketType == "crypto" || marketType == "metals" || marketType == "energy");
       rsiBuyLevel = (selective ? 30.0 : 35.0);
@@ -574,6 +578,9 @@ public:
    // One judgement per CLOSED bar of this timeframe's own clock.
    void Trail(CPerception &eye)
      {
+      // turning the switch off FREEZES the stop where it stands - it never
+      // walks it back down (lowering a stop raises risk; the user's switch
+      // stops the climb, it does not undo the protection already earned)
       if(!trailOn || f.recovered || !f.trigged) return;   // nothing to protect
       if(f.dirn == 0 || f.entry <= 0 || f.tp <= 0) return;
       datetime closedBar = iTime(_Symbol, tf, 1);
@@ -602,7 +609,7 @@ public:
         {
          if((c1 - f.entry)*f.dirn < step) return;
          double be = f.entry + f.dirn * spread;
-         if((be - f.sl)*f.dirn <= 0) return;         // never worse than the plan stop
+         if(f.sl > 0 && (be - f.sl)*f.dirn <= 0) return;   // never worse than the plan stop
          if((f.tp - be)*f.dirn <= _Point) return;    // and never touching the target
          if((c1 - be)*f.dirn < stopsMin + _Point) return;  // inside the broker's distance
          f.trailSl = be;
@@ -615,7 +622,7 @@ public:
         {
          double next = f.trailSl + f.dirn * step;
          if((c1 - next)*f.dirn < air) break;         // keep one step of air
-         if((next - f.sl)*f.dirn <= 0) break;        // never behind the plan stop
+         if(f.sl > 0 && (next - f.sl)*f.dirn <= 0) break;  // never behind the plan stop
          // the stop never reaches the target: an SL equal to the TP is a
          // zero-distance pair the broker rejects (invalid stops)
          if(f.dirn > 0 && next > f.tp - _Point) break;

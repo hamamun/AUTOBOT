@@ -1048,7 +1048,8 @@ The law, one implementation for M5/M15/M30 (`CDecision::Trail`):
   (sell), so costs are covered;
 - step: while the close is a full step beyond the stop, move it one step
   (0.35 ATR), keeping one step of air; gaps may burn several steps at once;
-- freeze, never loosen: a weak live score (`InpTrailMinVotes`) or a broken
+- freeze, never loosen: a collapsed live score (`InpTrailMinVotes`, default
+  2 - the user's floor, the same as the declaration's minimum) or a broken
   story (chandelier / structure) stops the climb where it is;
 - hard rails: never below the plan stop, never within `SYMBOL_TRADE_STOPS_LEVEL`
   of price, never at or past the TP (an SL equal to the TP is an invalid pair),

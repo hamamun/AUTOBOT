@@ -534,8 +534,9 @@ public:
          string tpTxt = DoubleToString(wantTp, _Digits);
          if(dec.TrailArmed())
            {
-            lastEvent = "trade: TRAIL stop " + slTxt + " (score " +
-                        IntegerToString(dec.f.trailVotes) + "/5 " + dec.f.trailGrade +
+            string scoreTxt = (dec.f.trailGrade == "" ? "-" :
+                                IntegerToString(dec.f.trailVotes) + "/5 " + dec.f.trailGrade);
+            lastEvent = "trade: TRAIL stop " + slTxt + " (score " + scoreTxt +
                         ") | TP " + tpTxt;
             Journal_Log("TRADE", tfName + " trail stop " + slTxt + " TP " + tpTxt,
                         "profit locked in steps - the live score at this bar: " +

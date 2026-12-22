@@ -66,7 +66,8 @@ def check(name, got, want):
 DEC_FIELDS = ["live", "dirn", "branch", "grade", "votes", "entry", "sl", "tp",
               "lots", "risk", "oner", "tpm", "death", "born", "dur", "trig",
               "quote", "rec", "line", "event", "tree", "vote", "gate",
-              "lastfire", "revbar", "trend"]
+              "lastfire", "revbar", "trend",
+              "trail", "tvotes", "tgrade", "tbar"]   # v5.25 the trail persists
 HANDS_FIELDS = ["ticket", "pend", "posid", "tries", "lasttry", "prev", "unconf", "event"]
 HUNT_FIELDS = ["fire", "firet", "firelvl"]
 
@@ -114,7 +115,8 @@ def fresh_snapshot(symbol="XAUUSDm", login=12345678,
     f_blank.update({f: "" for f in ("branch", "grade", "line", "event", "tree",
                                     "vote", "gate")})
     f_blank.update({f: 0.0 for f in ("entry", "sl", "tp", "lots", "risk", "oner",
-                                     "tpm", "death")})
+                                     "tpm", "death", "trail")})
+    f_blank["tgrade"] = ""
     h_blank = {f: 0 for f in HANDS_FIELDS}
     h_blank.update({f: False for f in ("prev", "unconf")})
     h_blank["event"] = ""
@@ -135,7 +137,8 @@ snap["f0"] = {"live": True, "dirn": -1, "branch": "BASE", "grade": "B", "votes":
               "event": "running 3/10b +0.40R",
               "tree": "death: above the bar high", "vote": "vol PASS adx FAIL er PASS ema PASS rsi FAIL",
               "gate": "room 2.2R | target: ATR reach | lot: 1% risk ok",
-              "lastfire": 1_700_000_100, "revbar": 0, "trend": -1}
+              "lastfire": 1_700_000_100, "revbar": 0, "trend": -1,
+              "trail": 3654.9, "tvotes": 4, "tgrade": "A", "tbar": 1_700_000_300}
 snap["h0"] = {"ticket": 5544332211, "pend": 0, "posid": 998877, "tries": 1,
               "lasttry": 1_700_000_100, "prev": True, "unconf": False,
               "event": "trade: opened 0.21 @ 3654.00"}
@@ -168,6 +171,9 @@ check("A7 an empty value is not a missing key", parse("f0.grade=\n").get("f0.gra
 check("A8 a malformed line is skipped, not fatal",
       parse("garbage line\nf0.live=1\n"), {"f0.live": "1"})
 check("A9 the double fields keep 8 decimals", back["f0.sl"], "3658.60000000")
+check("A12 the trail survives the file (a restart must not drop the locked stop)",
+      (back["f0.trail"], back["f0.tvotes"], back["f0.tgrade"], back["f0.tbar"]),
+      ("3654.90000000", "4", "A", "1700000300"))
 
 # the dirty-check signature (port of State_Sig): every line except pc=/sv=
 def sig_of(text):
@@ -435,8 +441,10 @@ loaded = set(re.findall(r'State_[SIDB]\(keys,\s*vals,\s*p\s*\+\s*"(\.[a-z]+)"', 
 # the header keys use plain literals, not p + "..."
 check("E1 every per-slot field written is also read", sorted(built - loaded), [])
 check("E2 every per-slot field read was also written", sorted(loaded - built), [])
-check("E3 all 26 forecast fields are in the file", len([k for k in built if k in
-      ["." + f for f in DEC_FIELDS]]), 26)
+# v5.25: the count follows DEC_FIELDS, not a magic number - adding a field to
+# the struct without saving it is exactly what this check exists to catch
+check("E3 every forecast field is in the file", len([k for k in built if k in
+      ["." + f for f in DEC_FIELDS]]), len(DEC_FIELDS))
 check("E4 ticket + pending + posId are in the file",
       all(("." + k) in built for k in ("ticket", "pend", "posid")), True)
 check("E5 the dirty-check exists (no write without a change)",

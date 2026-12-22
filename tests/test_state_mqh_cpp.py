@@ -355,6 +355,9 @@ int main()
    d5.f.voteTxt = "vol PASS adx FAIL er PASS ema PASS rsi FAIL";
    d5.f.gateTxt = "room 2.2R | target: ATR reach | lot: 1% risk ok";
    d5.lastFireUsed = 1700000100; d5.reversalBar = 0; d5.lastTrend = -1;
+   // v5.25: the trailed stop is part of the memory - a restart must keep it
+   d5.f.trailSl = 3652.0; d5.f.trailVotes = 4; d5.f.trailGrade = "A";
+   d5.f.trailBar = 1700000300;
    h5.ticket = 5544332211ULL; h5.posId = 998877; h5.tries = 1;
    h5.lastTryBar = 1700000100; h5.prevLive = true;
    h5.lastEvent = "trade: opened 0.21 @ 3654.00";
@@ -382,6 +385,8 @@ int main()
    assert(d5.f.line == "B sell 3654.00 0.21 SL3658.60 TP3644.00 +$210.00 ~10b");
    assert(d5.f.entry == 3654.0 && d5.f.sl == 3658.6 && d5.f.lots == 0.21);
    assert(d5.f.born == 1700000100 && d5.f.durBars == 10 && d5.f.trigged);
+   assert(d5.f.trailSl == 3652.0 && d5.f.trailVotes == 4 && d5.f.trailGrade == "A");
+   assert(d5.f.trailBar == 1700000300);
    assert(d5.lastFireUsed == 1700000100 && d5.lastTrend == -1);
    assert(h5.ticket == 5544332211ULL && h5.posId == 998877 && h5.tries == 1);
    assert(h5.lastTryBar == 1700000100 && h5.prevLive);

@@ -83,6 +83,9 @@ class TheSwitch(unittest.TestCase):
         self.assertIn("InpTrailStepATR", MAIN)
         self.assertIn("InpTrailMinVotes", MAIN)
         self.assertEqual(MAIN.count("InpTrailStop, InpTrailStepATR, InpTrailMinVotes"), 3)
+        # the user's floor: two votes, the same as the declaration's own minimum
+        self.assertIn("InpTrailMinVotes  = 2;", MAIN)
+        self.assertIn("InpTrailStepATR = 0.35;", MAIN)
 
 
 if __name__ == "__main__":
