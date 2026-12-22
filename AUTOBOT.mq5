@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.23"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.25"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -51,6 +51,9 @@ input bool InpAutoTrade      = false;   // THE HANDS: place real orders on live 
 input EBlockedTradeTF InpAutoTradingNotAllowedTF = BLOCK_TF_NONE; // Autotrading not allowed TF
 input int  InpVotesRequired  = 2;       // minimum supporting votes required to declare a forecast (1-5)
 input long InpMagicBase      = 865001;  // magic number base (per TF: base, base+1, base+2)
+input bool InpTrailStop      = true;    // TRAIL: walk the stop toward the target (v5.25)
+input double InpTrailStepATR = 0.35;    // TRAIL: one step = this many ATR (arm at BE + spread)
+input int  InpTrailMinVotes  = 2;       // TRAIL: advance only while the LIVE score is at least this (1-5)
 
 SIdentity   g_id;
 bool        g_wired   = false;    // true once Configure ran (a failed init must not erase memory)
@@ -331,8 +334,10 @@ void ComposeAuto(string &rows[], color &cols[], int &n)
      }
    for(int i=0; i<3; i++)
      {
-      rows[n] = g_dec[i].tfName + "  trade: " +
-                (g_hands[i].lastEvent == "" ? "none yet" : g_hands[i].lastEvent);
+      // v5.24: one prefix only - the event already names itself "trade: ..."
+      string ev = g_hands[i].lastEvent;
+      if(StringFind(ev, "trade: ") == 0) ev = StringSubstr(ev, 7);
+      rows[n] = g_dec[i].tfName + "  trade: " + (ev == "" ? "none yet" : ev);
       cols[n] = CLR_DIM;
       n++;
      }
@@ -375,9 +380,12 @@ int OnInit()
    g_hunt[0].Configure(PERIOD_M5,  "M5",  0);  // the watchman: working TFs only
    g_hunt[1].Configure(PERIOD_M15, "M15", 1);
    g_hunt[2].Configure(PERIOD_M30, "M30", 2);
-   g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpVotesRequired);
-   g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpVotesRequired);
-   g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpVotesRequired);
+   g_dec[0].Configure(PERIOD_M5,  "M5",  InpBypassRisk, InpVotesRequired,
+                      InpTrailStop, InpTrailStepATR, InpTrailMinVotes);
+   g_dec[1].Configure(PERIOD_M15, "M15", InpBypassRisk, InpVotesRequired,
+                      InpTrailStop, InpTrailStepATR, InpTrailMinVotes);
+   g_dec[2].Configure(PERIOD_M30, "M30", InpBypassRisk, InpVotesRequired,
+                      InpTrailStop, InpTrailStepATR, InpTrailMinVotes);
    g_hands[0].Configure(0, "M5",  InpMagicBase,      InpAutoTrade);
    g_hands[1].Configure(1, "M15", InpMagicBase + 1,  InpAutoTrade);
    g_hands[2].Configure(2, "M30", InpMagicBase + 2,  InpAutoTrade);
@@ -481,6 +489,12 @@ void OnTimer()                         // 1-second heartbeat: clock + hands + fa
         }
      }
    ReconcileExposure();                // adopt exposure that appeared after init
+   // v5.24: the plan ages on the heartbeat too. A forecast whose n/n bars are
+   // used up is retired HERE when the chart made no tick, so the hands below
+   // close its order in the same second - all three timeframes, same law.
+   g_dec[0].Tick();
+   g_dec[1].Tick();
+   g_dec[2].Tick();
    g_hands[0].Update(g_dec[0], g_clkState);
    g_hands[1].Update(g_dec[1], g_clkState);
    g_hands[2].Update(g_dec[2], g_clkState);

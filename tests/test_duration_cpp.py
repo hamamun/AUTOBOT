@@ -11,9 +11,14 @@ class DurationBodyTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('g++'), 'requires g++')
     def test_forecast_duration(self):
         source = (ROOT / 'Modules/Decision.mqh').read_text()
+        # v5.24: the duration law is its own method now - the tick path and the
+        # heartbeat both call it, so the harness must compile BOTH.
+        e0 = source.index('   bool ExpireByDuration()')
+        e1 = source.index('   //--- the heartbeat: age the plan', e0)
+        expire = source[e0:e1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = source[start:end]
+        method = expire + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -32,11 +37,13 @@ struct Rate { double close=100,high=101,low=99; };
 struct CPerception { int n=30,nHi=0,nLo=0; double atr[2]={1,1},swHiP[1]={0},swLoP[1]={0}; Rate r[2]; };
 struct Forecast { bool live=true,trigged=true,quoteTriggered=false,recovered=false; int dirn=1,durBars=3; datetime born=1;
  double riskDist=10,entry=50,death=10,sl=20,tp=200,oneRmoney=1,tpMoney=1;
+ double trailSl=0; int trailVotes=0; string trailGrade=""; datetime trailBar=0;
  string branch="BASE",lastEvent,line="forecast"; };
 class CDecision { public:
  Forecast f; int tf=1; datetime reversalBar=0;
  double Chandelier(CPerception&,int dir){return dir>0?0:1000;}
- void Terminate(string ev){f.live=false;f.lastEvent=ev;}
+ void Terminate(string ev){f.live=false;f.lastEvent=ev;reversalBar=iTime(_Symbol,tf,0);}
+ void Trail(CPerception&) {}   // v5.25: the trail is exercised in its own harness
 ''' + method + r'''
 };
 int main(){

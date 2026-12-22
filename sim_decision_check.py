@@ -44,6 +44,8 @@ class F:
         s.born = 0; s.durBars = 0; s.trigged = False; s.recovered = False
         s.line = ""; s.lastEvent = ""; s.treeTxt = ""
         s.voteTxt = ""; s.gateTxt = ""
+        # v5.25 trail
+        s.trailSl = 0.0; s.trailVotes = 0; s.trailGrade = ""; s.trailBar = 0
 
 
 def new_dec(bypass=False, votes_required=2):
@@ -207,6 +209,120 @@ def term(f, dec, ev):
     dec["journal"].append(("EVENT", "M5 " + ev))
 
 
+def expire_by_duration(f, dec, age):
+    # mirrors CDecision::ExpireByDuration - ONE law, two clocks: RunLive calls
+    # it on every tick, Tick() calls it on the 1 s heartbeat, so a forecast
+    # whose n/n bars are used up retires even when the chart never ticks.
+    if (not f.live) or f.recovered or f.durBars <= 0 or age <= 0:
+        return False
+    completed = age - 1
+    if completed < f.durBars:
+        return False
+    term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, f.durBars))
+    f.line = ""
+    return True
+
+
+def tick(dec, age):
+    # mirrors CDecision::Tick - the heartbeat only ages the plan
+    return expire_by_duration(dec["f"], dec, age)
+
+
+def chandelier(eye, dirn):
+    # mirrors Chandelier(): 12 bars of swings + 2.2 ATR
+    atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
+    ext = eye["r"][2]["low"] if dirn > 0 else eye["r"][2]["high"]
+    i = 3
+    while i <= DC_CH_W + 1 and i < eye["n"] - 1:
+        if dirn > 0 and eye["r"][i]["low"] < ext:
+            ext = eye["r"][i]["low"]
+        if dirn < 0 and eye["r"][i]["high"] > ext:
+            ext = eye["r"][i]["high"]
+        i += 1
+    return ext - DC_CH_K * atr if dirn > 0 else ext + DC_CH_K * atr
+
+
+def rescore_live(eye, dec):
+    # mirrors CDecision::RescoreLive - the SAME five votes, read live
+    f = dec["f"]
+    bull = f.dirn > 0
+    v_vol = eye["volAvg"] > 0 and eye["r"][1].get("tick_volume", 0) >= 1.2 * eye["volAvg"]
+    v_adx = dec["adx"] > DC_ADX_LVL and (dec["pdi"] > dec["mdi"] if bull else dec["mdi"] > dec["pdi"])
+    v_er = dec["er"] >= DC_ER_LVL
+    v_ema = eye["v"]["dir"] == f.dirn
+    v_rsi = dec["rsi"] <= 35.0 if bull else dec["rsi"] >= 65.0
+    return int(v_vol) + int(v_adx) + int(v_er) + int(v_ema) + int(v_rsi)
+
+
+def lines_intact(eye, dec):
+    # mirrors CDecision::LinesIntact - chandelier and structure still standing
+    f = dec["f"]
+    c1 = eye["r"][1]["close"]
+    ch = chandelier(eye, f.dirn)
+    ch_out = c1 > ch if f.dirn < 0 else c1 < ch
+    st_out = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
+             (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
+    return not (ch_out or st_out)
+
+
+def trail_sl(dec):
+    # mirrors CDecision::SLForBroker
+    f = dec["f"]
+    if f.trailSl > 0 and ((f.dirn > 0 and f.trailSl > f.sl) or
+                          (f.dirn < 0 and (f.sl <= 0 or f.trailSl < f.sl))):
+        return f.trailSl
+    return f.sl
+
+
+def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=2,
+          spread=0.20, stops_min=0.10):
+    # mirrors CDecision::Trail - one judgement per closed bar
+    f = dec["f"]
+    if not on or f.recovered or not f.trigged or f.dirn == 0 or f.entry <= 0 or f.tp <= 0:
+        return False
+    if bar_time == f.trailBar:
+        return False
+    f.trailBar = bar_time
+    f.trailVotes = rescore_live(eye, dec)
+    f.trailGrade = "A" if f.trailVotes >= 4 else ("B" if f.trailVotes == 3 else "C")
+    atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
+    step = step_atr * atr
+    if step <= 0:
+        return False
+    c1 = eye["r"][1]["close"]
+    air = max(step, stops_min + 0.01)
+    if f.trailVotes < min_votes:
+        return False
+    if not lines_intact(eye, dec):
+        return False
+    if f.trailSl <= 0:
+        if (c1 - f.entry) * f.dirn < step:
+            return False
+        be = f.entry + f.dirn * spread
+        if f.sl > 0 and (be - f.sl) * f.dirn <= 0:
+            return False
+        if (f.tp - be) * f.dirn <= 0.0001:
+            return False
+        if (c1 - be) * f.dirn < stops_min + 0.01:
+            return False
+        f.trailSl = be
+        return True
+    guard = 0
+    while guard < 500:
+        guard += 1
+        nxt = f.trailSl + f.dirn * step
+        if (c1 - nxt) * f.dirn < air:
+            break
+        if f.sl > 0 and (nxt - f.sl) * f.dirn <= 0:
+            break
+        if f.dirn > 0 and nxt > f.tp - 0.0001:   # the stop never reaches the target
+            break
+        if f.dirn < 0 and nxt < f.tp + 0.0001:
+            break
+        f.trailSl = nxt
+    return True
+
+
 def run_live(eye, f, dec, age):
     # mirrors RunLive (post-recheck state, incl. the SL-before-TP order)
     if f.recovered:
@@ -229,15 +345,7 @@ def run_live(eye, f, dec, age):
         term(f, dec, "TP REACHED +$%.2f in %d bars (forecast ~%d)" % (f.tpMoney, age, f.durBars))
         return "TP"
 
-    ext = eye["r"][2]["low"] if f.dirn > 0 else eye["r"][2]["high"]
-    i = 3
-    while i <= DC_CH_W + 1 and i < eye["n"] - 1:
-        if f.dirn > 0 and eye["r"][i]["low"] < ext:
-            ext = eye["r"][i]["low"]
-        if f.dirn < 0 and eye["r"][i]["high"] > ext:
-            ext = eye["r"][i]["high"]
-        i += 1
-    ch = ext - DC_CH_K * atr if f.dirn > 0 else ext + DC_CH_K * atr
+    ch = chandelier(eye, f.dirn)
     chOut = (c1 > ch) if f.dirn < 0 else (c1 < ch)
     stOut = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
         (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
@@ -245,6 +353,13 @@ def run_live(eye, f, dec, age):
         rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
         term(f, dec, "EXITED %s at %.2f (%s)" % ("chandelier" if chOut else "structure", c1, rtxt))
         return "EXITED"
+
+    # Retire at the close of the estimated number of active candles (v5.24:
+    # this branch was MISSING from the port - the law was never exercised).
+    if expire_by_duration(f, dec, age):
+        return "EXPIRED"
+
+    trail(eye, dec, age)
 
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
@@ -664,9 +779,15 @@ def sync_stops(h, dec, fb):
     if h["ticket"] not in fb.pos: return
     f = dec["f"]
     p = fb.pos[h["ticket"]]
-    if abs(round(f.tp, 2) - p["tp"]) < 0.005 and abs(round(f.sl, 2) - p["sl"]) < 0.005: return
-    fb.modify(h["ticket"], round(f.sl, 2), round(f.tp, 2))
-    h["ev"] = "trade: stops synced (SL %.2f TP %.2f)" % (round(f.sl, 2), round(f.tp, 2))
+    want = round(trail_sl(dec), 2)
+    if abs(round(f.tp, 2) - p["tp"]) < 0.005 and abs(want - p["sl"]) < 0.005: return
+    # v5.25: never send a stop the price has passed (the broker rejects it)
+    if f.dirn > 0 and want > FB_BID - 0.11: return
+    if f.dirn < 0 and want < FB_ASK + 0.11: return
+    fb.modify(h["ticket"], want, round(f.tp, 2))
+    h["ev"] = ("trade: TRAIL stop %.2f (score %d/5 %s) | TP %.2f"
+               % (want, f.trailVotes, f.trailGrade, round(f.tp, 2))) if f.trailSl > 0 \
+              else "trade: stops synced (SL %.2f TP %.2f)" % (want, round(f.tp, 2))
     h["journal"].append(("TRADE", "M5 synced"))
 
 def on_position_gone(h, dec, fb):
@@ -739,6 +860,10 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
     justBorn = (not h["prevLive"]) and f.live
     h["prevLive"] = f.live
     if justBorn: h["tries"] = 0
+    # v5.24: a retired forecast closes its own order BEFORE any guard. Advisor
+    # mode, a netting account or a closed market may stop a NEW trade, never
+    # the closing of one the bot already owns.
+    if not f.live: hands_sweep(h, dec, fb)
     if not h["enabled"]:
         h["line"] = ""
         if h["ev"] == "": h["ev"] = "hands off (advisor only)"
@@ -754,8 +879,6 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
         if f.live:
             if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
             elif h["ticket"] > 0: sync_stops(h, dec, fb)
-        else:
-            hands_sweep(h, dec, fb)
         if h["ticket"] > 0 and h["ticket"] not in fb.pos:
             on_position_gone(h, dec, fb)
     compose(h, fb, dec)
@@ -955,6 +1078,214 @@ check("S21b with no stored money the R arithmetic still answers",
       "$%.2f | ~10Bar" % (abs(f21c.tp - f21c.entry) / f21c.riskDist * f21c.oneRmoney))
 check("S21c last-event row", "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)",
       "M5  last: TP REACHED +$100.80 in 4 bars (forecast ~10)")
+
+print("=== S32: the DURATION LAW - n/n bars retire the forecast and close the trade ===")
+# v5.24: this was never exercised. A BASE forecast with a 10-bar plan, price
+# parked at the entry so no other door can fire.
+def parked_eye():
+    return mk_eye(r0=bar(3653.0, 3654.2, 3652.8, 3653.0))
+
+dec = new_dec(); f = base_forecast()["f"]; f.death = 3640.0; f.durBars = 10
+before = []
+for age in range(1, 11):                             # completed 0..9 of 10
+    f.live = True
+    before.append(run_live(parked_eye(), f, dec, age))
+check("S32a nothing retires while the plan still has bars", before, ["RUNNING"]*10)
+f.live = True
+check("S32b the 10th completed bar retires it", run_live(parked_eye(), f, dec, 11), "EXPIRED")
+check("S32c the last event names the arithmetic", f.lastEvent,
+      "EXPIRED duration (10/10 completed bars)")
+check("S32d a retired forecast is not live", f.live, False)
+check("S32e the retirement is journaled", any("EXPIRED duration" in txt for _, txt in dec["journal"]), True)
+
+# the coupling: the hands close the trade in the SAME update that sees the
+# forecast dead (this is the "close along with the forecast" provision)
+fb = FakeBroker(); h = new_hands(); dec2 = base_forecast()
+dec2["f"].durBars = 10
+hands_update(h, dec2, fb, bar=1)
+check("S32f the trade is open first", (len(fb.pos), h["ticket"] != 0), (1, True))
+dec2["f"].live = False                               # the duration law retired it
+hands_update(h, dec2, fb, bar=2)
+check("S32g retirement closes the trade", len(fb.pos), 0)
+check("S32h and the row is blank", h["line"], "")
+check("S32i the closure is journaled", any("closed" in txt.lower() for _, txt in h["journal"]), True)
+
+print("=== S33: TWO CLOCKS - the heartbeat retires, every timeframe, every guard ===")
+# (a) the heartbeat ages the plan with no chart tick at all
+dec = new_dec(); dec["f"] = base_forecast()["f"]; f = dec["f"]
+f.durBars = 10; f.death = 3640.0
+hb = []
+for age in range(1, 11):
+    f.live = True
+    hb.append(tick(dec, age))
+check("S33a the heartbeat ages the plan without a tick", hb, [False] * 10)
+f.live = True
+check("S33b the heartbeat retires it at n/n", tick(dec, 11), True)
+check("S33c one law, one event text", f.lastEvent,
+      "EXPIRED duration (10/10 completed bars)")
+check("S33d and the retired row is blank", f.line, "")
+
+# (b) three timeframes, three hands: only the expired one lets go
+fb = FakeBroker(); decs = []; hs = []
+for mag in (865001, 865002, 865003):
+    d = base_forecast(); d["f"].durBars = 10
+    hh = new_hands(magic=mag)
+    hands_update(hh, d, fb, bar=1)
+    decs.append(d); hs.append(hh)
+check("S33e three timeframes hold three trades",
+      (len(fb.pos), [h["ticket"] > 0 for h in hs]), (3, [True, True, True]))
+decs[1]["f"].live = False                        # only the M15 plan ran out
+hands_update(hs[1], decs[1], fb, bar=2)
+check("S33f only the expired timeframe closes", (len(fb.pos), hs[1]["ticket"]), (2, 0))
+check("S33g the other two keep theirs", (hs[0]["ticket"] > 0, hs[2]["ticket"] > 0), (True, True))
+
+# (c) the close no longer hides behind a silent guard
+fb2 = FakeBroker(); h2 = new_hands(magic=865010); d2 = base_forecast()
+hands_update(h2, d2, fb2, bar=1)
+d2["f"].live = False; h2["hedge"] = False
+hands_update(h2, d2, fb2, bar=2)
+check("S33h a netting account still closes the retired trade", len(fb2.pos), 0)
+fb3 = FakeBroker(); h3 = new_hands(magic=865011); d3 = base_forecast()
+hands_update(h3, d3, fb3, bar=1)
+d3["f"].live = False
+hands_update(h3, d3, fb3, clk="CLOSED", bar=2)
+check("S33i a closed market still closes the retired trade", len(fb3.pos), 0)
+fb4 = FakeBroker(); d4 = base_forecast(); opener = new_hands(magic=865012)
+hands_update(opener, d4, fb4, bar=1)
+advisor = new_hands(enabled=False, magic=865012)
+d4["f"].live = False
+hands_update(advisor, d4, fb4, bar=2)
+check("S33j advisor mode still closes a retired trade", len(fb4.pos), 0)
+
+# (d) the real OnTimer order: retire on the heartbeat, then the hands close it
+fb5 = FakeBroker(); h5 = new_hands(magic=865020); d5 = base_forecast()
+d5["journal"] = []
+d5["f"].durBars = 3
+hands_update(h5, d5, fb5, bar=1)
+check("S33k the trade is open first", len(fb5.pos), 1)
+for age in (1, 2, 3):
+    tick(d5, age)                                # heartbeats only: no chart tick
+check("S33l still live while bars remain", d5["f"].live, True)
+check("S33m the 3rd completed bar retires it", tick(d5, 4), True)
+hands_update(h5, d5, fb5, bar=4)
+check("S33n the hands close it on the same heartbeat", len(fb5.pos), 0)
+
+print("=== S35: THE TRAIL - breakeven + spread, then a step per closed bar while the score holds ===")
+# The user's law: asleep until profit, arms at BE+spread once profit >= 0.35 ATR,
+# then one 0.35 ATR step per closed bar while the LIVE score stays strong.
+# The score is the same five votes the declaration used, re-read every close.
+def trail_eye(c, vdir=1, swHi=(3658.0,), swLo=(3642.0,), tv=1500):
+    e = mk_eye(r1=bar(c-0.5, c+0.5, c-0.8, c), r0=bar(c, c+0.4, c-0.4, c),
+               vdir=vdir, swHi=swHi, swLo=swLo)
+    e["r"][1]["tick_volume"] = tv
+    return e
+
+def trail_dec(adx=28.0, pdi=30.0, mdi=20.0, rsi=45.0, er=0.5):
+    d = base_forecast(); f = d["f"]; f.death = 3640.0
+    dec = {"f": f, "journal": []}
+    dec.update({"adx": adx, "pdi": pdi, "mdi": mdi, "rsi": rsi, "er": er})
+    return dec
+
+dec = trail_dec(); f = dec["f"]                     # buy: entry 3654, SL 3648.6, TP 3664, ATR 2.0
+trail(trail_eye(3654.3), dec, 1)
+check("S35a asleep while profit is under one step", f.trailSl, 0)
+trail(trail_eye(3654.8), dec, 2)
+check("S35b arms at breakeven + spread (entry + spread)", round(f.trailSl, 2), 3654.20)
+check("S35c the score was read live (4 votes, grade A)",
+      (f.trailVotes, f.trailGrade), (4, "A"))
+trail(trail_eye(3655.0), dec, 3)
+check("S35d no step until another full step of profit", round(f.trailSl, 2), 3654.20)
+trail(trail_eye(3656.0), dec, 4)
+check("S35e one step up (0.35 ATR)", round(f.trailSl, 2), 3654.90)
+trail(trail_eye(3655.0), dec, 5)
+check("S35f never moves backward", round(f.trailSl, 2), 3654.90)
+trail(trail_eye(3657.1), dec, 6)
+check("S35g the next step follows the same ratio", round(f.trailSl, 2), 3656.30)
+
+# the score is what gates it: a collapsed score freezes the stop where it is
+weak = trail_dec(adx=20.0, er=0.0)                  # adx, er, ema and rsi fail
+wf = weak["f"]
+trail(trail_eye(3658.0, vdir=-1), weak, 1)
+trail(trail_eye(3661.0, vdir=-1), weak, 2)
+check("S35h a collapsed score (1/5) never advances the stop", (wf.trailVotes, wf.trailSl), (1, 0.0))
+# and the floor is the input: at 2/5 the stop DOES advance (the user's default)
+ok2 = trail_dec(adx=20.0, er=0.0)                   # vol + ema pass = 2/5
+of2 = ok2["f"]
+trail(trail_eye(3656.0), ok2, 1)
+check("S35h2 the default floor of 2 lets a 2/5 score trail", (of2.trailVotes, round(of2.trailSl, 2)),
+      (2, 3654.20))
+f.trailVotes = 4
+trail(trail_eye(3661.0, swLo=(3670.0,)), dec, 7)    # structure line broken
+check("S35i a broken story freezes the stop", round(f.trailSl, 2), 3656.30)
+
+# and it never reaches the target (an SL equal to the TP is invalid at the broker)
+cap = trail_dec(); cf = cap["f"]
+trail(trail_eye(3660.0), cap, 1)
+trail(trail_eye(3665.0), cap, 2)
+check("S35j the stop stops short of the TP", round(cf.trailSl, 2), 3663.30)
+check("S35k and it is below the target", cf.trailSl < cf.tp, True)
+
+# a sell mirrors exactly, three ways
+sd = trail_dec(pdi=20.0, mdi=30.0, rsi=66.0)
+sf = sd["f"]; sf.dirn = -1; sf.entry = 3654.0; sf.sl = 3658.6; sf.tp = 3642.0; sf.death = 3700.0
+trail(trail_eye(3653.6, vdir=-1), sd, 1)
+check("S35l sell: asleep under one step", sf.trailSl, 0)
+trail(trail_eye(3653.2, vdir=-1), sd, 2)
+check("S35m sell: arms at breakeven - spread", round(sf.trailSl, 2), 3653.80)
+trail(trail_eye(3652.0, vdir=-1), sd, 3)
+check("S35n sell: steps down by the same ratio", round(sf.trailSl, 2), 3653.10)
+check("S35o sell: the stop is above the target", sf.trailSl > sf.tp, True)
+
+# a recovered trade has no story and is never trailed
+rd = trail_dec(); rf = rd["f"]; rf.recovered = True
+trail(trail_eye(3660.0), rd, 1)
+check("S35p a recovered trade is never trailed", rf.trailSl, 0)
+
+# one judgement per closed bar
+once = trail_dec(); of = once["f"]
+trail(trail_eye(3656.0), once, 4)
+first = round(of.trailSl, 2)
+trail(trail_eye(3660.0), once, 4)                   # same closed bar, new price
+check("S35q one judgement per closed bar (the second call is ignored)",
+      (first, round(of.trailSl, 2)), (3654.20, 3654.20))
+
+# the coupling: the hands send the trail to the broker (not the plan stop)
+_saved_quote = (FB_ASK, FB_BID)
+FB_ASK, FB_BID = 3658.0, 3657.5                     # the price has moved past the trail
+fb = FakeBroker(); h = new_hands(); d = base_forecast(); d["f"].death = 3640.0
+hands_update(h, d, fb, bar=1)
+check("S35r the trade opened at the plan stop", fb.pos[h["ticket"]]["sl"], 3648.6)
+d["f"].trailSl = 3654.9; d["f"].trailVotes = 4; d["f"].trailGrade = "A"
+hands_update(h, d, fb, bar=2)
+check("S35s the broker got the trail, not the plan", fb.pos[h["ticket"]]["sl"], 3654.9)
+check("S35t the event row tells the truth", "TRAIL stop 3654.90" in h["ev"], True)
+check("S35u the forecast row keeps the plan SL", d["f"].sl, 3648.6)
+FB_ASK, FB_BID = _saved_quote
+
+# two timeframes never share a stop (one law, three instances)
+ta = trail_dec(); tb = trail_dec(pdi=20.0, mdi=30.0, rsi=66.0)
+tb["f"].dirn = -1; tb["f"].entry = 3654.0; tb["f"].sl = 3658.6
+tb["f"].tp = 3642.0; tb["f"].death = 3700.0
+trail(trail_eye(3656.0), ta, 1)
+trail(trail_eye(3653.2, vdir=-1), tb, 1)
+check("S35v two timeframes trail independently",
+      (round(ta["f"].trailSl, 2), round(tb["f"].trailSl, 2)), (3654.20, 3653.80))
+
+# a missed bar close is caught up by the next judgement (the while loop)
+tc = trail_dec(); tcf = tc["f"]
+trail(trail_eye(3656.0), tc, 1)                 # arms
+trail(trail_eye(3660.0), tc, 5)                 # bars 2..4 never judged
+check("S35w a gap of missed bars is caught up, never overshot",
+      round(tcf.trailSl, 2), 3659.10)
+check("S35w2 and it keeps one step of air", 3660.0 - tcf.trailSl >= 0.7, True)
+
+# a restored sell with no plan stop (sl = 0) still arms - the guard only
+# compares against a plan stop that exists
+tn = trail_dec(pdi=20.0, mdi=30.0, rsi=66.0); tnf = tn["f"]
+tnf.dirn = -1; tnf.entry = 3654.0; tnf.sl = 0.0; tnf.tp = 3642.0; tnf.death = 3700.0
+trail(trail_eye(3653.2, vdir=-1), tn, 1)
+check("S35x a sell with no plan stop still arms at breakeven - spread",
+      round(tnf.trailSl, 2), 3653.80)
 
 print("=== S22: terminal states journal EVENT for the exam ===")
 dec = new_dec(); f = alt_forecast(True)

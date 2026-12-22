@@ -992,3 +992,70 @@ The law now:
   broker's own P/L - green above zero, red below.
 - The trade row's live quote lost its words: `| Ask: 80.259`, not
   `| Ask: 80.259 real time`. The user asked for the phrase gone.
+
+### 4.13 ONE LAW, TWO CLOCKS, NO GUARD IN FRONT OF THE CLOSE (v5.24)
+
+The user reported the forecast sitting at `~8/8Bar` with the trade still open.
+The duration law existed and worked - but three things kept it from ever
+acting, and each one alone was enough to hide it:
+
+1. THE SIMULATION NEVER RAN IT. The port of `RunLive` in the checks had no
+   duration branch at all, so 136 green checks proved nothing about it. Fixed
+   first (S32), before touching the EA - the missing test WAS the bug report.
+2. TWO CLOCKS, ONE LAW. Aging happened only in `OnTick`, while the `~n/nBar`
+   on the row is computed from history at paint time. A quiet chart could
+   therefore display `8/8` while the decision was still live: the row said
+   done, the law had never been asked. The law now lives in ONE method,
+   `CDecision::ExpireByDuration()`, called from `RunLive` (tick path) AND from
+   the new `Tick()` (the 1-second heartbeat), which `OnTimer` runs for all
+   three timeframes before the hands.
+3. THE CLOSE STOOD BEHIND FOUR GUARDS. The retirement sweep was the `else` of
+   `if(dec.f.live)` inside `Hands::Update`, i.e. behind `!enabled`,
+   `!hedgeOK`, `!TerminalInfoInteger(TERMINAL_CONNECTED)` and `clk != CS_CLOSED`.
+   Advisor mode, a netting account, one dropped connection or a closed market
+   all meant "do nothing" - including nothing about a trade the bot already
+   owned. Those guards may stop a NEW entry; they may never stop a close. The
+   sweep now runs at the very top of `Update` (`SweepRetired`), right after the
+   life-sign bookkeeping and before every guard, and the row keeps the truth
+   while the broker is uncooperative: `trade: closing (retry N) ...`.
+   The retry journal is throttled (first attempt, then once a minute): a
+   heartbeat that retries every second must not write a line every second -
+   the row already says it.
+
+The sweep reads only this instance's magic and symbol, so M5, M15 and M30 run
+the same code with no special case - and a test asserts exactly that (no
+`PERIOD_`, no `tf ==`, no `enabled` inside it). The doubled `trade: trade:`
+prefix is gone: the composer strips a prefix the event already carries.
+
+### 4.14 THE TRAIL: BREAKEVEN + SPREAD, THEN A STEP PER CLOSED BAR (v5.25)
+
+The user's design, in his words: the stop sleeps until the trade is in profit;
+at breakeven + 0.35 ATR of profit it goes to breakeven **+ spread**; then, at
+every bar close, if the score is still strong and the profit is another step
+ahead, it climbs one more step. It never goes backward.
+
+What the recheck found first: the *instruments* refresh every tick
+(`ReadInstruments`), but the **score of a live forecast did not** — `f.votes`
+and `f.grade` were written only in `TryDeclare`, so the "votes: ... -> A 4/5"
+row was a photograph of the declaration moment. The trail needed a live score,
+so `RescoreLive()` now re-reads the same five votes (volume, ADX, ER, EMA,
+RSI) at every closed bar and stores them in `f.trailVotes` / `f.trailGrade`.
+
+The law, one implementation for M5/M15/M30 (`CDecision::Trail`):
+- one judgement per closed bar of that timeframe's own clock (`iTime(tf,1)`
+  compared with `f.trailBar`) - never per tick;
+- arm: profit >= 0.35 ATR -> stop = entry + spread (buy) / entry - spread
+  (sell), so costs are covered;
+- step: while the close is a full step beyond the stop, move it one step
+  (0.35 ATR), keeping one step of air; gaps may burn several steps at once;
+- freeze, never loosen: a collapsed live score (`InpTrailMinVotes`, default
+  2 - the user's floor, the same as the declaration's minimum) or a broken
+  story (chandelier / structure) stops the climb where it is;
+- hard rails: never below the plan stop, never within `SYMBOL_TRADE_STOPS_LEVEL`
+  of price, never at or past the TP (an SL equal to the TP is an invalid pair),
+  never a value the price has already passed (`SyncStops` refuses to send it).
+
+The FORECAST row still prints the plan's `SL:` - the trail lives in `f.trailSl`
+and is what the broker gets, so the AUTOTRADING row (the broker's own SL) shows
+it, and the event row says `trade: TRAIL stop x (score 4/5 A) | TP y`. The trail
+is saved in the state file, so a restart does not snap the stop back.
