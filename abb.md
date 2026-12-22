@@ -992,3 +992,34 @@ The law now:
   broker's own P/L - green above zero, red below.
 - The trade row's live quote lost its words: `| Ask: 80.259`, not
   `| Ask: 80.259 real time`. The user asked for the phrase gone.
+
+### 4.13 ONE LAW, TWO CLOCKS, NO GUARD IN FRONT OF THE CLOSE (v5.24)
+
+The user reported the forecast sitting at `~8/8Bar` with the trade still open.
+The duration law existed and worked - but three things kept it from ever
+acting, and each one alone was enough to hide it:
+
+1. THE SIMULATION NEVER RAN IT. The port of `RunLive` in the checks had no
+   duration branch at all, so 136 green checks proved nothing about it. Fixed
+   first (S32), before touching the EA - the missing test WAS the bug report.
+2. TWO CLOCKS, ONE LAW. Aging happened only in `OnTick`, while the `~n/nBar`
+   on the row is computed from history at paint time. A quiet chart could
+   therefore display `8/8` while the decision was still live: the row said
+   done, the law had never been asked. The law now lives in ONE method,
+   `CDecision::ExpireByDuration()`, called from `RunLive` (tick path) AND from
+   the new `Tick()` (the 1-second heartbeat), which `OnTimer` runs for all
+   three timeframes before the hands.
+3. THE CLOSE STOOD BEHIND FOUR GUARDS. The retirement sweep was the `else` of
+   `if(dec.f.live)` inside `Hands::Update`, i.e. behind `!enabled`,
+   `!hedgeOK`, `!TerminalInfoInteger(TERMINAL_CONNECTED)` and `clk != CS_CLOSED`.
+   Advisor mode, a netting account, one dropped connection or a closed market
+   all meant "do nothing" - including nothing about a trade the bot already
+   owned. Those guards may stop a NEW entry; they may never stop a close. The
+   sweep is now the first thing `Update` does (`SweepRetired`), guard-free,
+   and the row keeps the truth while the broker is uncooperative:
+   `trade: closing (retry N) ...`.
+
+The sweep reads only this instance's magic and symbol, so M5, M15 and M30 run
+the same code with no special case - and a test asserts exactly that (no
+`PERIOD_`, no `tf ==`, no `enabled` inside it). The doubled `trade: trade:`
+prefix is gone: the composer strips a prefix the event already carries.

@@ -56,7 +56,7 @@ struct CTrade {
 class CHands {
 public:
  long magic=5,posId=101; string line,lastEvent,tfName="M5"; ulong ticket=0,pendTicket=0;
- bool placementUnconfirmed=false,prevLive=false,enabled=true,hedgeOK=true,entriesAllowed=true; int tries=0, opens=0, syncs=0;
+ bool placementUnconfirmed=false,prevLive=false,enabled=true,hedgeOK=true,entriesAllowed=true; int tries=0, closeTries=0, opens=0, syncs=0;
  CTrade trade;
  void AdoptPosition(CDecision&,string){ if(pos) {ticket=101;posId=101;} }
  void OpenFor(CDecision&) {opens++;} void SyncStops(CDecision&) {syncs++;} void Compose(CDecision&) {}
@@ -90,11 +90,16 @@ int main(){
  pos=true;h.ticket=101; close_ok=false; h.Update(d,CS_OPEN); assert(pos && h.ticket==101 && !h.CanDeclare());
  close_ok=true;history_known=true;close_deal=true;h.Update(d,CS_OPEN); assert(!pos && h.ticket==0 && h.CanDeclare());
  order=true;h.pendTicket=202;cancel_ok=false;h.Update(d,CS_OPEN); assert(order && !h.CanDeclare());
- cancel_ok=true;h.Update(d,CS_OPEN); assert(!order && !h.CanDeclare());
+ // v5.24: the retirement sweep runs FIRST, so the same update that cancels the
+ // order also reconciles it from history - no phantom ticket survives it.
+ cancel_ok=true;h.Update(d,CS_OPEN); assert(!order && h.pendTicket==0 && h.CanDeclare());
  h.Update(d,CS_OPEN); assert(h.CanDeclare());
  // Order fills as cancellation fails. Resulting position must not survive.
  order=true; h.pendTicket=202;fill_on_cancel=true;close_ok=true;h.Update(d,CS_OPEN);
- assert(!order && !pos && !h.CanDeclare()); // ambiguous outcome fails closed
+ // v5.24: the sweep reads the history at once - the broker says CANCELED, and
+ // the fill it hid was closed by the position scan in the same update, so the
+ // account is flat and verified. An UNKNOWN record still fails closed.
+ assert(!order && !pos && h.CanDeclare());
  // Manual broker close retires forecast; unavailable history must not reopen.
  CHands m; CDecision md; md.f.live=true; m.ticket=101; m.posId=101; pos=false;
  history_known=false;close_deal=false;m.Update(md,CS_OPEN);assert(md.f.live && m.ticket==101 && !m.CanDeclare());
@@ -105,6 +110,23 @@ int main(){
  connected=false;assert(!h.CanDeclare());
  // Exposure with a different magic is never touched.
  connected=true;fill_on_cancel=false;pos=true;pmagic=6;CHands other;other.Update(d,CS_OPEN);assert(pos && other.CanDeclare());
+ // v5.24: a retired forecast closes its trade BEFORE every guard. Advisor
+ // mode, a netting account, a dropped connection and a closed market may stop
+ // a new entry; none of them may keep a dead plan's trade alive.
+ pmagic=5;pos=false;order=false;
+ CDecision dead; dead.f.live=false;
+ CHands adv; pos=true; adv.ticket=101; adv.enabled=false; close_ok=true;
+ history_known=true; close_deal=true; adv.Update(dead,CS_OPEN); assert(!pos && adv.ticket==0);
+ CHands net; pos=true; net.ticket=101; net.hedgeOK=false;
+ net.Update(dead,CS_OPEN); assert(!pos && net.ticket==0);
+ CHands off; pos=true; off.ticket=101; connected=false;
+ off.Update(dead,CS_OPEN); assert(!pos && off.ticket==0);
+ CHands shut; pos=true; shut.ticket=101; connected=true;
+ shut.Update(dead,CS_CLOSED); assert(!pos && shut.ticket==0);
+ // An order that vanished without a broker record still fails closed.
+ order=true;pos=false;CHands uk;CDecision ud;uk.pendTicket=202;
+ cancel_ok=false;fill_on_cancel=true;close_ok=false;history_known=false;
+ uk.Update(ud,CS_OPEN); assert(!order && pos && !uk.CanDeclare());
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:

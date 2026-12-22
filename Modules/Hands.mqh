@@ -49,6 +49,7 @@ public:
    bool     placementUnconfirmed; // fail closed if broker outcome is uncertain
    bool     prevLive;       // the forecast's life sign last update
    int      tries;          // attempts spent on the current forecast
+   int      closeTries;     // close attempts spent on a retired forecast's trade
    datetime lastTryBar;     // one attempt per closed bar
 
    CTrade   trade;
@@ -59,7 +60,7 @@ public:
       line = ""; lastEvent = "";
       ticket = 0; pendTicket = 0; posId = 0;
       entriesAllowed = true; placementUnconfirmed = false;
-      prevLive = false; tries = 0; lastTryBar = 0;
+      prevLive = false; tries = 0; closeTries = 0; lastTryBar = 0;
       trade.SetExpertMagicNumber(magic);
       trade.SetDeviationInPoints(HD_DEV);
       // the filling mode the symbol actually supports (no 10030 surprises)
@@ -139,6 +140,85 @@ public:
    //----------------------------------------------------------------
    // THE UPDATE - the coupling law, every tick and every heartbeat
    //----------------------------------------------------------------
+   //----------------------------------------------------------------
+   // THE RETIREMENT SWEEP (v5.24) - a retired forecast takes its order with
+   // it. It runs BEFORE every guard in Update (advisor mode, netting account,
+   // no connection, closed market): those may stop a NEW trade, never the
+   // closing of one the bot already owns. Same law for all three hands - the
+   // body reads only this instance's magic and symbol.
+   //----------------------------------------------------------------
+   void SweepRetired(CDecision &dec)
+     {
+         // Cancel pending orders first: they can fill during retirement.
+         for(int i=OrdersTotal()-1; i>=0; i--)
+           {
+            ulong t = OrderGetTicket(i);
+            if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
+               OrderGetInteger(ORDER_MAGIC) != magic) continue;
+            bool sent = trade.OrderDelete(t);
+            uint rc = trade.ResultRetcode();
+            if(sent && rc == TRADE_RETCODE_DONE && !OrderSelect(t))
+              {
+               lastEvent = "trade: pending cancellation confirmed";
+               Journal_Log("TRADE", tfName + " pending cancellation confirmed", "forecast retired");
+              }
+            else
+              {
+               // The order vanished without a confirmed cancel. If the broker
+               // says it ended (canceled/expired/rejected) there is nothing to
+               // retry - but a fill in flight is still caught by the position
+               // scan below. An unknown or filled record blocks new entries
+               // until the broker state becomes visible: never call a
+               // disappearance a cancellation.
+               if(!OrderSelect(t))
+                 {
+                  bool known = HistoryOrderSelect(t);
+                  long state = (known ? HistoryOrderGetInteger(t, ORDER_STATE) : -1);
+                  if(known && (state == ORDER_STATE_CANCELED || state == ORDER_STATE_EXPIRED ||
+                               state == ORDER_STATE_REJECTED))
+                    {
+                     if(t == pendTicket) pendTicket = 0;   // nothing left to retry
+                    }
+                  else
+                     placementUnconfirmed = true;          // it may have filled
+                 }
+               lastEvent = "trade: cancel unconfirmed " + IntegerToString((int)rc);
+               Journal_Log("TRADE", tfName + " cancel unconfirmed " + IntegerToString((int)rc),
+                           "will recheck and retry while order exists");
+              }
+           }
+         // Scan positions after cancellations so fills are also closed.
+         for(int i=PositionsTotal()-1; i>=0; i--)
+           {
+            ulong t = PositionGetTicket(i);
+            if(t == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
+               PositionGetInteger(POSITION_MAGIC) != magic) continue;
+            long pid = (long)PositionGetInteger(POSITION_IDENTIFIER);
+            bool sent = trade.PositionClose(t);
+            uint rc = trade.ResultRetcode();
+            if(sent && rc == TRADE_RETCODE_DONE && !PositionSelectByTicket(t))
+              {
+               closeTries = 0;
+               lastEvent = "trade: close confirmed (forecast retired)";
+               JournalClosed(pid, "forecast retired");
+              }
+            else
+              {
+               // the truth stays on the row until the broker agrees
+               closeTries++;
+               lastEvent = "trade: closing (retry " + IntegerToString(closeTries) +
+                           ") - forecast retired, broker rc " + IntegerToString((int)rc);
+               Journal_Log("TRADE", tfName + " close unconfirmed " + IntegerToString((int)rc),
+                           "retry " + IntegerToString(closeTries) +
+                           " - the forecast is retired, the trade follows");
+              }
+           }
+      // A missing pending ticket is retained until history confirms its final
+      // state (the next update reconciles it). A missing POSITION is only
+      // released once the broker's closing deal is visible.
+      if(ticket > 0 && !PositionSelectByTicket(ticket)) OnPositionGone(dec);
+     }
+
    void Update(CDecision &dec, EClockState clk)
      {
       //--- life-sign detection FIRST (works even while disabled, so a
@@ -146,6 +226,10 @@ public:
       bool justBorn    = (!prevLive && dec.f.live);   // the retirement path is the sweep below
       prevLive = dec.f.live;
       if(justBorn) tries = 0;               // a fresh forecast, fresh attempts
+
+      // v5.24: a dead forecast closes its own trade on EVERY update, before
+      // any guard can return. The order belongs to the forecast.
+      if(!dec.f.live) SweepRetired(dec);
 
       if(!enabled)
         {
@@ -237,64 +321,7 @@ public:
               }
             else if(ticket > 0) SyncStops(dec);
            }
-         else
-           {
-            // Cancel pending orders first: they can fill during retirement.
-            for(int i=OrdersTotal()-1; i>=0; i--)
-              {
-               ulong t = OrderGetTicket(i);
-               if(t == 0 || OrderGetString(ORDER_SYMBOL) != _Symbol ||
-                  OrderGetInteger(ORDER_MAGIC) != magic) continue;
-               bool sent = trade.OrderDelete(t);
-               uint rc = trade.ResultRetcode();
-               if(sent && rc == TRADE_RETCODE_DONE && !OrderSelect(t))
-                 {
-                  lastEvent = "trade: pending cancellation confirmed";
-                  Journal_Log("TRADE", tfName + " pending cancellation confirmed", "forecast retired");
-                 }
-               else
-                 {
-                  // A missing order may have filled while cancellation was
-                  // in flight. Block new entries until the broker outcome is
-                  // visible instead of treating disappearance as cancellation.
-                  if(!OrderSelect(t))
-                    {
-                     bool known = HistoryOrderSelect(t);
-                     long state = (known ? HistoryOrderGetInteger(t, ORDER_STATE) : -1);
-                     if(!known || state == ORDER_STATE_FILLED || state == ORDER_STATE_PARTIAL)
-                        placementUnconfirmed = true;
-                    }
-                  lastEvent = "trade: cancel unconfirmed " + IntegerToString((int)rc);
-                  Journal_Log("TRADE", tfName + " cancel unconfirmed " + IntegerToString((int)rc),
-                              "will recheck and retry while order exists");
-                 }
-              }
-            // Scan positions after cancellations so fills are also closed.
-            for(int i=PositionsTotal()-1; i>=0; i--)
-              {
-               ulong t = PositionGetTicket(i);
-               if(t == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol ||
-                  PositionGetInteger(POSITION_MAGIC) != magic) continue;
-               long pid = (long)PositionGetInteger(POSITION_IDENTIFIER);
-               bool sent = trade.PositionClose(t);
-               uint rc = trade.ResultRetcode();
-               if(sent && rc == TRADE_RETCODE_DONE && !PositionSelectByTicket(t))
-                 {
-                  lastEvent = "trade: close confirmed (forecast retired)";
-                  JournalClosed(pid, "forecast retired");
-                 }
-               else
-                 {
-                  lastEvent = "trade: close unconfirmed " + IntegerToString((int)rc);
-                  Journal_Log("TRADE", tfName + " close unconfirmed " + IntegerToString((int)rc),
-                              "will recheck and retry while position exists");
-                 }
-              }
-            // Never discard a ticket while its broker-side item still exists.
-            if(ticket > 0 && !PositionSelectByTicket(ticket)) OnPositionGone(dec);
-            // A missing pending ticket is retained until history confirms its
-            // final state; the next update performs that reconciliation.
-           }
+         // (a retired forecast was already swept at the top of this Update)
 
          //--- did the position vanish broker-side (TP/SL/manual)?
          if(ticket > 0 && !PositionSelectByTicket(ticket))

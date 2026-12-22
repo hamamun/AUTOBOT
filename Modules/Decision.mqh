@@ -478,6 +478,34 @@ public:
    //----------------------------------------------------------------
    // THE LIVE EYE - withdrawal, touches, exits, expiry, running state
    //----------------------------------------------------------------
+   //----------------------------------------------------------------
+   // THE DURATION LAW (v5.24) - one implementation, two clocks.
+   // A plan is measured in CLOSED candles of its own timeframe. The tick
+   // path (RunLive) and the 1-second heartbeat (Tick) both call this, so a
+   // quiet chart, a closed market or a sparse tick flow can never leave a
+   // forecast running past its own plan - the row and the law can never
+   // disagree. All three timeframes use it: it reads only this instance's
+   // own tf, born and durBars.
+   //----------------------------------------------------------------
+   bool ExpireByDuration()
+     {
+      if(!f.live || f.recovered || f.durBars <= 0) return(false);
+      int age = iBarShift(_Symbol, tf, f.born);
+      int completed = (age > 0 ? age - 1 : 0);
+      if(age <= 0 || completed < f.durBars) return(false);
+      Terminate("EXPIRED duration (" + IntegerToString(completed) + "/" +
+                IntegerToString(f.durBars) + " completed bars)");
+      f.line = "";
+      return(true);
+     }
+
+   //--- the heartbeat: age the plan and retire it, nothing else. The hands
+   //    run right after this and close the trade the same second.
+   void Tick()
+     {
+      ExpireByDuration();
+     }
+
    void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)
      {
       if(eye.n < 20) return;   // data-hiccup guard: never touch a stale/empty
@@ -528,16 +556,9 @@ public:
          return;
         }
 
-      // Retire at the close of the estimated number of active candles.
-      // Do not reuse a signal in the candle where expiry was detected.
-      if(age > 0 && f.durBars > 0 && completed >= f.durBars)
-        {
-         reversalBar = iTime(_Symbol, tf, 0);
-         Terminate("EXPIRED duration (" + IntegerToString(completed) + "/" +
-                   IntegerToString(f.durBars) + " completed bars)");
-         f.line = "";
-         return;
-        }
+      // Retire at the close of the estimated number of active candles (the
+      // ONE implementation, shared with the heartbeat - v5.24).
+      if(ExpireByDuration()) return;
 
       // An actual automatic entry is triggered only when MT5 shows the
       // matching filled position. In advisor mode, use the executable side

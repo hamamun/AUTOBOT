@@ -207,6 +207,25 @@ def term(f, dec, ev):
     dec["journal"].append(("EVENT", "M5 " + ev))
 
 
+def expire_by_duration(f, dec, age):
+    # mirrors CDecision::ExpireByDuration - ONE law, two clocks: RunLive calls
+    # it on every tick, Tick() calls it on the 1 s heartbeat, so a forecast
+    # whose n/n bars are used up retires even when the chart never ticks.
+    if (not f.live) or f.recovered or f.durBars <= 0 or age <= 0:
+        return False
+    completed = age - 1
+    if completed < f.durBars:
+        return False
+    term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, f.durBars))
+    f.line = ""
+    return True
+
+
+def tick(dec, age):
+    # mirrors CDecision::Tick - the heartbeat only ages the plan
+    return expire_by_duration(dec["f"], dec, age)
+
+
 def run_live(eye, f, dec, age):
     # mirrors RunLive (post-recheck state, incl. the SL-before-TP order)
     if f.recovered:
@@ -248,9 +267,7 @@ def run_live(eye, f, dec, age):
 
     # Retire at the close of the estimated number of active candles (v5.24:
     # this branch was MISSING from the port - the law was never exercised).
-    completed = (age - 1) if age > 0 else 0
-    if age > 0 and f.durBars > 0 and completed >= f.durBars:
-        term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, f.durBars))
+    if expire_by_duration(f, dec, age):
         return "EXPIRED"
 
     if f.branch == "ALT" and not f.trigged and \
@@ -746,6 +763,10 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
     justBorn = (not h["prevLive"]) and f.live
     h["prevLive"] = f.live
     if justBorn: h["tries"] = 0
+    # v5.24: a retired forecast closes its own order BEFORE any guard. Advisor
+    # mode, a netting account or a closed market may stop a NEW trade, never
+    # the closing of one the bot already owns.
+    if not f.live: hands_sweep(h, dec, fb)
     if not h["enabled"]:
         h["line"] = ""
         if h["ev"] == "": h["ev"] = "hands off (advisor only)"
@@ -761,8 +782,6 @@ def hands_update(h, dec, fb, clk="OPEN", bar=1):
         if f.live:
             if h["ticket"] == 0 and h["pend"] == 0: open_for(h, dec, fb, bar)
             elif h["ticket"] > 0: sync_stops(h, dec, fb)
-        else:
-            hands_sweep(h, dec, fb)
         if h["ticket"] > 0 and h["ticket"] not in fb.pos:
             on_position_gone(h, dec, fb)
     compose(h, fb, dec)
@@ -993,6 +1012,66 @@ hands_update(h, dec2, fb, bar=2)
 check("S32g retirement closes the trade", len(fb.pos), 0)
 check("S32h and the row is blank", h["line"], "")
 check("S32i the closure is journaled", any("closed" in txt.lower() for _, txt in h["journal"]), True)
+
+print("=== S33: TWO CLOCKS - the heartbeat retires, every timeframe, every guard ===")
+# (a) the heartbeat ages the plan with no chart tick at all
+dec = new_dec(); dec["f"] = base_forecast()["f"]; f = dec["f"]
+f.durBars = 10; f.death = 3640.0
+hb = []
+for age in range(1, 11):
+    f.live = True
+    hb.append(tick(dec, age))
+check("S33a the heartbeat ages the plan without a tick", hb, [False] * 10)
+f.live = True
+check("S33b the heartbeat retires it at n/n", tick(dec, 11), True)
+check("S33c one law, one event text", f.lastEvent,
+      "EXPIRED duration (10/10 completed bars)")
+check("S33d and the retired row is blank", f.line, "")
+
+# (b) three timeframes, three hands: only the expired one lets go
+fb = FakeBroker(); decs = []; hs = []
+for mag in (865001, 865002, 865003):
+    d = base_forecast(); d["f"].durBars = 10
+    hh = new_hands(magic=mag)
+    hands_update(hh, d, fb, bar=1)
+    decs.append(d); hs.append(hh)
+check("S33e three timeframes hold three trades",
+      (len(fb.pos), [h["ticket"] > 0 for h in hs]), (3, [True, True, True]))
+decs[1]["f"].live = False                        # only the M15 plan ran out
+hands_update(hs[1], decs[1], fb, bar=2)
+check("S33f only the expired timeframe closes", (len(fb.pos), hs[1]["ticket"]), (2, 0))
+check("S33g the other two keep theirs", (hs[0]["ticket"] > 0, hs[2]["ticket"] > 0), (True, True))
+
+# (c) the close no longer hides behind a silent guard
+fb2 = FakeBroker(); h2 = new_hands(magic=865010); d2 = base_forecast()
+hands_update(h2, d2, fb2, bar=1)
+d2["f"].live = False; h2["hedge"] = False
+hands_update(h2, d2, fb2, bar=2)
+check("S33h a netting account still closes the retired trade", len(fb2.pos), 0)
+fb3 = FakeBroker(); h3 = new_hands(magic=865011); d3 = base_forecast()
+hands_update(h3, d3, fb3, bar=1)
+d3["f"].live = False
+hands_update(h3, d3, fb3, clk="CLOSED", bar=2)
+check("S33i a closed market still closes the retired trade", len(fb3.pos), 0)
+fb4 = FakeBroker(); d4 = base_forecast(); opener = new_hands(magic=865012)
+hands_update(opener, d4, fb4, bar=1)
+advisor = new_hands(enabled=False, magic=865012)
+d4["f"].live = False
+hands_update(advisor, d4, fb4, bar=2)
+check("S33j advisor mode still closes a retired trade", len(fb4.pos), 0)
+
+# (d) the real OnTimer order: retire on the heartbeat, then the hands close it
+fb5 = FakeBroker(); h5 = new_hands(magic=865020); d5 = base_forecast()
+d5["journal"] = []
+d5["f"].durBars = 3
+hands_update(h5, d5, fb5, bar=1)
+check("S33k the trade is open first", len(fb5.pos), 1)
+for age in (1, 2, 3):
+    tick(d5, age)                                # heartbeats only: no chart tick
+check("S33l still live while bars remain", d5["f"].live, True)
+check("S33m the 3rd completed bar retires it", tick(d5, 4), True)
+hands_update(h5, d5, fb5, bar=4)
+check("S33n the hands close it on the same heartbeat", len(fb5.pos), 0)
 
 print("=== S22: terminal states journal EVENT for the exam ===")
 dec = new_dec(); f = alt_forecast(True)

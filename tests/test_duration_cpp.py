@@ -11,9 +11,14 @@ class DurationBodyTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('g++'), 'requires g++')
     def test_forecast_duration(self):
         source = (ROOT / 'Modules/Decision.mqh').read_text()
+        # v5.24: the duration law is its own method now - the tick path and the
+        # heartbeat both call it, so the harness must compile BOTH.
+        e0 = source.index('   bool ExpireByDuration()')
+        e1 = source.index('   //--- the heartbeat: age the plan', e0)
+        expire = source[e0:e1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = source[start:end]
+        method = expire + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -36,7 +41,7 @@ struct Forecast { bool live=true,trigged=true,quoteTriggered=false,recovered=fal
 class CDecision { public:
  Forecast f; int tf=1; datetime reversalBar=0;
  double Chandelier(CPerception&,int dir){return dir>0?0:1000;}
- void Terminate(string ev){f.live=false;f.lastEvent=ev;}
+ void Terminate(string ev){f.live=false;f.lastEvent=ev;reversalBar=iTime(_Symbol,tf,0);}
 ''' + method + r'''
 };
 int main(){
