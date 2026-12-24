@@ -252,20 +252,22 @@ public:
            }
         }
 
-      //--- THE FLOW GATE (abb 4.3): momentum triggers (inside-break,
-      //    decisive, structure break) need the H4 tide NOT against them;
-      //    rejection triggers (pin, engulfing, tweezer) are the pullback
-      //    play the FLOW line itself recommends against the tide - allowed.
+      //--- THE FLOW GATE (abb 4.3, revised v5.27: EVERY trigger).
+      //    It used to veto momentum triggers only and let the rejection
+      //    triggers (pin, engulfing, tweezer) fire against the tide as "the
+      //    pullback play". The 48-hour log says that exception was wrong:
+      //    26 of the 59 stop-outs were taken against an already-opposite H4
+      //    tide, and every one of them lost ($106 of planned risk). A
+      //    counter-tide trade needs the tide to be BROKEN, not merely
+      //    disagreeing - so an intact tide against the fire vetoes it,
+      //    whatever the trigger is.
       if(matched)
         {
-         bool momentumTrig = (StringFind(trig, "inside-break") >= 0 ||
-                              StringFind(trig, "decisive") >= 0 ||
-                              StringFind(trig, "break of") >= 0);
          int tSide = (bullSide ? 1 : -1);
-         if(momentumTrig && tide.v.ready && tide.v.dir != 0 && tide.v.dir != tSide)
+         if(tide.v.ready && tide.v.dir != 0 && tide.v.dir != tSide && tide.v.intact)
            {
             matched = false;
-            sWatch = "skip: against the H4 tide - pullbacks only (rejections still hunted)";
+            sWatch = "skip: against an intact H4 tide (v5.27: every trigger)";
             cw = CLR_DN;
            }
         }

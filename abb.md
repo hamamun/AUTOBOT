@@ -329,7 +329,9 @@ JOB 3 - WALK-FORWARD N-BAR + TP REACHABILITY:
   anchors: the structure line (the stairs) OR the chandelier - whichever
   says the story died first. SL itself stays pure structure + 0.3 ATR
   (the user's words: a behind-calculation from entry - no indicator).
-- TP: structure-first within ATR-projected reach (house).
+- TP: the NEAREST confirmed swing beyond the entry (v5.27 L5, `TargetSwing`);
+  the ATR reach is the fallback when no swing lies beyond the entry, and
+  the 1R room gate is armed in both cases.
 
 REJECTED (with evidence, the anti-soup discipline):
 - Supertrend as an instrument: 4,052-trade backtest says NOT profitable
@@ -1110,3 +1112,115 @@ loses the law nor invents it. One rule, no tuning knob, no new input.
 
 What the user discarded: "never reverse a profitable trade" (option D). The
 reversal doors stay as they are, now behind the open-bar law.
+
+### 4.16 THE WOUND ITSELF: TIDE VETO, STRUCTURAL REVERSAL, WINNER'S LAW, HONEST CLOCK (v5.27)
+
+The 48-hour v5.26 run on a live demo ended with the account below zero. The
+first analysis blamed position size - it explained why the account *died*, not
+why the trades were wrong. The user said so, and the logs agree with him. Three
+measurements from those two days name the wound:
+
+1. **The target was fiction.** Planned TP median **3.12R** (mean 5.5R); the
+   bot's own structure exits realised **+0.09R** median. Targets hit: **2 in
+   167 declarations**. Duration expiries: **4 in 167**. The TP is the first
+   *favourable* swing, the exit is a close past the first *opposing* swing -
+   the second always arrives first, so the plan cancelled its own target by
+   construction, and the clock derived from it (2 x ceil(|TP-entry|/ATR)) was
+   fiction too.
+2. **Patterns judged trades.** 52 reversal cuts; **32 of them closed a trade
+   whose own H4 tide was still with it** - a candle pattern on one timeframe
+   overruling the structure and the tide the bot had already printed.
+3. **The filter never filtered.** **26 of 59 stop-outs were taken against an
+   already-opposite, intact H4 tide** - every single one lost ($106 of planned
+   risk). The flow gate vetoed momentum triggers only; the rejection triggers
+   were allowed to fire against the tide as "the pullback play".
+
+The four laws that answer it (the user: "build all what you find should do"):
+
+**L1 - THE TIDE VETOES EVERY FIRE (`Hunt`).** The rejection exception is gone.
+An intact H4 tide against the fire refuses it, whatever the trigger. A *broken*
+tide is still workable - that is the turn the bot is meant to hunt. The tide is
+read once per tick from `g_eye[3]` and handed to all three decisions
+(`CDecision::SetTide`), so no timeframe can invent its own idea of the flow.
+
+**L2 - THE REVERSAL LAW (`CDecision::Update`).** A candle pattern may no longer
+end a trade. An opposite fire is still consumed (`lastFireUsed`) and its bar
+still blocked, but a trade is retired early only by a fact:
+- its own falsifier closed through (the DEATH line, judged in `RunLive`), or
+- **the structure broke AND the tide (or the trade's own trend) turned against
+  it.** The sideways score is journaled as a witness and closes nothing on its
+  own.
+
+**L3 - THE WINNER'S LAW (`RunLive`, `TryDeclare`).** Once the trail is armed the
+stop sits at breakeven + spread, so the trade cannot turn into a loss - from
+that moment the structure/chandelier door is **closed**: it may only steal the
+winner (median +0.09R in the log while the stops took a full 1R). The trail owns
+the exit and the target gets its chance. And at declaration the falsifier must
+sit at least `DC_MINDEATH` (0.5) ATR from the entry - a story line inside the
+noise is a trade judged before it can work, so it is refused.
+
+**L5 - THE REACHABLE TARGET (`TargetSwing`).** Wound 1 has an arithmetic
+cause as well as a structural one: the swing arrays are stored *newest first*,
+so "the first swing beyond the entry" could be a distant, older line while a
+nearer obstacle stood between the price and it - a target that price has to
+break *through* to reach is not a target. The target is now the **nearest**
+confirmed swing beyond the entry; the measured-pace reach is used only when no
+swing lies beyond the entry at all, and the 1R room gate stays armed in both
+cases (a cramped setup is refused, never laundered into a reach trade).
+
+**L4 - THE HONEST CLOCK (`ExpireByDuration`).** The plan's budget is counted from
+a target that never happens. A trade that is *working* - the trail has armed, a
+stored fact, no market read of its own - gets one extension (`durBars*2`); an
+idle trade keeps the original budget. The open-bar guard (v5.26 C) still lives
+inside this function, so the `Tick()` heartbeat obeys it too.
+
+**Why the target law is the STRICT one (decision, 19 Dec).** Three more
+measurements from the same 48 hours settled the open question - "nearest
+structure, or keep the first swing when it is nearer?":
+
+1. The plans claimed a **median 3.10R** of room; **100 of 167** claimed more
+   than 2R, **65** more than 5R, the worst **39.9R**.
+2. What the market actually gave: of **131 positions**, only **36** ever
+   armed the trail (i.e. ever reached ~0.35 ATR of profit at all). The best
+   locked distance on those 36 had a **median of 0.05R**, a 90th percentile
+   of **0.27R**, and a maximum of **1.04R** - exactly **one** position ever
+   locked a full 1R.
+3. The positions were short-lived: **median life 1 bar**, 89% closed within
+   four bars, 92% within six. (Caveat: those are the *old* doors' numbers -
+   a trade was cut in a bar or two, which is the wound L2/L3 treat - so this
+   must be re-measured on the next run.)
+
+A 3.10R target in a population that locks 0.05R and lives one bar is not a
+target; it is a number printed on the panel. Therefore the target is the
+**nearest** structure, and when that nearest structure is closer than the
+loss the trade is **refused** - the room gate is a selection law ("do not
+trade when the space cannot pay for the loss"), not a reachability claim.
+The rejected alternative (skip the near line and take the next swing out)
+would re-create the same fiction whenever the near line is minor: it would
+put the target back at 2-6R and call it structure.
+
+What would change the decision: if the next run shows the refusals eating
+almost every fire *and* the surviving trades reaching their (now near)
+targets, the law is too strict and the variant to try is the ATR-reach cap
+(`min(nearest swing, entry + 5*ATR)`) - an existing number in the system,
+not a new one. The journal already prints the room in R and the refusal
+reason, so this is a measurement, not an opinion.
+
+**The recheck of 19 Dec changed four things.** (a) L3 protected a winning
+trade from the *structure* door but not from the *reversal* door - the same
+judgement, two doors - so `WinnerProtected()` is now one function used by both.
+(b) L5 did not exist yet: the target was still the first swing in a
+newest-first array (`TryDeclare` had no change at all for wound 1). (c) the
+expiry event printed `completed/durBars`, so an extended clock could read
+"30/15" - it now prints the budget it actually used. (d) the live journal of
+24 Dec 05:00:31 shows `+-0.00R`: a hair below zero picked up the "+" of the
+sign branch before the "-0.00" of the number; the value is rounded first now.
+The Python twin (`sim_decision_check.py`) had drifted behind the code as well
+(it still carried v5.26 A's inverted R and had no v5.27 law at all) - it is
+ported and now exercises S41-S45 for L5, L3's room gate, L4's extension, L3's
+winner door and the open-bar guard; 197 checks.
+
+What this does NOT promise: that the entry pattern has an edge. It removes
+trades whose own machinery guaranteed a tiny win against a full loss, and it
+stops the bot judging structure with a candle. Whether anything is left to trade
+is the next measurement, not an assumption.

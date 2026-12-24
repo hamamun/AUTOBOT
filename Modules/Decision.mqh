@@ -40,6 +40,7 @@
 #define DC_MINROOM  1.0     // room-to-first-structure >= 1R, else refuse
 #define DC_MINSTOP  0.35    // v5.26 B: usable stop floor x ATR (never inside the noise)
 #define DC_MINSPRD  3.0     // v5.26 B: usable stop floor x live spread (the broker's width)
+#define DC_MINDEATH 0.5     // v5.27: the falsifier must sit at least this many ATR from the entry
 #define DC_REACH    5       // ATR reach: bars of measured pace for a no-structure target (5.3)
 #define DC_CH_W     12      // chandelier lookback (evidence: 10-14 intraday)
 #define DC_CH_K     2.2     // chandelier ATR multiple (evidence: 2.0-2.5)
@@ -83,6 +84,10 @@ public:
    double   rsiBuyLevel, rsiSellLevel;
    bool     bypassRisk;   // user override: declare at min lot even when it risks > 1% (the ONLY gate it unhooks)
    int      votesRequired; // minimum passing instrument votes (1..5)
+   //--- v5.27 THE TIDE: the H4 verdict as the orchestrator reads it. One
+   //    number, refreshed every tick; the decision never guesses the tide.
+   int      tideDir;      // +1 up / -1 down / 0 unknown or flat
+   bool     tideIntact;   // the H4 staircase is whole
    SForecast f;
    datetime lastFireUsed;    // consumed-fire guard
    datetime reversalBar;     // current bar when reversal was detected
@@ -122,8 +127,15 @@ public:
       reversalHandlesCreated = true;
       ZeroF();
       lastFireUsed = 0; reversalBar = 0; lastTrend = 0; lastRefusal = "";
+      tideDir = 0; tideIntact = false;          // v5.27: set by the orchestrator every tick
       hADX = iADX(_Symbol, tf, 14);
       hRSI = iRSI(_Symbol, tf, 14, PRICE_CLOSE);
+     }
+
+   void SetTide(int dir, bool intact)
+     {
+      tideDir    = (dir > 0 ? 1 : (dir < 0 ? -1 : 0));
+      tideIntact = intact;
      }
 
    void ZeroF()
@@ -272,6 +284,7 @@ public:
 
       datetime fireBar = eye.r[1].time;
       datetime currentBar = iTime(_Symbol, tf, 0);
+      double c1 = eye.r[1].close;          // v5.27: the closed bar, for the structure test
       // A qualified opposite forecast necessarily starts with an opposite
       // opportunity; the opportunity itself is sufficient to retire.
       if(f.live)
@@ -291,13 +304,38 @@ public:
          // v5.26 C: the open-bar law covers the reversals as well - the candle
          // that filled the trade is not allowed to retire it either way.
          bool openBar = (f.openT > 0 && iBarShift(_Symbol, tf, f.openT) == 0);
-         if(!openBar && (oppositeFire || trendFlip))
+
+         //--- v5.27 THE REVERSAL LAW - a candle pattern is not a reversal.
+         //    The log: 52 reversal cuts in 48 hours, and 32 of them closed a
+         //    trade whose own H4 tide was still with it. A pattern on one
+         //    timeframe was overruling the structure and the tide the bot had
+         //    already printed. A real reversal is now a FACT, one of:
+         //      (a) the trade's own falsifier closed-through (the DEATH line,
+         //          judged in RunLive), or
+         //      (b) the trade's structure broke AND the tide or the trade's
+         //          own trend has turned against it.
+         //    The opposite fire is still CONSUMED (lastFireUsed) so the same
+         //    candle can never be re-declared, and the bar is still blocked -
+         //    but it can no longer close a position on its own.
+         if(oppositeFire) lastFireUsed = fireBar;
+         bool structBroke = ((f.dirn > 0 && eye.nLo >= 1 && c1 < eye.swLoP[0]) ||
+                             (f.dirn < 0 && eye.nHi >= 1 && c1 > eye.swHiP[0]));
+         bool tideAgainst = (tideDir != 0 && tideDir == -f.dirn);
+         // the same protection the structure door obeys: a winner whose stop
+         // is already at breakeven+spread is not judged by a swing line
+         bool protectedWin = WinnerProtected(c1);
+         bool realReversal = (!f.recovered && !openBar && !protectedWin &&
+                              structBroke && (tideAgainst || trendFlip));
+         if(realReversal)
            {
             reversalBar = currentBar;
-            if(oppositeFire) lastFireUsed = fireBar;
-            if(f.live)
-               Terminate(oppositeFire ? "REVERSED: opposite opportunity" :
-                                        "REVERSED: opposite trend");
+            string why = "REVERSED: structure broke with the trend flipped";
+            if(tideAgainst)
+              {
+               why = "REVERSED: structure broke with the H4 tide against it";
+               if(!tideIntact) why += " (tide broken)";
+              }
+            if(f.live) Terminate(why);
             f.line = "";
             return;
            }
@@ -305,10 +343,18 @@ public:
          int rangeScore = 0; string rangeDetails = "";
          if(!f.recovered && !openBar && SidewaysReversal(eye, rangeScore, rangeDetails))
            {
-            Journal_Log("REVERSAL", tfName + " sideways reversal", rangeDetails);
-            Terminate("REVERSED: sideways score " + IntegerToString(rangeScore));
-            f.line = "";
-            return;
+            // v5.27: a range score is a PATTERN too - it is journaled for the
+            // exam, but it may not close a trade unless the structure broke.
+            Journal_Log("REVERSAL", tfName + " sideways score " +
+                        IntegerToString(rangeScore) + " (not a closer on its own)",
+                        rangeDetails);
+            if(structBroke)
+              {
+               Terminate("REVERSED: sideways score " + IntegerToString(rangeScore) +
+                         " with the structure broken");
+               f.line = "";
+               return;
+              }
            }
         }
 
@@ -346,6 +392,39 @@ public:
          return;
         }
 
+     }
+
+   //----------------------------------------------------------------
+   // v5.27 THE REACHABLE TARGET - the nearest swing, not the first one
+   //   The 48-hour log: the planned target had a median of 3.12R and was
+   //   reached 2 times in 167 declarations, while the bot's own structure
+   //   exits happened at +0.09R. One reason is plain arithmetic and it is
+   //   fixed here: the swing arrays are stored NEWEST first, so "the first
+   //   swing beyond the entry" could be a distant, older line while a
+   //   nearer obstacle stood between price and it. A target price has to
+   //   break through to reach is not a target, it is a hope.
+   //   The law: the target is the NEAREST confirmed swing beyond the
+   //   entry. If none is beyond the entry the caller falls back to the
+   //   measured-pace reach (5.3), and the room gate still demands 1R of
+   //   distance in both cases - a cramped setup is never laundered into a
+   //   reach trade. Returns 0 when there is no such swing.
+   //----------------------------------------------------------------
+   double TargetSwing(CPerception &eye, int dirn, double entry)
+     {
+      double best = 0;
+      if(dirn > 0)
+        {
+         for(int i=0; i<eye.nHi; i++)
+            if(eye.swHiP[i] > entry && (best == 0 || eye.swHiP[i] < best))
+               best = eye.swHiP[i];
+        }
+      else if(dirn < 0)
+        {
+         for(int i=0; i<eye.nLo; i++)
+            if(eye.swLoP[i] < entry && (best == 0 || eye.swLoP[i] > best))
+               best = eye.swLoP[i];
+        }
+      return(best);
      }
 
    //----------------------------------------------------------------
@@ -404,6 +483,20 @@ public:
       //--- ENTRY: working branch on close, ALT at the pending re-kiss
       double entry = (f.branch == "ALT" ? hunt.fireLvl : c1);
 
+      //--- v5.27 THE FALSIFIER'S ROOM: the death line is the thing that ends
+      //    the story, and it is much closer than the stop (0.30 ATR beyond
+      //    it). When the line sits inside the noise the trade is judged
+      //    before it can work - so it needs at least DC_MINDEATH x ATR of
+      //    room from the entry, or there is no trade to declare.
+      double deathRoom = MathAbs(entry - death);
+      if(deathRoom < DC_MINDEATH*atr)
+        {
+         f.lastEvent = "refused: the falsifier sits inside the noise (" +
+                       DoubleToString(deathRoom/atr, 2) + " ATR < " +
+                       DoubleToString(DC_MINDEATH, 2) + ")";
+         return(false);
+        }
+
       //--- SL: the behind-calculation (death + buffer, no indicator)
       double sl = death - dirn*DC_SLBUF*atr;
 
@@ -431,24 +524,16 @@ public:
       double risk = MathAbs(entry - sl);
       if(risk <= 0) { f.lastEvent = "refused: zero risk distance"; return(false); }
 
-      //--- TP: first favorable STRUCTURE; when price has left all
-      //    confirmed structure behind, the target is the ATR REACH -
-      //    the measured pace turned into a reachable, falsifiable
-      //    distance (5.3). Structure stays the boss: a found swing
-      //    wins; the room gate is armed in BOTH cases - no laundering
-      //    a cramped setup into a reach trade.
-      double tp = 0;
+      //--- TP: the NEAREST favorable STRUCTURE (v5.27, TargetSwing); when
+      //    price has left all confirmed structure behind, the target is
+      //    the ATR REACH - the measured pace turned into a reachable,
+      //    falsifiable distance (5.3). Structure stays the boss: a found
+      //    swing wins, and nothing price must break through sits between
+      //    the entry and the target by construction. The room gate is
+      //    armed in BOTH cases - no laundering a cramped setup into a
+      //    reach trade.
       bool tpReach = false;
-      if(dirn < 0)
-        {
-         for(int i=0; i<eye.nLo; i++)
-            if(eye.swLoP[i] < entry) { tp = eye.swLoP[i]; break; }
-        }
-      else
-        {
-         for(int i=0; i<eye.nHi; i++)
-            if(eye.swHiP[i] > entry) { tp = eye.swHiP[i]; break; }
-        }
+      double tp = TargetSwing(eye, dirn, entry);
       if(tp <= 0)
         {
          tp = entry + dirn*DC_REACH*atr;      // the measured pace: 5 bars
@@ -543,9 +628,19 @@ public:
       if(f.openT > 0 && iBarShift(_Symbol, tf, f.openT) == 0) return(false);
       int age = iBarShift(_Symbol, tf, f.born);
       int completed = (age > 0 ? age - 1 : 0);
-      if(age <= 0 || completed < f.durBars) return(false);
+      //--- v5.27 THE HONEST CLOCK: a trade that is working is not retired by
+      //    the calendar. The plan's duration is counted from the target, and
+      //    the log shows that clock firing 4 times in 167 declarations - it
+      //    was never the thing that ended a trade. "Working" is measured by
+      //    the same stored fact the winner's law uses - the trail has armed
+      //    (profit >= one full step) - so this function still reads NO market
+      //    data of its own, exactly as the row-composition law requires.
+      int budget = (TrailArmed() ? f.durBars*2 : f.durBars);
+      if(age <= 0 || completed < budget) return(false);
+      // the budget actually used is printed, so an extended clock never
+      // reads as a contradiction ("30/15")
       Terminate("EXPIRED duration (" + IntegerToString(completed) + "/" +
-                IntegerToString(f.durBars) + " completed bars)");
+                IntegerToString(budget) + " completed bars)");
       f.line = "";
       return(true);
      }
@@ -608,6 +703,17 @@ public:
    double SLForBroker()
      {
       return(TrailArmed() ? f.trailSl : f.sl);
+     }
+   //--- v5.27 THE WINNER'S LAW, one definition for both judgement doors.
+   //    A trade is PROTECTED once the trail is armed (the stop is at
+   //    breakeven + spread, so it cannot become a loss) AND the price is still
+   //    on the winning side of the entry. While it is protected, the structure
+   //    and reversal doors may not close it - they were taking +0.09R on
+   //    average while the stops took a full 1R. The falsifier (DEATH), the
+   //    broker stop, the target and the clock still work.
+   bool WinnerProtected(double c1)
+     {
+      return(TrailArmed() && (c1 - f.entry)*f.dirn > 0);
      }
 
    // One judgement per CLOSED bar of this timeframe's own clock.
@@ -687,6 +793,10 @@ public:
       //    direction of the trade. It was inverted, so the log printed
       //    "+0.42R" on a trade that lost $1.02 and hid every early cut.
       double curR = (f.riskDist > 0 ? (c1 - f.entry)*f.dirn/f.riskDist : 0);
+      // a hair below zero printed as "+-0.00R" in the live journal (24 Dec,
+      // 05:00:31): round before the sign is chosen, so the row never shows
+      // two signs on one number
+      if(MathAbs(curR) < 0.005) curR = 0;
 
       //--- v5.26 C - THE OPEN-BAR LAW: the candle that filled the trade
       //    cannot also judge it. While the trade's own open bar is still
@@ -719,7 +829,14 @@ public:
       bool chOut  = (f.dirn < 0 ? c1 > ch : c1 < ch);
       bool stOut  = (f.dirn < 0 ? (eye.nHi >= 1 && c1 > eye.swHiP[0])
                                 : (eye.nLo >= 1 && c1 < eye.swLoP[0]));
-      if(!openBar && (chOut || stOut))
+      //--- v5.27 THE WINNER'S LAW. Once the trail is armed the stop sits at
+      //    breakeven + spread, so the trade cannot lose any more - and from
+      //    that moment a structure close only steals the profit: the log's 49
+      //    structure exits averaged +0.09R while the stops took a full 1R.
+      //    The trail owns the exit from here, and the target finally gets its
+      //    chance. Before arming, the structure exit stays exactly as it was.
+      bool protectedWin = WinnerProtected(c1);
+      if(!openBar && !protectedWin && (chOut || stOut))
         {
          Terminate("EXITED " + (chOut ? "chandelier" : "structure") +
                    " at " + DoubleToString(c1, _Digits) +

@@ -16,12 +16,20 @@ class DurationBodyTest(unittest.TestCase):
         e0 = source.index('   bool ExpireByDuration()')
         e1 = source.index('   //--- the heartbeat: age the plan', e0)
         expire = source[e0:e1]
+        w0 = source.index('   bool WinnerProtected(double c1)')
+        w1 = source.index('\n     }', w0) + len('\n     }')
+        winner = source[w0:w1]
+        # v5.27: the winner's law and the honest clock both read TrailArmed(), so
+        # compile the REAL one - a stub here would decide the law for us
+        a0 = source.index('   bool TrailArmed()')
+        a1 = source.index('\n     }', a0) + len('\n     }')
+        armed = source[a0:a1]
         t0 = source.index('   void Tick()', e1)
         t1 = source.index('   //================================================================', t0)
         tick = source[t0:t1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = expire + tick + source[start:end]
+        method = expire + armed + winner + tick + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -36,6 +44,7 @@ long long openStamp=-1; int openShift=99;   // v5.26 C: the open bar's own index
 int iBarShift(string,int,datetime t){ return (openStamp>=0 && t==(datetime)openStamp) ? openShift : shift; }
 datetime iTime(string,int,int){return bar;}
 string IntegerToString(int v){return std::to_string(v);}
+double MathAbs(double v){ return v < 0 ? -v : v; }   // v5.27: the R rounding guard
 string DoubleToString(double v,int){return std::to_string(v);}
 struct Rate { double close=100,high=101,low=99; };
 struct CPerception { int n=30,nHi=0,nLo=0; double atr[2]={1,1},swHiP[1]={0},swLoP[1]={0}; Rate r[2]; };
@@ -103,6 +112,25 @@ int main(){
  cut.RunLive(obe,false,false); assert(cut.f.live);    // open bar: not judged
  openShift=1; cut.RunLive(obe,false,false);           // bar closed: judged
  assert(!cut.f.live && cut.f.lastEvent.find("EXITED structure")==0);
+ // v5.27 THE WINNER'S LAW: once the trail is armed the stop is at breakeven +
+ // spread, so a structure close may not steal the trade - the target gets its
+ // chance instead of being cut at +0.1R.
+ CDecision win; win.f.openT=600; win.f.sl=20; win.f.tp=200; win.f.trailSl=55;
+ openStamp=-1; shift=1;
+ win.RunLive(obe,false,false); assert(win.f.live);     // structure broken, winner kept
+ // v5.27 THE HONEST CLOCK: a working trade is not retired by the calendar -
+ // it gets one extension of the plan's budget; an idle trade does not.
+ CDecision ext; ext.f.durBars=3; ext.f.trailSl=55; ext.f.dirn=1; ext.f.sl=20;
+ shift=4; ext.RunLive(eye,false,false); assert(ext.f.live);          // 3/3 but working -> budget 6
+ shift=7; ext.RunLive(eye,false,false);
+ assert(!ext.f.live && ext.f.lastEvent.find("EXPIRED duration (6/6 completed bars)")==0);
+ // a trail stop WORSE than the plan stop is not "working": no extension
+ CDecision weak; weak.f.durBars=3; weak.f.dirn=1; weak.f.sl=60; weak.f.trailSl=55;
+ shift=4; weak.RunLive(eye,false,false);
+ assert(!weak.f.live && weak.f.lastEvent.find("EXPIRED duration (3/3 completed bars)")==0);
+ CDecision idle; idle.f.durBars=3; idle.f.trailSl=0;
+ shift=4; idle.RunLive(eye,false,false); assert(!idle.f.live);      // idle expires as before
+ assert(idle.f.lastEvent.find("EXPIRED duration (3/3 completed bars)")==0);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
