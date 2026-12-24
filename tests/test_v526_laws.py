@@ -105,7 +105,7 @@ class TheOpenBarLaw(unittest.TestCase):
         # v5.27 replaced the pattern doors with the structural ones; both still
         # honour the open-bar law, so the assertion follows the law, not the text
         update = method_body(DEC, "   void Update(CPerception &eye, CHunt &hunt, EClockState clk")
-        self.assertIn("bool realReversal = (!f.recovered && !openBar && structBroke", update)
+        self.assertIn("bool realReversal = (!f.recovered && !openBar && !protectedWin &&", update)
         self.assertIn("if(!f.recovered && !openBar && SidewaysReversal", update)
 
     def test_the_fill_time_comes_from_the_broker(self):

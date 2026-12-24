@@ -72,7 +72,7 @@ class TheReversalLaw(unittest.TestCase):
     def test_a_reversal_needs_a_broken_structure_and_a_turn_against(self):
         self.assertIn("bool structBroke = ((f.dirn > 0 && eye.nLo >= 1 && c1 < eye.swLoP[0])", self.update)
         self.assertIn("bool tideAgainst = (tideDir != 0 && tideDir == -f.dirn);", self.update)
-        self.assertIn("bool realReversal = (!f.recovered && !openBar && structBroke &&", self.update)
+        self.assertIn("bool realReversal = (!f.recovered && !openBar && !protectedWin &&", self.update)
         self.assertIn("(tideAgainst || trendFlip));", self.update)
 
     def test_the_sideways_score_is_a_witness_not_a_judge(self):
@@ -80,7 +80,7 @@ class TheReversalLaw(unittest.TestCase):
         self.assertIn("if(structBroke)", self.update)
 
     def test_a_recovered_trade_keeps_every_door_shut(self):
-        self.assertIn("!f.recovered && !openBar && structBroke", self.update)
+        self.assertIn("!f.recovered && !openBar && !protectedWin", self.update)
 
 
 class TheWinnersLaw(unittest.TestCase):
@@ -91,15 +91,29 @@ class TheWinnersLaw(unittest.TestCase):
     def setUp(self):
         self.run = method_body(DEC, "   void RunLive(")
         self.declare = method_body(DEC, "   bool TryDeclare(CPerception &eye, CHunt &hunt)")
+        self.update = method_body(DEC, "   void Update(CPerception &eye, CHunt &hunt, EClockState clk")
 
     def test_a_protected_winner_is_not_cut_by_structure(self):
-        self.assertIn("bool protectedWin = TrailArmed();", self.run)
+        self.assertIn("bool protectedWin = WinnerProtected(c1);", self.run)
         self.assertIn("if(!openBar && !protectedWin && (chOut || stOut))", self.run)
+
+    def test_the_same_law_covers_the_reversal_door(self):
+        # the audit found the first version of L3 guarded the structure door
+        # only - the reversal door used nearly the same test and stayed open
+        self.assertIn("bool realReversal = (!f.recovered && !openBar && !protectedWin &&", self.update)
+        self.assertEqual(DEC.count("WinnerProtected(c1)"), 2)   # RunLive + Update
+
+    def test_one_definition_and_it_can_lapse(self):
+        body = method_body(DEC, "   bool WinnerProtected(double c1)")
+        self.assertIn("TrailArmed()", body)
+        # protection needs the trade to be STILL winning - a winner that has
+        # fallen back through the entry is judged normally again
+        self.assertIn("(c1 - f.entry)*f.dirn > 0", body)
 
     def test_the_guard_is_the_armed_trail_not_a_new_flag(self):
         self.assertIn("bool TrailArmed()", DEC)
         # the same fact that puts the stop at breakeven is the one that lifts
-        # the structure door - no second opinion, no new input
+        # the judgement doors - no second opinion, no new input
         self.assertIn("SLForBroker()", DEC)
 
     def test_the_falsifier_must_not_sit_inside_the_noise(self):
@@ -107,6 +121,31 @@ class TheWinnersLaw(unittest.TestCase):
         self.assertIn("double deathRoom = MathAbs(entry - death);", self.declare)
         self.assertIn("if(deathRoom < DC_MINDEATH*atr)", self.declare)
         self.assertIn("refused: the falsifier sits inside the noise", self.declare)
+
+
+class TheReachableTarget(unittest.TestCase):
+    """L5: the target must be the NEAREST swing beyond the entry. The arrays
+    are newest-first, so "the first one past the entry" could be a distant
+    older line with a nearer obstacle in front of it."""
+
+    def setUp(self):
+        self.declare = method_body(DEC, "   bool TryDeclare(CPerception &eye, CHunt &hunt)")
+
+    def test_the_nearest_swing_is_the_target(self):
+        self.assertIn("double TargetSwing(CPerception &eye, int dirn, double entry)", DEC)
+        self.assertIn("double tp = TargetSwing(eye, dirn, entry);", self.declare)
+        # the old first-hit scan is gone
+        self.assertNotIn("if(eye.swLoP[i] < entry) { tp = eye.swLoP[i]; break; }", DEC)
+        self.assertNotIn("if(eye.swHiP[i] > entry) { tp = eye.swHiP[i]; break; }", DEC)
+
+    def test_the_reach_fallback_and_the_room_gate_survive(self):
+        self.assertIn("tp = entry + dirn*DC_REACH*atr;", self.declare)
+        self.assertIn("if(MathAbs(entry - tp) < DC_MINROOM*risk)", self.declare)
+
+
+class TheHonestJournal(unittest.TestCase):
+    def test_no_double_sign_on_a_rounded_R(self):
+        self.assertIn("if(MathAbs(curR) < 0.005) curR = 0;", DEC)
 
 
 class TheHonestClock(unittest.TestCase):

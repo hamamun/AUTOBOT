@@ -16,12 +16,15 @@ class DurationBodyTest(unittest.TestCase):
         e0 = source.index('   bool ExpireByDuration()')
         e1 = source.index('   //--- the heartbeat: age the plan', e0)
         expire = source[e0:e1]
+        w0 = source.index('   bool WinnerProtected(double c1)')
+        w1 = source.index('\n     }', w0) + len('\n     }')
+        winner = source[w0:w1]
         t0 = source.index('   void Tick()', e1)
         t1 = source.index('   //================================================================', t0)
         tick = source[t0:t1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = expire + tick + source[start:end]
+        method = expire + winner + tick + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -36,6 +39,7 @@ long long openStamp=-1; int openShift=99;   // v5.26 C: the open bar's own index
 int iBarShift(string,int,datetime t){ return (openStamp>=0 && t==(datetime)openStamp) ? openShift : shift; }
 datetime iTime(string,int,int){return bar;}
 string IntegerToString(int v){return std::to_string(v);}
+double MathAbs(double v){ return v < 0 ? -v : v; }   // v5.27: the R rounding guard
 string DoubleToString(double v,int){return std::to_string(v);}
 struct Rate { double close=100,high=101,low=99; };
 struct CPerception { int n=30,nHi=0,nLo=0; double atr[2]={1,1},swHiP[1]={0},swLoP[1]={0}; Rate r[2]; };

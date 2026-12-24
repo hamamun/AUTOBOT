@@ -1157,11 +1157,34 @@ the exit and the target gets its chance. And at declaration the falsifier must
 sit at least `DC_MINDEATH` (0.5) ATR from the entry - a story line inside the
 noise is a trade judged before it can work, so it is refused.
 
+**L5 - THE REACHABLE TARGET (`TargetSwing`).** Wound 1 has an arithmetic
+cause as well as a structural one: the swing arrays are stored *newest first*,
+so "the first swing beyond the entry" could be a distant, older line while a
+nearer obstacle stood between the price and it - a target that price has to
+break *through* to reach is not a target. The target is now the **nearest**
+confirmed swing beyond the entry; the measured-pace reach is used only when no
+swing lies beyond the entry at all, and the 1R room gate stays armed in both
+cases (a cramped setup is refused, never laundered into a reach trade).
+
 **L4 - THE HONEST CLOCK (`ExpireByDuration`).** The plan's budget is counted from
 a target that never happens. A trade that is *working* - the trail has armed, a
 stored fact, no market read of its own - gets one extension (`durBars*2`); an
 idle trade keeps the original budget. The open-bar guard (v5.26 C) still lives
 inside this function, so the `Tick()` heartbeat obeys it too.
+
+**The recheck of 19 Dec changed four things.** (a) L3 protected a winning
+trade from the *structure* door but not from the *reversal* door - the same
+judgement, two doors - so `WinnerProtected()` is now one function used by both.
+(b) L5 did not exist yet: the target was still the first swing in a
+newest-first array (`TryDeclare` had no change at all for wound 1). (c) the
+expiry event printed `completed/durBars`, so an extended clock could read
+"30/15" - it now prints the budget it actually used. (d) the live journal of
+24 Dec 05:00:31 shows `+-0.00R`: a hair below zero picked up the "+" of the
+sign branch before the "-0.00" of the number; the value is rounded first now.
+The Python twin (`sim_decision_check.py`) had drifted behind the code as well
+(it still carried v5.26 A's inverted R and had no v5.27 law at all) - it is
+ported and now exercises S41-S45 for L5, L3's room gate, L4's extension, L3's
+winner door and the open-bar guard; 197 checks.
 
 What this does NOT promise: that the entry pattern has an edge. It removes
 trades whose own machinery guaranteed a tiny win against a full loss, and it

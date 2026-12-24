@@ -3,11 +3,17 @@
 # independent behavioral simulation with hand-computed expectations, not
 # only string audits).
 #
-# This port mirrors Modules/Decision.mqh (v5.00 post-recheck state) line by
-# line. Every expected value below was computed BY HAND from the abb.md Ch5
-# law BEFORE running - the sim asserts port output == hand expectation, so a
-# typo in the MQL (ported faithfully) diverges from the hand numbers and
-# gets caught.
+# This port mirrors Modules/Decision.mqh (v5.27 state) line by line. Every
+# expected value below was computed BY HAND from the abb.md Ch5 law BEFORE
+# running - the sim asserts port output == hand expectation, so a typo in the
+# MQL (ported faithfully) diverges from the hand numbers and gets caught.
+#
+# v5.27 port check (the recheck of 19 Dec): the port had drifted behind the
+# code - it still carried the INVERTED R of v5.26 A, the pre-v5.27 trigger
+# wording, the age-not-completed bar count, no usable stop floor (5.26 B), no
+# honest clock and no falsifier room. S12/S18/S19/S20 were re-derived by hand
+# from the corrected formula (a SELL 0.87R above its entry is a LOSS, it used
+# to print +0.87R). S41-S45 now exercise the v5.27 laws themselves.
 #
 # MQL series order: r[0] = forming bar, r[1] = last closed bar, ...
 import math
@@ -16,6 +22,9 @@ DC_EXPIRY = 10
 DC_SLBUF = 0.30
 DC_RISK = 1.0
 DC_MINROOM = 1.0
+DC_MINDEATH = 0.5      # v5.27: the falsifier's minimum room from the entry
+DC_MINSTOP = 0.35      # v5.26 B: usable stop floor x ATR
+DC_MINSPRD = 3.0       # v5.26 B: usable stop floor x live spread
 DC_REACH = 5
 DC_CH_W = 12
 DC_CH_K = 2.2
@@ -91,6 +100,25 @@ def ref(dec, hunt, txt):
     return False
 
 
+def target_swing(eye, dirn, entry):
+    # mirrors CDecision::TargetSwing (v5.27 THE REACHABLE TARGET): the target
+    # is the NEAREST confirmed swing beyond the entry. The arrays are stored
+    # newest-first, so "the first one past the entry" could be a distant
+    # older line with a nearer obstacle in front of it.
+    best = 0.0
+    if dirn > 0:
+        for i in range(eye["nHi"]):
+            v = eye["swHiP"][i]
+            if v > entry and (best == 0.0 or v < best):
+                best = v
+    elif dirn < 0:
+        for i in range(eye["nLo"]):
+            v = eye["swLoP"][i]
+            if v < entry and (best == 0.0 or v > best):
+                best = v
+    return best
+
+
 def try_declare(eye, hunt, dec, sym, sv_left=0):
     # mirrors TryDeclare (post-recheck state)
     f = dec["f"]
@@ -135,22 +163,30 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
         return ref(dec, hunt, "refused: chop veto (%d/10 indecision bars) kills momentum" % eye["v"]["jitter"])
 
     entry = hunt["fireLvl"] if f.branch == "ALT" else c1
+    # v5.27 THE FALSIFIER'S ROOM: a death line inside the noise judges the
+    # trade before it can work - refuse it.
+    deathRoom = abs(entry - death)
+    if deathRoom < DC_MINDEATH * atr:
+        return ref(dec, hunt, "refused: the falsifier sits inside the noise (%.2f ATR < %.2f)"
+                   % (deathRoom / atr, DC_MINDEATH))
     sl = death - dirn * DC_SLBUF * atr
+    # v5.26 B THE USABLE STOP FLOOR: the bigger of 0.35 ATR and 3x the live
+    # spread, never inside the broker's minimum distance. A stop wider than
+    # the floor is left exactly as the structure put it.
+    spreadPx = sym.get("spread", 0.20)
+    brokerMin = sym.get("stopsMin", 0.0)
+    floorPx = max(DC_MINSTOP * atr, DC_MINSPRD * spreadPx, brokerMin + 0.0001)
+    stopWide = False
+    if abs(entry - sl) < floorPx:
+        sl = entry - dirn * floorPx          # widen only outward
+        stopWide = True
     risk = abs(entry - sl)
     if risk <= 0:
         f.lastEvent = "refused: zero risk distance"
         return False
 
-    tp = 0.0
     tpReach = False
-    if dirn < 0:
-        for i in range(eye["nLo"]):
-            if eye["swLoP"][i] < entry:
-                tp = eye["swLoP"][i]; break
-    else:
-        for i in range(eye["nHi"]):
-            if eye["swHiP"][i] > entry:
-                tp = eye["swHiP"][i]; break
+    tp = target_swing(eye, dirn, entry)
     if tp <= 0:
         tp = entry + dirn * DC_REACH * atr       # the measured pace: 5 bars
         tpReach = True
@@ -192,7 +228,8 @@ def try_declare(eye, hunt, dec, sym, sv_left=0):
     lot_txt = ("BYPASSED min %.2f = %.1f%% eq (user)" % (lots, byPct)
                if riskBy else ("broker minimum (1% holds)" if minForced else "1% risk ok"))
     f.gateTxt = "room " + ("%.1fR" % (abs(entry - tp) / risk)) + \
-        (" | target: ATR reach" if tpReach else "") + " | lot: " + lot_txt
+        (" | target: ATR reach" if tpReach else "") + \
+        (" | stop: usable floor" if stopWide else "") + " | lot: " + lot_txt
     if sv_left > 0 and dur * sym["psec"] > sv_left:
         f.gateTxt += " | horizon past today's close"
     compose_line(f)
@@ -209,16 +246,24 @@ def term(f, dec, ev):
     dec["journal"].append(("EVENT", "M5 " + ev))
 
 
-def expire_by_duration(f, dec, age):
+def expire_by_duration(f, dec, age, open_bar=False):
     # mirrors CDecision::ExpireByDuration - ONE law, two clocks: RunLive calls
     # it on every tick, Tick() calls it on the 1 s heartbeat, so a forecast
     # whose n/n bars are used up retires even when the chart never ticks.
     if (not f.live) or f.recovered or f.durBars <= 0 or age <= 0:
         return False
-    completed = age - 1
-    if completed < f.durBars:
+    # v5.26 C: the open-bar guard sits INSIDE this function, so the 1 s
+    # heartbeat (tick) obeys the same law as the tick-driven path.
+    if open_bar:
         return False
-    term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, f.durBars))
+    completed = age - 1
+    # v5.27 THE HONEST CLOCK: a working trade (the trail has armed, a stored
+    # fact - no market read here) gets one extension; an idle one keeps its
+    # original budget. The budget used is what the event prints.
+    budget = f.durBars * 2 if trail_armed(f) else f.durBars
+    if completed < budget:
+        return False
+    term(f, dec, "EXPIRED duration (%d/%d completed bars)" % (completed, budget))
     f.line = ""
     return True
 
@@ -263,6 +308,18 @@ def lines_intact(eye, dec):
     st_out = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
              (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
     return not (ch_out or st_out)
+
+
+def trail_armed(f):
+    # mirrors CDecision::TrailArmed - a stored fact, no market read
+    return (f.trailSl > 0 and
+            ((f.dirn > 0 and f.trailSl > f.sl) or
+             (f.dirn < 0 and (f.sl <= 0 or f.trailSl < f.sl))))
+
+
+def winner_protected(f, c1):
+    # mirrors CDecision::WinnerProtected (v5.27 THE WINNER'S LAW)
+    return trail_armed(f) and (c1 - f.entry) * f.dirn > 0
 
 
 def trail_sl(dec):
@@ -323,7 +380,7 @@ def trail(eye, dec, bar_time, on=True, step_atr=0.35, min_votes=2,
     return True
 
 
-def run_live(eye, f, dec, age):
+def run_live(eye, f, dec, age, open_bar=False):
     # mirrors RunLive (post-recheck state, incl. the SL-before-TP order)
     if f.recovered:
         # 5.8: no story -> no invented exit; the broker stops guard it
@@ -333,9 +390,16 @@ def run_live(eye, f, dec, age):
         return "GUARD"
     atr = eye["atr"][1] if eye["atr"][1] > 0 else 0.01
     c1 = eye["r"][1]["close"]
-    curR = (f.entry - c1) * f.dirn / f.riskDist if f.riskDist > 0 else 0.0
+    # v5.26 A: R is measured FROM the entry TOWARD the price, in the
+    # direction of the trade - it used to be inverted (a losing trade
+    # printed a positive R).
+    curR = (c1 - f.entry) * f.dirn / f.riskDist if f.riskDist > 0 else 0.0
+    if abs(curR) < 0.005:
+        curR = 0.0              # never print "+-0.00R" (seen in the live log)
 
-    if (f.dirn < 0 and c1 > f.death) or (f.dirn > 0 and c1 < f.death):
+    # v5.26 C: the candle that filled the trade cannot also judge it.
+    if not open_bar and \
+       ((f.dirn < 0 and c1 > f.death) or (f.dirn > 0 and c1 < f.death)):
         term(f, dec, "DEAD: story line crossed at %.2f" % c1); return "DEAD"
 
     if (f.dirn < 0 and eye["r"][0]["high"] >= f.sl) or (f.dirn > 0 and eye["r"][0]["low"] <= f.sl):
@@ -349,14 +413,17 @@ def run_live(eye, f, dec, age):
     chOut = (c1 > ch) if f.dirn < 0 else (c1 < ch)
     stOut = (eye["nHi"] >= 1 and c1 > eye["swHiP"][0]) if f.dirn < 0 else \
         (eye["nLo"] >= 1 and c1 < eye["swLoP"][0])
-    if chOut or stOut:
+    # v5.27 THE WINNER'S LAW: once the trail is armed and the price is on the
+    # winning side, the structure/chandelier door may not close the trade.
+    protectedWin = winner_protected(f, c1)
+    if not open_bar and not protectedWin and (chOut or stOut):
         rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
         term(f, dec, "EXITED %s at %.2f (%s)" % ("chandelier" if chOut else "structure", c1, rtxt))
         return "EXITED"
 
     # Retire at the close of the estimated number of active candles (v5.24:
     # this branch was MISSING from the port - the law was never exercised).
-    if expire_by_duration(f, dec, age):
+    if expire_by_duration(f, dec, age, open_bar):
         return "EXPIRED"
 
     trail(eye, dec, age)
@@ -364,14 +431,15 @@ def run_live(eye, f, dec, age):
     if f.branch == "ALT" and not f.trigged and \
        ((f.dirn < 0 and eye["r"][0]["low"] <= f.entry) or (f.dirn > 0 and eye["r"][0]["high"] >= f.entry)):
         f.trigged = True
-        f.lastEvent = "TRIGGERED at pending - contract live"
+        f.lastEvent = "TRIGGERED - entry quote reached (advisor)"
         return "TRIGGERED"
 
     if f.branch == "ALT" and not f.trigged and age >= DC_EXPIRY:
         term(f, dec, "EXPIRED untriggered (%d bars)" % DC_EXPIRY); return "EXPIRED"
 
     rtxt = ("+%.2fR" % curR) if curR >= 0 else ("%.2fR" % curR)
-    f.lastEvent = "running %d/%db %s" % (age, f.durBars, rtxt)
+    completed = (age - 1 if age > 0 else 0)      # the born candle is not judged
+    f.lastEvent = "running %d/%db %s" % (completed, f.durBars, rtxt)
     return "RUNNING"
 
 
@@ -1007,13 +1075,13 @@ dec = new_dec(); f = alt_forecast(True)
 eye = mk_eye(r1=bar(3652.0, 3652.4, 3651.0, 3651.5),
              r0=bar(3651.5, 3652.0, 3651.0, 3651.5))
 check("S12 running state", run_live(eye, f, dec, 3), "RUNNING")
-check("S12 lastEvent", f.lastEvent, "running 3/10b +0.13R")
+check("S12 lastEvent", f.lastEvent, "running 2/10b -0.13R")   # v5.26 A: a sell 1.1 above its entry is a LOSS
 
 dec = new_dec(); f = alt_forecast(False)
 eye = mk_eye(r0=bar(3651.0, 3652.0, 3650.2, 3651.0))
 check("S13 re-kiss fires the pending", run_live(eye, f, dec, 2), "TRIGGERED")
 check("S13 lastEvent + stays live", (f.trigged, f.lastEvent, f.live),
-      (True, "TRIGGERED at pending - contract live", True))
+      (True, "TRIGGERED - entry quote reached (advisor)", True))
 
 dec = new_dec(); f = alt_forecast(False)
 eye = mk_eye(r0=bar(3651.0, 3652.0, 3651.0, 3651.0))
@@ -1041,7 +1109,7 @@ dec = new_dec(); f = alt_forecast(True)
 eye = mk_eye(r1=bar(3657.0, 3657.6, 3656.5, 3657.5),
              r0=bar(3657.4, 3657.9, 3656.8, 3657.5), swHi=(3657.0,))
 check("S18 reactive structure exit", run_live(eye, f, dec, 6), "EXITED")
-check("S18 lastEvent", f.lastEvent, "EXITED structure at 3657.50 (+0.87R)")
+check("S18 lastEvent", f.lastEvent, "EXITED structure at 3657.50 (-0.87R)")  # v5.26 A sign
 
 dec = new_dec(); f = alt_forecast(True)
 # chandelier: the 12 bars BEFORE the judging close (r[2..13]) peak at
@@ -1052,14 +1120,14 @@ eye = mk_eye(r1=bar(3657.2, 3657.8, 3656.9, 3657.6),
 for k in range(2, 30):  # calm filler below the trail seed
     eye["r"][k] = bar(3652.0, 3652.8, 3651.4, 3652.4)
 check("S19 chandelier exit", run_live(eye, f, dec, 7), "EXITED")
-check("S19 lastEvent", f.lastEvent, "EXITED chandelier at 3657.60 (+0.88R)")
+check("S19 lastEvent", f.lastEvent, "EXITED chandelier at 3657.60 (-0.88R)")
 
 dec = new_dec(); f = alt_forecast(True)
 eye = mk_eye(r1=bar(3651.5, 3652.0, 3651.0, 3651.0),
              r0=bar(3651.0, 3652.0, 3651.0, 3651.0))
 check("S20 NO time prophecy: age == durBars still RUNNING (5.4 law)",
       run_live(eye, f, dec, 10), "RUNNING")
-check("S20 honest overshoot", f.lastEvent, "running 10/10b +0.07R")
+check("S20 honest overshoot", f.lastEvent, "running 9/10b -0.07R")
 
 print("=== S21: the panel contract (composition, amendment 2/4/6) ===")
 check("S21a blank line stays", "M5  -", "M5  -")
@@ -1292,6 +1360,88 @@ dec = new_dec(); f = alt_forecast(True)
 run_live(mk_eye(r1=bar(3658.5, 3659.2, 3657.8, 3659.0),
                 r0=bar(3659.0, 3659.5, 3658.6, 3659.0)), f, dec, 4)
 check("S22 EVENT journaled", (dec["journal"][0][0], f.live), ("EVENT", False))
+
+print("=== S41: v5.27 THE REACHABLE TARGET - the nearest swing wins ===")
+# SELL at 3654 with two swings BELOW it, the FARTHER one first in the array
+# (the arrays are newest-first, so this is the ordinary case that used to be
+# mis-read). hand: death = max(r1.high 3655.5, swHi 3658) = 3658; sl 3658.6;
+# risk 4.6. The nearest target is 3649.00 (5 away = 1.09R >= 1R);
+# dur = 2*ceil(5/2) = 6. The old code took 3642.00 (12 away) because it was
+# the first entry past the entry price.
+dec = new_dec(); eye = mk_eye(closes=CLOSES_TREND, swLo=(3642.0, 3649.0))
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM); f = dec["f"]
+check("S41a declared", ok, True)
+check("S41b the target is the NEAREST swing, not the first in the array",
+      round(f.tp, 2), 3649.0)
+check("S41c room is measured to that target", f.gateTxt.split(" | ")[0], "room 1.1R")
+check("S41d the plan's clock follows the real target", f.durBars, 6)
+# the same setup with the near swing at 3.2 (0.70R): the room gate refuses -
+# the law may not answer "too close" by reaching for a farther line.
+dec = new_dec(); eye = mk_eye(closes=CLOSES_TREND, swLo=(3642.0, 3650.8))
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S41e a cramped nearest target refuses the trade", (ok, dec["f"].lastEvent),
+      (False, "refused: no room to breathe (0.7R < 1R)"))
+
+print("=== S42: v5.27 THE FALSIFIER'S ROOM - a story line inside the noise ===")
+# SELL at 3654 whose death line sits 0.6 away = 0.30 ATR (atr 2) < 0.50 ATR.
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, r1=bar(3654.0, 3654.6, 3653.0, 3654.0),
+             swHi=(3654.5,))
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S42a refused", ok, False)
+check("S42b the reason names the room in ATR", dec["f"].lastEvent,
+      "refused: the falsifier sits inside the noise (0.30 ATR < 0.50)")
+# and the same distance is declared when ATR is small enough that 0.6 is room
+dec = new_dec()
+eye = mk_eye(closes=CLOSES_TREND, r1=bar(3654.0, 3654.6, 3653.0, 3654.0),
+             swHi=(3654.5,))
+eye["atr"] = [0.0, 1.0]                      # 0.6 = 0.60 ATR >= 0.50
+ok = try_declare(eye, HUNT_SELL_ENG, dec, SYM)
+check("S42c the same line is accepted when it has room", ok, True)
+
+print("=== S43: v5.27 THE HONEST CLOCK - a working trade is not retired ===")
+dec = new_dec(); dec["f"] = base_forecast()["f"]; f = dec["f"]
+f.death = 3640.0; f.durBars = 3
+check("S43a an idle trade keeps its budget", tick(dec, 4), True)
+check("S43b and the event prints the budget it used", f.lastEvent,
+      "EXPIRED duration (3/3 completed bars)")
+dec = new_dec(); dec["f"] = base_forecast()["f"]; f = dec["f"]
+f.death = 3640.0; f.durBars = 3
+f.trailSl = 3654.1                           # armed (better than the plan stop)
+check("S43c a working trade gets the extension", tick(dec, 4), False)
+check("S43d and the extension is spent before it retires", tick(dec, 7), True)
+check("S43e the event prints the doubled budget", f.lastEvent,
+      "EXPIRED duration (6/6 completed bars)")
+
+print("=== S44: v5.27 THE WINNER'S LAW - the structure door may not steal a win ===")
+# SELL at 3650.40, trail armed at 3650.00, price 3646.00 (a WIN, +0.54R) while
+# the last swing high 3645.00 sits below the price: the door would fire.
+dec = new_dec(); f = alt_forecast(True); f.trailSl = 3650.0
+eye = mk_eye(r1=bar(3645.6, 3646.4, 3645.2, 3646.0),
+             r0=bar(3646.0, 3646.4, 3645.4, 3646.0), swHi=(3645.0,))
+check("S44a a protected winner is not closed by structure", run_live(eye, f, dec, 5), "RUNNING")
+check("S44b and it is still live", (f.live, f.lastEvent.startswith("running")), (True, True))
+# the same trade with the price back on the losing side: the protection lapses
+dec = new_dec(); f = alt_forecast(True); f.trailSl = 3650.0
+eye = mk_eye(r1=bar(3651.6, 3652.4, 3651.2, 3652.0),
+             r0=bar(3652.0, 3652.4, 3651.4, 3652.0), swHi=(3651.0,))
+check("S44c protection lapses when the price is losing", run_live(eye, f, dec, 5), "EXITED")
+check("S44d and the row tells the truth about the R", f.lastEvent,
+      "EXITED structure at 3652.00 (-0.20R)")
+
+print("=== S45: v5.26 C THE OPEN-BAR LAW covers the v5.27 doors too ===")
+# the closed close 3658.10 is past the death line 3658.00 but short of the
+# stop 3658.60, so the only thing that could close this trade is a JUDGEMENT
+open_eye = lambda: mk_eye(r1=bar(3657.4, 3658.2, 3657.0, 3658.1),
+                          r0=bar(3658.1, 3658.2, 3657.6, 3658.1))
+dec = new_dec(); f = alt_forecast(True)
+check("S45a the death line is crossed but the bar is the trade's own",
+      run_live(open_eye(), f, dec, 1, open_bar=True), "RUNNING")
+check("S45b nothing closed", f.live, True)
+dec = new_dec(); f = alt_forecast(True)
+check("S45c on a later bar the same close IS the falsifier",
+      run_live(open_eye(), f, dec, 2), "DEAD")
+check("S45d and the broker lines were never touched", (f.sl, f.tp), (3658.6, 3642.0))
 
 print("")
 print("RESULT: %d/%d checks PASS" % (CHECKS[0], CHECKS[0] + CHECKS[1]))
