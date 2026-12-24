@@ -159,6 +159,11 @@ class TheHonestClock(unittest.TestCase):
         self.assertIn("int budget = (TrailArmed() ? f.durBars*2 : f.durBars);", self.expire)
         self.assertIn("if(age <= 0 || completed < budget) return(false);", self.expire)
 
+    def test_the_event_prints_the_budget_it_used(self):
+        # a doubled clock must never read "30/15"
+        self.assertIn('IntegerToString(budget) + " completed bars)"', self.expire)
+        self.assertNotIn('IntegerToString(f.durBars) + " completed bars)"', self.expire)
+
     def test_it_still_reads_no_market_data_of_its_own(self):
         # the row-composition law: stored facts only, never a live read
         self.assertNotIn("iClose", DEC)

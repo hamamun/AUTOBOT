@@ -329,7 +329,9 @@ JOB 3 - WALK-FORWARD N-BAR + TP REACHABILITY:
   anchors: the structure line (the stairs) OR the chandelier - whichever
   says the story died first. SL itself stays pure structure + 0.3 ATR
   (the user's words: a behind-calculation from entry - no indicator).
-- TP: structure-first within ATR-projected reach (house).
+- TP: the NEAREST confirmed swing beyond the entry (v5.27 L5, `TargetSwing`);
+  the ATR reach is the fallback when no swing lies beyond the entry, and
+  the 1R room gate is armed in both cases.
 
 REJECTED (with evidence, the anti-soup discipline):
 - Supertrend as an instrument: 4,052-trade backtest says NOT profitable

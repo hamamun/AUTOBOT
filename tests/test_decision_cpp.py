@@ -63,6 +63,11 @@ class DecisionBodyTest(unittest.TestCase):
         w0 = source.index('   bool WinnerProtected(double c1)')
         w1 = source.index('\n     }', w0) + len('\n     }')
         winner = source[w0:w1]
+        # v5.27: compile the REAL TrailArmed - the winner's law must not be
+        # decided by a stub that says "trailSl > 0"
+        a0 = source.index('   bool TrailArmed()')
+        a1 = source.index('\n     }', a0) + len('\n     }')
+        armed = source[a0:a1]
         retire_start = source.index('   void RetireOnTradeClosed(string reason)')
         retire_end = source.index('   void Terminate(string ev)', retire_start)
         retire_method = source[retire_start:retire_end]
@@ -92,9 +97,8 @@ public:
  bool SidewaysReversal(CPerception&, int &score, string &detail) { score=80; detail="range"; return rangeSignal; }
  void RunLive(CPerception&,bool,bool) { if(shouldExit) { f.live=false; f.lastEvent="EXIT"; } }
  void Terminate(string reason) { reversalBar=bar; f.live=false; f.lastEvent=reason; }
- bool TrailArmed(){ return f.trailSl > 0; }   // v5.27: the winner's law reads this
  bool TryDeclare(CPerception&, CHunt &h) { calls++; f.live=true; f.dirn=h.fireBull?1:-1; return true; }
-''' + winner + method + retire_method + r'''
+''' + armed + winner + method + retire_method + r'''
 };
 int main() {
  // ---- v5.27 THE REVERSAL LAW: a candle pattern may not retire a trade ----
@@ -116,6 +120,14 @@ int main() {
  bar=13; rev.Update(eb,h,CS_OPEN,true,false,false);
  assert(!rev.f.live && rev.reversalBar==13 &&
         rev.f.lastEvent.find("structure broke with the H4 tide")!= string::npos && rev.f.line.empty());
+ // v5.27: "armed" is the REAL TrailArmed - a trail stop that is WORSE than the
+ // plan stop protects nothing, so the winner's law must not fire for it.
+ CDecision wa; wa.f.dirn=1; wa.f.sl=60; wa.f.trailSl=55; wa.f.entry=50;
+ assert(wa.WinnerProtected(100)==false);
+ wa.f.trailSl=65; assert(wa.WinnerProtected(100)==true);    // tighter: protection
+ assert(wa.WinnerProtected(40)==false);                      // losing side: none
+ wa.f.dirn=-1; wa.f.sl=40; wa.f.trailSl=35;                  // a sell: lower is tighter
+ assert(wa.WinnerProtected(40)==true);
  // the same broken structure with nothing against the trade does NOT close it
  CDecision only; only.f.live=true; only.f.dirn=1; only.tideDir=1; only.lastTrend=1;
  only.Update(eb,h,CS_OPEN,true,false,false); assert(only.f.live && only.reversalBar==0);

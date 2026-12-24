@@ -19,12 +19,17 @@ class DurationBodyTest(unittest.TestCase):
         w0 = source.index('   bool WinnerProtected(double c1)')
         w1 = source.index('\n     }', w0) + len('\n     }')
         winner = source[w0:w1]
+        # v5.27: the winner's law and the honest clock both read TrailArmed(), so
+        # compile the REAL one - a stub here would decide the law for us
+        a0 = source.index('   bool TrailArmed()')
+        a1 = source.index('\n     }', a0) + len('\n     }')
+        armed = source[a0:a1]
         t0 = source.index('   void Tick()', e1)
         t1 = source.index('   //================================================================', t0)
         tick = source[t0:t1]
         start = source.index('   void RunLive(CPerception &eye, bool brokerTracksEntry, bool brokerFilled)')
         end = source.index('   // A confirmed broker-side closure', start)
-        method = expire + winner + tick + source[start:end]
+        method = expire + armed + winner + tick + source[start:end]
         # MQL permits addition of two string literals; use C++ string explicitly.
         method = method.replace('"EXITED " + (chOut ?', 'string("EXITED ") + (chOut ?')
         cpp = r'''
@@ -52,7 +57,6 @@ class CDecision { public:
  double Chandelier(CPerception&,int dir){return dir>0?0:1000;}
  void Terminate(string ev){f.live=false;f.lastEvent=ev;reversalBar=iTime(_Symbol,tf,0);}
  void Trail(CPerception&) {}   // v5.25: the trail is exercised in its own harness
- bool TrailArmed(){ return f.trailSl > 0; }   // v5.27: the honest clock reads this
 ''' + method + r'''
 };
 int main(){
@@ -119,9 +123,14 @@ int main(){
  CDecision ext; ext.f.durBars=3; ext.f.trailSl=55; ext.f.dirn=1; ext.f.sl=20;
  shift=4; ext.RunLive(eye,false,false); assert(ext.f.live);          // 3/3 but working -> budget 6
  shift=7; ext.RunLive(eye,false,false);
- assert(!ext.f.live && ext.f.lastEvent.find("EXPIRED duration")==0);
+ assert(!ext.f.live && ext.f.lastEvent.find("EXPIRED duration (6/6 completed bars)")==0);
+ // a trail stop WORSE than the plan stop is not "working": no extension
+ CDecision weak; weak.f.durBars=3; weak.f.dirn=1; weak.f.sl=60; weak.f.trailSl=55;
+ shift=4; weak.RunLive(eye,false,false);
+ assert(!weak.f.live && weak.f.lastEvent.find("EXPIRED duration (3/3 completed bars)")==0);
  CDecision idle; idle.f.durBars=3; idle.f.trailSl=0;
  shift=4; idle.RunLive(eye,false,false); assert(!idle.f.live);      // idle expires as before
+ assert(idle.f.lastEvent.find("EXPIRED duration (3/3 completed bars)")==0);
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
