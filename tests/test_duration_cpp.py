@@ -48,6 +48,7 @@ class CDecision { public:
  double Chandelier(CPerception&,int dir){return dir>0?0:1000;}
  void Terminate(string ev){f.live=false;f.lastEvent=ev;reversalBar=iTime(_Symbol,tf,0);}
  void Trail(CPerception&) {}   // v5.25: the trail is exercised in its own harness
+ bool TrailArmed(){ return f.trailSl > 0; }   // v5.27: the honest clock reads this
 ''' + method + r'''
 };
 int main(){
@@ -103,6 +104,20 @@ int main(){
  cut.RunLive(obe,false,false); assert(cut.f.live);    // open bar: not judged
  openShift=1; cut.RunLive(obe,false,false);           // bar closed: judged
  assert(!cut.f.live && cut.f.lastEvent.find("EXITED structure")==0);
+ // v5.27 THE WINNER'S LAW: once the trail is armed the stop is at breakeven +
+ // spread, so a structure close may not steal the trade - the target gets its
+ // chance instead of being cut at +0.1R.
+ CDecision win; win.f.openT=600; win.f.sl=20; win.f.tp=200; win.f.trailSl=55;
+ openStamp=-1; shift=1;
+ win.RunLive(obe,false,false); assert(win.f.live);     // structure broken, winner kept
+ // v5.27 THE HONEST CLOCK: a working trade is not retired by the calendar -
+ // it gets one extension of the plan's budget; an idle trade does not.
+ CDecision ext; ext.f.durBars=3; ext.f.trailSl=55; ext.f.dirn=1; ext.f.sl=20;
+ shift=4; ext.RunLive(eye,false,false); assert(ext.f.live);          // 3/3 but working -> budget 6
+ shift=7; ext.RunLive(eye,false,false);
+ assert(!ext.f.live && ext.f.lastEvent.find("EXPIRED duration")==0);
+ CDecision idle; idle.f.durBars=3; idle.f.trailSl=0;
+ shift=4; idle.RunLive(eye,false,false); assert(!idle.f.live);      // idle expires as before
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:

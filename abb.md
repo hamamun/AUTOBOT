@@ -1110,3 +1110,60 @@ loses the law nor invents it. One rule, no tuning knob, no new input.
 
 What the user discarded: "never reverse a profitable trade" (option D). The
 reversal doors stay as they are, now behind the open-bar law.
+
+### 4.16 THE WOUND ITSELF: TIDE VETO, STRUCTURAL REVERSAL, WINNER'S LAW, HONEST CLOCK (v5.27)
+
+The 48-hour v5.26 run on a live demo ended with the account below zero. The
+first analysis blamed position size - it explained why the account *died*, not
+why the trades were wrong. The user said so, and the logs agree with him. Three
+measurements from those two days name the wound:
+
+1. **The target was fiction.** Planned TP median **3.12R** (mean 5.5R); the
+   bot's own structure exits realised **+0.09R** median. Targets hit: **2 in
+   167 declarations**. Duration expiries: **4 in 167**. The TP is the first
+   *favourable* swing, the exit is a close past the first *opposing* swing -
+   the second always arrives first, so the plan cancelled its own target by
+   construction, and the clock derived from it (2 x ceil(|TP-entry|/ATR)) was
+   fiction too.
+2. **Patterns judged trades.** 52 reversal cuts; **32 of them closed a trade
+   whose own H4 tide was still with it** - a candle pattern on one timeframe
+   overruling the structure and the tide the bot had already printed.
+3. **The filter never filtered.** **26 of 59 stop-outs were taken against an
+   already-opposite, intact H4 tide** - every single one lost ($106 of planned
+   risk). The flow gate vetoed momentum triggers only; the rejection triggers
+   were allowed to fire against the tide as "the pullback play".
+
+The four laws that answer it (the user: "build all what you find should do"):
+
+**L1 - THE TIDE VETOES EVERY FIRE (`Hunt`).** The rejection exception is gone.
+An intact H4 tide against the fire refuses it, whatever the trigger. A *broken*
+tide is still workable - that is the turn the bot is meant to hunt. The tide is
+read once per tick from `g_eye[3]` and handed to all three decisions
+(`CDecision::SetTide`), so no timeframe can invent its own idea of the flow.
+
+**L2 - THE REVERSAL LAW (`CDecision::Update`).** A candle pattern may no longer
+end a trade. An opposite fire is still consumed (`lastFireUsed`) and its bar
+still blocked, but a trade is retired early only by a fact:
+- its own falsifier closed through (the DEATH line, judged in `RunLive`), or
+- **the structure broke AND the tide (or the trade's own trend) turned against
+  it.** The sideways score is journaled as a witness and closes nothing on its
+  own.
+
+**L3 - THE WINNER'S LAW (`RunLive`, `TryDeclare`).** Once the trail is armed the
+stop sits at breakeven + spread, so the trade cannot turn into a loss - from
+that moment the structure/chandelier door is **closed**: it may only steal the
+winner (median +0.09R in the log while the stops took a full 1R). The trail owns
+the exit and the target gets its chance. And at declaration the falsifier must
+sit at least `DC_MINDEATH` (0.5) ATR from the entry - a story line inside the
+noise is a trade judged before it can work, so it is refused.
+
+**L4 - THE HONEST CLOCK (`ExpireByDuration`).** The plan's budget is counted from
+a target that never happens. A trade that is *working* - the trail has armed, a
+stored fact, no market read of its own - gets one extension (`durBars*2`); an
+idle trade keeps the original budget. The open-bar guard (v5.26 C) still lives
+inside this function, so the `Tick()` heartbeat obeys it too.
+
+What this does NOT promise: that the entry pattern has an edge. It removes
+trades whose own machinery guaranteed a tiny win against a full loss, and it
+stops the bot judging structure with a candle. Whether anything is left to trade
+is the next measurement, not an assumption.

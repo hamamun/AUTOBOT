@@ -31,14 +31,15 @@ long long iBarShift(string, int, long long) { return 0; }   // v5.26 C: the open
 string IntegerToString(int n) { return std::to_string(n); }
 void Journal_Log(string,string,string) {}
 string Panel_Clean(string s) { return s; }   // v5.20: markers stripped for the journal
-struct Rate { datetime time=0; };
+struct Rate { datetime time=0; double close=0, high=0, low=0; };
 struct Eye { bool ready=true; int dir=1; };
-struct CPerception { Eye v; Rate r[2]; };
+struct CPerception { Eye v; Rate r[2]; int nLo=0, nHi=0; double swLoP[1]={0}, swHiP[1]={0}; };
 struct CHunt { bool fireNow=false, fireBull=false; datetime fireT=0; string lastKey="E"; };
 struct Forecast { bool live=false; int dirn=1, votes=2; string line="line", branch="BASE", grade="A", voteTxt="",gateTxt="",lastEvent=""; bool recovered=false; datetime openT=0; };
 class CDecision {
 public:
  Forecast f; datetime lastFireUsed=0, reversalBar=0; int lastTrend=1, tf=1; string tfName="M5", lastRefusal="";
+ int tideDir=0; bool tideIntact=false;   // v5.27: the H4 tide, set by the orchestrator
  bool shouldExit=false, rangeSignal=false; int calls=0;
  void ReadInstruments(CPerception&) {}
  bool SidewaysReversal(CPerception&, int &score, string &detail) { score=80; detail="range"; return rangeSignal; }
@@ -48,39 +49,45 @@ public:
 ''' + method + retire_method + r'''
 };
 int main() {
+ // ---- v5.27 THE REVERSAL LAW: a candle pattern may not retire a trade ----
  CPerception e; e.r[1].time=9; CHunt h; CDecision d;
  d.f.live=true; h.fireNow=true; h.fireT=9; h.fireBull=false;
- d.Update(e,h,CS_OPEN,true,false,false); assert(!d.f.live && d.f.line.empty() && d.reversalBar==10);
- d.Update(e,h,CS_OPEN,true,false,false); assert(!d.f.live && d.calls==0);
- bar=11; e.r[1].time=10; h.fireT=10; d.Update(e,h,CS_OPEN,false,false,false); assert(!d.f.live);
- d.Update(e,h,CS_OPEN,true,false,false); assert(!d.f.live); // blocked signal cannot replay
- bar=12; e.r[1].time=11; h.fireT=11; d.Update(e,h,CS_OPEN,true,false,false); assert(d.f.live && d.calls==1);
- // opposite trend and simultaneous existing exit both retain the bar block
+ d.Update(e,h,CS_OPEN,true,false,false);
+ assert(d.f.live && d.lastFireUsed==9);      // the fire is CONSUMED, the trade lives
+ d.Update(e,h,CS_OPEN,true,false,false); assert(d.f.live && d.calls==0);
+ // an existing exit still closes (RunLive owns the stop / target / death)
  CDecision x; x.f.live=true; x.lastTrend=1; x.shouldExit=true; e.v.dir=-1; h.fireNow=false;
- x.Update(e,h,CS_OPEN,true,false,false); assert(!x.f.live && x.reversalBar==12 && x.f.lastEvent=="EXIT");
+ x.Update(e,h,CS_OPEN,true,false,false); assert(!x.f.live && x.f.lastEvent=="EXIT");
  // Broker-side close ends the forecast and blocks a same-bar declaration.
  CDecision z; z.f.live=true; z.RetireOnTradeClosed("manual");
- assert(!z.f.live && z.f.line.empty() && z.reversalBar==12);
- h.fireNow=true;h.fireT=11;z.Update(e,h,CS_OPEN,true,false,false);assert(z.calls==0);
- // New range reversal retires once and blocks another declaration on this bar.
+ assert(!z.f.live && z.f.line.empty() && z.reversalBar==10);
+ h.fireNow=true;h.fireT=9;z.Update(e,h,CS_OPEN,true,false,false);assert(z.calls==0);
+ // a broken structure with the tide AGAINST the trade IS a real reversal
+ CPerception eb; eb.r[1].time=9; eb.r[1].close=0; eb.nLo=1; eb.swLoP[0]=1; eb.v.dir=1;
+ CDecision rev; rev.f.live=true; rev.f.dirn=1; rev.tideDir=-1; rev.lastTrend=1; h.fireNow=false;
+ bar=13; rev.Update(eb,h,CS_OPEN,true,false,false);
+ assert(!rev.f.live && rev.reversalBar==13 &&
+        rev.f.lastEvent.find("structure broke with the H4 tide")!= string::npos && rev.f.line.empty());
+ // the same broken structure with nothing against the trade does NOT close it
+ CDecision only; only.f.live=true; only.f.dirn=1; only.tideDir=1; only.lastTrend=1;
+ only.Update(eb,h,CS_OPEN,true,false,false); assert(only.f.live && only.reversalBar==0);
+ // a broken structure with the trade's own trend flipped DOES close it
+ CDecision flip; flip.f.live=true; flip.f.dirn=1; flip.tideDir=1; flip.lastTrend=1;
+ CPerception et; et.r[1].time=9; et.r[1].close=0; et.nLo=1; et.swLoP[0]=1; et.v.dir=-1;
+ flip.Update(et,h,CS_OPEN,true,false,false);
+ assert(!flip.f.live && flip.f.lastEvent.find("structure broke with the trend flipped")!= string::npos);
+ // a range score alone is journaled, not fatal; with the structure broken it closes
  CDecision range;range.f.live=true;range.rangeSignal=true;e.v.dir=0;h.fireNow=false;
- range.Update(e,h,CS_OPEN,true,false,false);assert(!range.f.live && range.f.line.empty() && range.reversalBar==12);
- h.fireNow=true;h.fireT=11;range.Update(e,h,CS_OPEN,true,false,false);assert(range.calls==0);
- // Existing opposite opportunity has precedence over a simultaneous range signal.
- CDecision both;both.f.live=true;both.rangeSignal=true;h.fireBull=false;
- both.Update(e,h,CS_OPEN,true,false,false);assert(both.f.lastEvent=="REVERSED: opposite opportunity");
- // moving into range alone does not close
- CDecision y; y.f.live=true; e.v.dir=0; h.fireNow=false; y.Update(e,h,CS_OPEN,true,false,false); assert(y.f.live);
- // 5.8: a RECOVERED trade has no story to reverse - an opposite opportunity,
- // an opposite trend and a range score are all refused as retirement doors.
- CDecision rec; rec.f.live=true; rec.f.recovered=true; rec.lastTrend=1;
- e.v.dir=-1; h.fireNow=true; h.fireT=11; h.fireBull=true; rec.rangeSignal=true;
+ CPerception er; er.r[1].time=9; er.r[1].close=0; er.v.dir=0;
+ range.Update(er,h,CS_OPEN,true,false,false); assert(range.f.live && range.reversalBar==0);
+ CDecision range2;range2.f.live=true;range2.rangeSignal=true;range2.f.dirn=1;
+ range2.Update(eb,h,CS_OPEN,true,false,false);
+ assert(!range2.f.live && range2.f.lastEvent.find("sideways score")!= string::npos);
+ // 5.8: a RECOVERED trade has no story to reverse - every door stays shut.
+ CDecision rec; rec.f.live=true; rec.f.recovered=true; rec.lastTrend=1; rec.tideDir=-1;
+ e.v.dir=-1; h.fireNow=true; h.fireT=9; h.fireBull=true; rec.rangeSignal=true;
  rec.Update(e,h,CS_OPEN,true,false,false);
  assert(rec.f.live && rec.reversalBar==0);
- // but a DECLARED forecast in the same position IS retired by that opposite trend
- CDecision decl; decl.f.live=true; decl.lastTrend=1; e.v.dir=-1; h.fireNow=false;
- decl.Update(e,h,CS_OPEN,true,false,false);
- assert(!decl.f.live && decl.f.lastEvent=="REVERSED: opposite trend");
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:

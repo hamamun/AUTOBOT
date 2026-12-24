@@ -79,7 +79,8 @@ class TheOpenBarLaw(unittest.TestCase):
 
     def test_no_discretionary_exit_on_the_open_bar(self):
         self.assertIn("if(!openBar && ((f.dirn < 0 && c1 > f.death)", self.run)   # death
-        self.assertIn("if(!openBar && (chOut || stOut))", self.run)               # structure
+        # v5.27 added the winner's law in front of the structure door
+        self.assertIn("if(!openBar && !protectedWin && (chOut || stOut))", self.run)
 
     def test_the_duration_law_carries_its_own_guard(self):
         # the Tick() heartbeat calls ExpireByDuration() every second without
@@ -101,8 +102,10 @@ class TheOpenBarLaw(unittest.TestCase):
                 self.assertNotIn("openBar", line)
 
     def test_the_reversal_doors_obey_it_too(self):
+        # v5.27 replaced the pattern doors with the structural ones; both still
+        # honour the open-bar law, so the assertion follows the law, not the text
         update = method_body(DEC, "   void Update(CPerception &eye, CHunt &hunt, EClockState clk")
-        self.assertIn("if(!openBar && (oppositeFire || trendFlip))", update)
+        self.assertIn("bool realReversal = (!f.recovered && !openBar && structBroke", update)
         self.assertIn("if(!f.recovered && !openBar && SidewaysReversal", update)
 
     def test_the_fill_time_comes_from_the_broker(self):

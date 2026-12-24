@@ -14,7 +14,7 @@
 //+------------------------------------------------------------------+
 #property copyright   "AUTOBOT"
 #property link        "https://github.com/hamamun/AUTOBOT"
-#property version     "5.26"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
+#property version     "5.27"   // keep in sync with AB_VER (Modules/AutoVer.mqh)
 #property description "AUTOBOT v5 - identity + clock + eyes + hunt + THE DECISION (forecast + optional hands)."
 #property description "Four eyes: M5/M15/M30 + the H4 tide. Hunt: 6 triggers x 5 locations."
 #property description "Orders ONLY on live declared forecasts (InpAutoTrade, default OFF). Hedging accounts only."
@@ -520,6 +520,9 @@ void OnTick()                          // candle cadence: eyes + hunt + decision
    // bot actually declared.
    if(!g_memRead) { UpdateFace(); return; }   // blind: never sweep, never open
    ReconcileExposure();
+   // v5.27: the tide is one fact, read once - every decision gets the same
+   // H4 verdict, so no timeframe can invent its own idea of the big flow
+   for(int i=0; i<3; i++) g_dec[i].SetTide(g_eye[3].v.dir, g_eye[3].v.intact);
    // Ch5: the decision turns fires into validated forecasts (advisor only)
    g_dec[0].Update(g_eye[0], g_hunt[0], g_clkState, g_hands[0].CanDeclare(),
                    g_hands[0].BrokerTracksEntry(), g_hands[0].HasConfirmedPosition(g_dec[0].f.dirn));
