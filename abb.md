@@ -1174,6 +1174,38 @@ stored fact, no market read of its own - gets one extension (`durBars*2`); an
 idle trade keeps the original budget. The open-bar guard (v5.26 C) still lives
 inside this function, so the `Tick()` heartbeat obeys it too.
 
+**Why the target law is the STRICT one (decision, 19 Dec).** Three more
+measurements from the same 48 hours settled the open question - "nearest
+structure, or keep the first swing when it is nearer?":
+
+1. The plans claimed a **median 3.10R** of room; **100 of 167** claimed more
+   than 2R, **65** more than 5R, the worst **39.9R**.
+2. What the market actually gave: of **131 positions**, only **36** ever
+   armed the trail (i.e. ever reached ~0.35 ATR of profit at all). The best
+   locked distance on those 36 had a **median of 0.05R**, a 90th percentile
+   of **0.27R**, and a maximum of **1.04R** - exactly **one** position ever
+   locked a full 1R.
+3. The positions were short-lived: **median life 1 bar**, 89% closed within
+   four bars, 92% within six. (Caveat: those are the *old* doors' numbers -
+   a trade was cut in a bar or two, which is the wound L2/L3 treat - so this
+   must be re-measured on the next run.)
+
+A 3.10R target in a population that locks 0.05R and lives one bar is not a
+target; it is a number printed on the panel. Therefore the target is the
+**nearest** structure, and when that nearest structure is closer than the
+loss the trade is **refused** - the room gate is a selection law ("do not
+trade when the space cannot pay for the loss"), not a reachability claim.
+The rejected alternative (skip the near line and take the next swing out)
+would re-create the same fiction whenever the near line is minor: it would
+put the target back at 2-6R and call it structure.
+
+What would change the decision: if the next run shows the refusals eating
+almost every fire *and* the surviving trades reaching their (now near)
+targets, the law is too strict and the variant to try is the ATR-reach cap
+(`min(nearest swing, entry + 5*ATR)`) - an existing number in the system,
+not a new one. The journal already prints the room in R and the refusal
+reason, so this is a measurement, not an opinion.
+
 **The recheck of 19 Dec changed four things.** (a) L3 protected a winning
 trade from the *structure* door but not from the *reversal* door - the same
 judgement, two doors - so `WinnerProtected()` is now one function used by both.
